@@ -80,7 +80,8 @@ class EpochPage:
         sizing = f' style="aspect-ratio:{aspect_ratio:g}"' if aspect_ratio is not None else ''
         return (f'<figure class="{css_class}"><figcaption>{_text(title)}</figcaption>'
                 f'<button class="{button_class}"{sizing} type="button" aria-label="Enlarge {_text(title)}">'
-                f'<img loading="lazy" src="{url}" alt="{_text(title)}"></button></figure>')
+                f'<img loading="lazy" src="{url}" alt="{_text(title)}"></button>'
+                + self.download(path, "Save figure") + "</figure>")
 
     def empty_figure(self, title, reason):
         return ('<figure class="plot"><figcaption>'+_text(title)+'</figcaption>'
@@ -367,6 +368,11 @@ class EpochPage:
                     packets[review['raw_name']] = (path.parent, review)
         current = {Path(e.get('path', '')).name for e in run.get('errors', [])}
         current.update(Path(r['raw']).name for r in run.get('results', []) if r.get('target',{}).get('reviewed_source'))
+        host_status = self.read(revision/'host-review.json')
+        host_notice = ''
+        if host_status.get('status') in {'partial', 'failed'}:
+            host_notice = '<p class="qc-status-bad">Potential host and redshift analysis incomplete. '
+            host_notice += _text('; '.join(host_status.get('errors', []))) + '</p>'
         sections, backgrounds = [], []
         for raw, (folder, review) in sorted(packets.items(), key=lambda item: source_order(item[1][1])):
             if raw not in current:
@@ -468,7 +474,7 @@ class EpochPage:
         from .catalogue_report import catalogue_qc
         sections.extend(catalogue_qc(self, run))
         from .report_evidence import background_evidence
-        return (self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No source-review packets for this revision.</p>',
+        return (host_notice+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
                 background_evidence(run)+''.join(backgrounds)+self.local_background_checks(revision,run))
 
     def trace_geometry_review(self, revision):
@@ -700,6 +706,8 @@ document.querySelectorAll('.enlarge').forEach(button => button.addEventListener(
   const source = button.querySelector('img');
   dialog.querySelector('img').src = source.src;
   dialog.querySelector('img').alt = source.alt;
+  const saved = button.closest("figure").querySelector("a[download]");
+  dialog.querySelector(".figure-download").replaceChildren(saved.cloneNode(true));
   dialog.showModal();
 }));
 dialog.querySelector('button').addEventListener('click', () => dialog.close());
@@ -900,7 +908,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         titles.insert(2,('iraf-comparison','IRAF comparison'))
         content.insert(2,iraf_content)
     from .delivery_report import render_delivery
-    titles.insert(1, ('delivery', 'Science delivery'))
+    titles.insert(1, ('delivery', 'Science Products (for TNS uploads)'))
     content.insert(1, render_delivery(page, revision, run, [*retained,*manuals]))
     sections = ''.join(f'<section class="target" id="{anchor}"><h2>{title}</h2>{body}</section>'
                        for (anchor, title), body in zip(titles, content))
@@ -919,7 +927,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
 {scope}
 <nav class="tabs" aria-label="Report sections">{''.join(f'<a href="#{a}">{t}</a>' for a,t in titles)}</nav>
 {warning}{sections}<footer>EFOSpec · {night} · Saved figures and measurements</footer></main>
-<dialog aria-label="Enlarged figure"><button type="button">Close</button><img alt=""></dialog><script>{SCRIPT}</script></body></html>'''
+<dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog><script>{SCRIPT}</script></body></html>'''
     from .report_assets import write_report_bundle
     bundle=write_report_bundle(destination,html)
     save_report_products(page,revision,[*reversed(manuals),*([(rescue_path,rescue)] if rescue else []),
@@ -1003,7 +1011,7 @@ def build_filtered_page(run_dir):
 <p class="qc-status-bad">Experimental counts. Review the remaining calibration checks for each exposure.</p>
 <nav class="tabs" aria-label="Report sections">{''.join(f'<a href="#{a}">{t}</a>' for a,t in titles)}</nav>
 {sections}<footer>EFOSpec · {night} · {purpose}</footer></main>
-<dialog aria-label="Enlarged figure"><button type="button">Close</button><img alt=""></dialog><script>{SCRIPT}</script></body></html>'''
+<dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog><script>{SCRIPT}</script></body></html>'''
     destination = root/'index.html'; destination.write_text(html)
     return destination
 

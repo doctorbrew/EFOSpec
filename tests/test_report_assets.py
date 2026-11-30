@@ -115,3 +115,32 @@ def test_figures_load_in_an_html_viewer_without_a_filesystem_base(tmp_path):
         assert page.locator('img').evaluate('(img)=>img.complete&&img.naturalWidth===80')
         assert not requests
         context.close();browser.close()
+
+
+@pytest.mark.parametrize('entry', ['index.html','index-portable.html'])
+def test_each_enlarged_figure_downloads_original_bytes(tmp_path, entry):
+    from efospec.epoch_report import EpochPage, SCRIPT
+    from playwright.sync_api import sync_playwright
+    renderer = EpochPage(tmp_path)
+    originals = []
+    for name, colour in [('one.jpg', '#244d3d'), ('two.png', '#ff0000')]:
+        path = tmp_path/name
+        Image.new('RGB', (1800,60), colour).save(path)
+        originals.append(path)
+    html = ('<html><body>'+''.join(renderer.figure(p,p.stem) for p in originals)
+        +'<dialog><button>Close</button><span class="figure-download"></span><img alt=""></dialog>'
+        +'<script>'+SCRIPT+'</script></body></html>')
+    write_report_bundle(tmp_path/'index.html', html)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(offline=True, accept_downloads=True)
+        page = context.new_page();page.goto((tmp_path/entry).as_uri())
+        for index, original in enumerate(originals):
+            page.locator('.enlarge').nth(index).click()
+            with page.expect_download() as event:
+                page.locator('dialog a[download]').click()
+            assert event.value.suggested_filename == original.name
+            assert Path(event.value.path()).read_bytes() == original.read_bytes()
+            page.keyboard.press('Escape')
+            assert not page.locator('dialog').is_visible()
+        context.close();browser.close()

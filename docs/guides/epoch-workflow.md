@@ -39,7 +39,7 @@ python scripts/03_report_epoch.py 2026-10-28
 | --- | --- |
 | Observing log | Inventory `data/DATE/`; record FITS roles, dates and hashes in CSV/JSON |
 | Reduction | Verify unchanged inputs; build native raw calibrations and same-night standard responses |
-| Final report | Build the nightly log, plots and candidate QC; retain partial results |
+| Final report | Build plots and candidate QC, attempt acquisition catalogues and independent host redshifts by default, then build the nightly log; retain partial results |
 
 - Observing date spans noon UTC to noon the next day.
 - Science/standard exposures from another night stop the workflow.
@@ -162,7 +162,19 @@ runs/2026-10-28/efospec/nightly/<processing-UTC>-<unique-id>/
 - Display flux-calibrated products in the regular source cards, sorted AT, SN, then other sources, including those stored under `rescue/`. Keep wavelength/provisional warnings in red beside each spectrum; do not create a separate “Provisional rescue spectra” section. Earlier counts and failed attempts remain available as superseded evidence.
 - Raw files and accepted products remain unchanged.
 
+The enlarged figure viewer offers **Save figure**, downloading the original saved image.
+The browser controls the destination (normally Downloads). The science-download
+section is labelled **Science Products (for TNS uploads)**.
+
 ## Independent redshift candidates
+
+The nightly report stage attempts both catalogue and spectral-redshift workflows
+by default, in fresh evidence directories. Missing acquisition frames, catalogue
+services or astrometry do not skip the independent spectral attempt. Incomplete
+analysis marks the report partial and appears in red, with details in
+`host-review.json` and the dated host-review log. Only complete, provenance-checked
+redshift runs are activated; these remain candidates, not confirmed host identities.
+Standalone report rebuilding only renders saved evidence.
 
 After reducing one night, run the automated 2D emission-line search and recorded
 NED cross-match into a fresh QC revision:
@@ -212,7 +224,7 @@ For explicitly selected targets, [bounded PypeIt background trials](../science/l
 save their geometry checks, candidate recipes and new extraction revisions inside
 the date's `QC/` folder. These trials do not replace `nightly/current.json`.
 
-[Acquisition catalogue QC](../science/acquisition-catalogues.md) optionally solves acquisition
+[Acquisition catalogue QC](../science/acquisition-catalogues.md) runs by default in the nightly report stage and solves acquisition
 images locally and adds NED/SDSS/AllWISE overlays to Source QC. Its dated command
 is separate from reduction; rebuilding the report uses only saved results.
 

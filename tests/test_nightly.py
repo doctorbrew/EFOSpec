@@ -10,6 +10,11 @@ from efospec.inventory import sha256
 from test_pypeit_adapter import write_raw
 
 
+@pytest.fixture(autouse=True)
+def host_worker(monkeypatch):
+    monkeypatch.setattr(nightly, '_host_review', lambda state, output: {'status':'complete'})
+
+
 @pytest.fixture
 def epoch(tmp_path):
     raw=tmp_path/'data/2026-10-28';raw.mkdir(parents=True)
@@ -321,3 +326,17 @@ def test_new_layout_preserves_legacy_and_iraf_outputs(epoch):
     assert Path(state['daily_log'])==dated/'efospec/index.html'
     assert (dated/'efospec/nightly/current.json').is_file()
     assert all(sha256(p)==digest for p,digest in before.items())
+
+
+def test_default_report_attempts_host_review_and_propagates_partial(epoch, monkeypatch):
+    root, raw = epoch
+    worker(monkeypatch)
+    calls = []
+    def host(state, output):
+        calls.append((state['night'], output))
+        return {'status':'partial', 'errors':['catalogue unavailable']}
+    monkeypatch.setattr(nightly, '_host_review', host)
+    state = nightly.run_epoch('2026-10-28', project_root=root)
+    assert len(calls) == 1 and calls[0][0] == '2026-10-28'
+    assert state['stages']['report']['status'] == 'partial'
+    assert state['stages']['report']['host_review']['errors'] == ['catalogue unavailable']

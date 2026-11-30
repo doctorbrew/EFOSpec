@@ -17,7 +17,7 @@ def write_comparison_page(page, revision, content):
 <p><a href="index.html">Nightly log</a></p>
 <section class="target" id="iraf-comparison"><h2>IRAF comparison</h2>{content}</section>
 <footer>EFOSpec · {night} · Processing revision {_text(revision.name)}</footer></main>
-<dialog aria-label="Enlarged figure"><button type="button">Close</button><img alt=""></dialog>
+<dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog>
 <script>{SCRIPT}</script></body></html>'''
     return write_report_bundle(page.root/'iraf-comparison.html',html)
 

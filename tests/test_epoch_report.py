@@ -319,6 +319,12 @@ def test_copied_page_works_offline_with_zoom_navigation_and_download(epoch_page,
         page.wait_for_function('Array.from(document.querySelectorAll(".enlarge img")).every(i => i.complete && i.naturalWidth > 0)')
         page.locator('.enlarge').first.click()
         assert page.locator('dialog').is_visible()
+        with page.expect_download() as figure_download:
+            page.locator('dialog').get_by_role('link', name='Save figure', exact=True).click()
+        import base64
+        original = page.locator('.enlarge').first.locator('..').locator('a[download]').get_attribute('href')
+        assert Path(figure_download.value.path()).read_bytes() == base64.b64decode(original.split(',',1)[1])
+        assert page.get_by_role('heading', name='Science Products (for TNS uploads)', exact=True).count() == 1
         page.get_by_role('button', name='Close', exact=True).click()
         page.get_by_role('link', name='Reduction Archive', exact=True).click()
         assert page.url.endswith('#archive')

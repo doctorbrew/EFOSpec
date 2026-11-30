@@ -144,6 +144,23 @@ def _reduce(state, output):
             'failed':len(run['errors']),'unsupported':len(run['skipped'])}
 
 
+def _host_review(state, output):
+    """Run both independent analyses by default, with the plotting environment."""
+    environment = os.environ.copy()
+    environment['PYTHONPATH'] = str(Path(__file__).resolve().parents[1])+os.pathsep+environment.get('PYTHONPATH', '')
+    environment['MPLBACKEND'] = 'Agg'
+    with (output/'logs'/(state['night']+'-host-review.log')).open('w') as log:
+        code = subprocess.run([state.get('plot_python') or sys.executable,
+            '-m', 'efospec.nightly_host', str(output)], env=environment,
+            stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+    path = output/'host-review.json'
+    if code or not path.exists():
+        result = {'status':'failed', 'errors':['Host/redshift worker failed; see '+state['night']+'-host-review.log']}
+        _save(path, result)
+        return result
+    return json.loads(path.read_text())
+
+
 def _report(state, output):
     run_dir=output/'reduction';manifest=run_dir/'run.json'
     if not manifest.is_file() or state['stages'].get('reduce',{}).get('status') not in {'complete','partial'}:
@@ -199,7 +216,9 @@ def _report(state, output):
         if qc_code or q.get('status')!='complete' or q.get('raw_name')!=raw or Path(q.get('parent_run') or '').resolve()!=run_dir.resolve():
             failures.append(raw)
         else:packets.append(str(packet/'index.html'))
-    return {'status':'complete' if code==0 and rendered.get('status')=='complete' and not failures and not native_plot_error and not counts_plot_error and not comparison_error else 'partial',
+    host_review = _host_review(state, output)
+    return {'status':'complete' if host_review['status']=='complete' and code==0 and rendered.get('status')=='complete' and not failures and not native_plot_error and not counts_plot_error and not comparison_error else 'partial',
+            'host_review':host_review,
             'iraf_comparison_error':comparison_error,
             'review_counts_plot_error':counts_plot_error,
             'native_plot_error':native_plot_error,
