@@ -133,7 +133,7 @@ def test_refresh_preserves_edits_rejects_other_reductions_and_clears_stale_choic
         page.get_by_label('LC phase for SN <test>', exact=True).fill('rising')
         page.get_by_label('Remarks for SN <test>', exact=True).fill('Review with team')
         page.get_by_role('button', name='Refresh Spectypus results', exact=True).click()
-        assert 'Offline page' in page.locator('#spectypus-status').inner_text()
+        page.wait_for_function("document.getElementById('spectypus-status').textContent.startsWith('Spectypus results refreshed')")
         upload = tmp_path/'refresh.json'
         invalid = deepcopy(data); invalid['binding'] = 'another-reduction'
         save(upload, invalid)
@@ -296,3 +296,33 @@ def test_slack_copy_and_image_download_follow_selected_match_offline(classified_
         context.close()
         browser.close()
     assert sha256(product) == before
+
+
+def test_local_completion_populates_already_open_log(classified_night, tmp_path):
+    import shutil
+    from efospec.spectypus_sync import refresh
+    from playwright.sync_api import sync_playwright
+    project, root, product, campaign, _ = classified_night
+    external = tmp_path/'saved-spectypus'
+    shutil.move(str(campaign), external)
+    build_epoch_page('2026-10-28', project)
+    initial = (root/'index.html').read_bytes()
+    scientific_hash = sha256(product)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.goto((root/'index.html').as_uri())
+        page.locator('#astronote-text').fill('My draft survives')
+        assert 'not available' in page.locator('#slack-text').input_value()
+        assert refresh(root, external)['status'] == 'updated'
+        assert (root/'index.html').read_bytes() == initial
+        page.get_by_role('button', name='Refresh Spectypus results', exact=True).click()
+        page.wait_for_function("document.getElementById('spectypus-status').textContent.startsWith('Spectypus results refreshed')")
+        assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == '0'
+        assert 'Ia (-7d)' in page.locator('#slack-text').input_value()
+        assert page.locator('#astronote-text').input_value() == 'My draft survives'
+        assert sha256(product) == scientific_hash
+        product.with_suffix('.asci').write_text('4000 8\n5000 9\n')
+        with pytest.raises(ValueError, match='displayed spectra changed'):
+            refresh(root, external)
+        browser.close()

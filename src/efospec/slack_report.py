@@ -245,6 +245,16 @@ def sharing_data(page, revision, groups, *, output_dir=None):
                 rows=list(rows.values()), images=images, warnings=warnings)
 
 
+def write_snapshot(output_dir, data):
+    payload = json.dumps(data, ensure_ascii=True, allow_nan=False).replace('<', '\\u003c')
+    for name, content in [('spectypus-refresh.json', payload),
+                          ('spectypus-refresh.js', 'window.efospecSpectypusRefresh = '+payload+';\n')]:
+        target = output_dir/name
+        temporary = target.with_suffix(target.suffix+'.tmp')
+        temporary.write_text(content)
+        temporary.replace(target)
+
+
 def render_slack(page, revision, groups, *, output_dir=None):
     output_dir = output_dir or page.root
     data = sharing_data(page, revision, groups, output_dir=output_dir)
@@ -252,10 +262,10 @@ def render_slack(page, revision, groups, *, output_dir=None):
     warnings = ('<details><summary>Unavailable classification evidence</summary><ul>' +
                 ''.join('<li>'+escape(w)+'</li>' for w in data['warnings'])+'</ul></details>') if data['warnings'] else ''
     payload = json.dumps(data, ensure_ascii=True, allow_nan=False).replace('<', '\\u003c')
-    snapshot = output_dir/'spectypus-refresh.json'
-    temporary = snapshot.with_suffix('.json.tmp')
-    temporary.write_text(payload)
-    temporary.replace(snapshot)
+    write_snapshot(output_dir, data)
+    if output_dir.resolve() == page.root.resolve():
+        from .spectypus_sync import register_refresh
+        register_refresh(page, revision, groups, data['binding'])
     links = ''.join('<li><a target="_blank" rel="noopener" href="'+escape(r['href'])+'">'
                     +escape(r['label'])+'</a></li>' for r in data['reports'])
     return (
@@ -268,9 +278,10 @@ def render_slack(page, revision, groups, *, output_dir=None):
         '<label class="spectypus-import">Import saved refresh file '
         '<input type="file" id="spectypus-import" accept=".json,application/json"></label>'
         '<p id="spectypus-status" role="status" aria-live="polite">Snapshot: '+escape(data['generated_at'])+'</p>'
-        '<p>Refresh loads the latest published snapshot; it preserves your draft and handover edits. '
-        'For an offline copy, import spectypus-refresh.json from a rebuilt nightly report. '
-        'New fits appear after the report is rebuilt and published. No reduction or classification is started.</p>'
+        '<p>Refresh loads the latest saved results and preserves your draft and handover edits. '
+        'Spectypus updates connected local logs when it finishes. Keep the nightly HTML in its '
+        'original folder, or import spectypus-refresh.json into a detached copy. '
+        'Published pages update only after publication. No reduction or classification is started.</p>'
         '<h3>Slack handover</h3>'
         '<p>Choose the matches to share, add the survey and light-curve phase, and copy '
         'the summary. Copy each selected plot separately to paste it as an attachment, '

@@ -139,6 +139,7 @@
       const previous = saved.get(source.object);
       row.owner.value = previous.owner; row.phase.value = previous.phase; row.notes.value = previous.notes;
       for (const engine of Object.keys(labels)) {
+        if (!previous.hadOptions[engine]) continue;
         const index = source.engines[engine].findIndex(option => optionKey(option) === previous.matches[engine]);
         row.selects[engine].value = index < 0 ? '' : String(index);
       }
@@ -172,6 +173,7 @@
       throw Error('Invalid Spectypus snapshot. Existing results have been kept.');
     const saved = new Map(rows.map(row => [row.source.object, {
       owner: row.owner.value, phase: row.phase.value, notes: row.notes.value,
+      hadOptions: Object.fromEntries(Object.keys(labels).map(engine => [engine, row.source.engines[engine].length > 0])),
       matches: Object.fromEntries(Object.keys(labels).map(engine => [engine, optionKey(chosen(row, engine))]))
     }]));
     data = next; render(saved); update();
@@ -191,7 +193,22 @@
   }
   document.getElementById('spectypus-refresh').addEventListener('click', async function () {
     if (location.protocol === 'file:') {
-      refreshStatus.textContent = 'Offline page: choose Import saved refresh file and select spectypus-refresh.json from the latest rebuilt nightly report.';
+      this.disabled = true;
+      refreshStatus.textContent = 'Loading local Spectypus results…';
+      const script = document.createElement('script');
+      delete window.efospecSpectypusRefresh;
+      script.src = 'spectypus-refresh.js?t=' + Date.now();
+      const finish = () => { script.remove(); this.disabled = false; delete window.efospecSpectypusRefresh; };
+      script.onload = () => {
+        try { applySnapshot(window.efospecSpectypusRefresh); }
+        catch (error) { refreshStatus.textContent = `Refresh failed: ${error.message}`; }
+        finally { finish(); }
+      };
+      script.onerror = () => {
+        refreshStatus.textContent = 'Local refresh file unavailable. Keep this HTML in the nightly folder, or use Import saved refresh file.';
+        finish();
+      };
+      document.body.appendChild(script);
       return;
     }
     this.disabled = true;

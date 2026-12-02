@@ -217,14 +217,24 @@ and fields remain editable; the summary preview updates from them.
   saved logs in `spectypus-reports/`. These may contain earlier spectra; only
   current, verified fits enter the handover. Keep that folder beside downloaded
   nightly HTML to use its full-log links offline.
-- **Refresh Spectypus results** fetches `spectypus-refresh.json` from the hosted
-  nightly directory without reloading the page. Publish this file and
-  `spectypus-reports/` with each new nightly HTML. It loads saved results only;
-  new fits require a report-only rebuild and publication first. Offline HTML
-  uses **Import saved refresh file**. A different night or reduction is rejected.
-  Refresh preserves draft text, owner, LC phase, remarks and still-available
-  match selections; removed selections are cleared. Rebuilding an explicitly
-  selected historical revision writes its snapshot beside that revision.
+- Initial nightly report generation registers a local refresh endpoint in
+  `classifications/refresh.json`, including the EFOSpec interpreter and displayed
+  reduction identity. After `spectypus night`, `run`, or `summarize` finishes,
+  Spectypus follows its EFOSpec input provenance and updates that endpoint.
+  No manual campaign connection or HTML rebuild is needed for subsequent fits.
+  Flat-folder inputs without EFOSpec provenance are not automatically connected.
+- **Refresh Spectypus results** in a local nightly HTML reads the sibling
+  `spectypus-refresh.js`, even from `file://`. Keep the HTML in its nightly folder.
+  Detached copies can use **Import saved refresh file** with `spectypus-refresh.json`.
+  A different night, changed spectra or changed selected reduction is rejected;
+  rebuild the nightly log when the reduction itself changes.
+- Refresh preserves AstroNote text, owner, LC phase, remarks and available match
+  selections. A newly available single configuration defaults to its first saved
+  result; multiple configurations still require a choice. Removed selections clear.
+- Automatic synchronization is **local only** and never runs fits, regenerates
+  scientific plots, rebuilds the HTML, commits or pushes. Hosted logs continue
+  to fetch `spectypus-refresh.json` and change only through explicit publication.
+  Spectypus reports an unavailable refresh separately from classification success.
 - A single configuration starts with its top saved candidate or no-match status.
   Multiple spectra/configurations require an explicit choice. Candidate and
   below-threshold labels are retained; selecting a match does not adopt its class.
