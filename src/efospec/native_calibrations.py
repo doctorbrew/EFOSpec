@@ -111,19 +111,12 @@ def build_calibrations(frame, associations, output):
         fwhm_map=map_fwhm(cal.msarc.image,builder.gpm,builder.slits_left,builder.slits_right,
                           builder.slitmask,nsample=10,slit_bpm=builder.wvc_bpm,specord=1,spatord=1)
         fwhm=float(fwhm_map[0].eval(cal.msarc.image.shape[0]//2,.5))
-        if frame['setup']['grism'] in {'Gr11','Gr16'}:
-            # The full physical atlas also covers weak blue Gr11 IDs missing
-            # from the older restricted pattern list.
-            # Keep its range, line-coverage and held-out residual gates intact.
-            from .native_wavelength import fit_raw_arc_spectrum
-            fit, acceptance = fit_raw_arc_spectrum(spectra[:,0], frame['setup']['grism'], fwhm=fwhm,
-                filter_name=frame['setup']['filter'], nonlinear_counts=float(builder.nonlinear_counts))
-            qa = dict(acceptance, shared_acceptance=acceptance,
-                      reference_lines_vacuum=acceptance['reference_vacuum_angstrom'])
-        else:
-            fit,qa=identify_spectrum(spectra[:,0],frame['setup']['grism'],fwhm=fwhm,
-                                     filter_name=frame['setup']['filter'],
-                                     nonlinear_counts=float(builder.nonlinear_counts))
+        from .wavelength_recovery import identify_with_recovery
+        fit,qa=identify_with_recovery(spectra[:,0],frame['setup']['grism'],
+            output/'wavelength-diagnostics',
+            primary=identify_spectrum if frame['setup']['grism']=='Gr13' else None,
+            fwhm=fwhm,filter_name=frame['setup']['filter'],
+            nonlinear_counts=float(builder.nonlinear_counts))
         fit.spat_id=int(cal.slits.spat_id[0]);fit.fwhm=fwhm
         qa['arc_extraction_half_width_spatial_pixels']=arc_radius
         wavecal=WaveCalib(wv_fits=np.array([fit],dtype=object),fwhm_map=fwhm_map,

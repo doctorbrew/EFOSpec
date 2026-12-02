@@ -33,6 +33,8 @@ copying them into each guide; retain dated evidence separately from instructions
 | Work on the package and run checks | [Contributor guide](development/contributing.md), [CI](development/ci.md) |
 | Understand tracked/local folders and compatibility shortcuts | [Repository layout](repository-layout.md) |
 | Maintain legacy IRAF installation | [Legacy guide](legacy/legacy-installation.md) |
+| Diagnose the reported 29 October legacy arc/SPEC_RES crash | [2 December investigation](history/legacy-arc-identification-2026-12-02.md) |
+| Recover failed arc matching and inspect identification plots | [Wavelength recovery](guides/wavelength-recovery.md) |
 
 The active package lives in `src/efospec/`. `trunk/` is an independent preserved
 legacy engine and a reference-data dependency, not a second active implementation.

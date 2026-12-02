@@ -13,7 +13,7 @@ import traceback
 import numpy as np
 from .inventory import inventory, sha256
 from .native_readiness import assess_native_readiness
-from .native_wavelength import fit_raw_arc_spectrum, reidentify_raw_arc, GRISMS, physical_lines
+from .native_wavelength import GRISMS, physical_lines
 
 
 def save_json(path, value):
@@ -70,7 +70,7 @@ def build_group(exposure, output, *, template=None):
     from pypeit.metadata import PypeItMetaData
     from pypeit.calibrations import Calibrations
     from pypeit.wavecalib import BuildWaveCalib, WaveCalib
-    from pypeit.core.wavecal import autoid
+    from .wavelength_recovery import identify_with_recovery
     from .pypeit_adapter import EFOSpecEFOSC2Spectrograph
     if pypeit.__version__ != '3.0.0':
         raise ValueError('native calibration requires tested PypeIt 3.0.0')
@@ -117,12 +117,14 @@ def build_group(exposure, output, *, template=None):
         kwargs = dict(filter_name=setup['filter'], fwhm=4.*float(setup['slit'].replace('slit','')),
                       nonlinear_counts=float(builder.nonlinear_counts))
         if template is None:
-            fit, qa = fit_raw_arc_spectrum(spectra[:,0],setup['grism'],**kwargs)
+            fit, qa = identify_with_recovery(spectra[:,0],setup['grism'],
+                                             output/'wavelength-diagnostics',**kwargs)
         else:
             reference, input_record = load_native_template(template, setup)
             status['template'] = input_record
-            fit, qa = reidentify_raw_arc(spectra[:,0],setup['grism'],reference.wv_fits[0],
-                                         reference.arc_spectra[:,0],**kwargs)
+            fit, qa = identify_with_recovery(spectra[:,0],setup['grism'],
+                output/'wavelength-diagnostics',
+                template=(reference.wv_fits[0], reference.arc_spectra[:,0]),**kwargs)
             qa['template'] = input_record
         fit.spat_id = cal.slits.spat_id[0]
         fit.fwhm = 4.*float(setup['slit'].replace('slit',''))
@@ -132,7 +134,6 @@ def build_group(exposure, output, *, template=None):
             strpar=json.dumps(dict(par['calibrations']['wavelengths'].data,
                                    method=qa['method'])))
         wave.copy_calib_internals(cal.msarc); wave.to_file()
-        autoid.arc_fit_qa(fit,outfile=str(output/'arc-fit.png'))
         cal.wv_calib = wave
         for step in ['tilts','flats']:
             status['stage'] = step; save_json(output/'calibration.json',status)

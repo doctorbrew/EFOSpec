@@ -8,6 +8,7 @@ The broad search bounds describe centered slits in 2x2 mode, not other grisms.
 import itertools
 import numpy as np
 from numpy.polynomial import Polynomial
+from .wavelength_recovery import WavelengthAmbiguityError
 
 
 ATLAS_AIR = (3888.646,4471.479,4713.146,4921.931,5015.680,5875.621,
@@ -171,5 +172,5 @@ def identify_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4.2, nonlinea
     best=solutions[0]
     for other in solutions[1:]:
         if other[1]['n_lines']>=best[1]['n_lines']-1 and np.median(abs(other[2]-best[2]))>3.:
-            raise ValueError('ambiguous raw-arc line identification')
+            raise WavelengthAmbiguityError('ambiguous raw-arc line identification')
     return best[0],best[1]

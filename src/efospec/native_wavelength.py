@@ -7,6 +7,7 @@ Actual fit wavelengths: PypeIt/NIST HeI+ArI lists in vacuum Angstroms.
 from itertools import combinations
 import numpy as np
 from numpy.polynomial import Polynomial
+from .wavelength_recovery import WavelengthAmbiguityError
 
 ESO_MANUAL = 'https://www.eso.org/sci/facilities/lasilla/instruments/efosc/doc/manual/EFOSC2manual_v4.2.pdf'
 ESO_GRISMS = 'https://www.eso.org/sci/facilities/lasilla/instruments/efosc/inst/Efosc2Grisms.html'
@@ -169,7 +170,7 @@ def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlin
         upper = min(max(qa['reference_pixels']),max(altqa['reference_pixels']))
         grid = np.linspace(lower,upper,101)/1023.
         if np.max(abs(alternative.pypeitfit.eval(grid)-fit.pypeitfit.eval(grid))) > nominal:
-            raise ValueError('competing native wavelength identifications require review')
+            raise WavelengthAmbiguityError('competing native wavelength identifications require review')
     qa.update(method='bounded_physical_line_consensus', physical_reference=ESO_MANUAL,
               instrument_prior=ESO_GRISMS,
               reference_selection='ESO Table 17 matched to PypeIt/NIST HeI+ArI within 0.6 A',
