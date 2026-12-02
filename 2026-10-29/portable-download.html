@@ -5,7 +5,7 @@
 <p><a href="index.html">Return to nightly log</a></p>
 <details><summary>Manual download if needed</summary><p>The ZIP is stored in parts to meet the hosting file-size limit. Download every part into the same folder, then combine them in Terminal:</p><ul><li><a download href="index-portable.zip.part-01">index-portable.zip.part-01</a></li><li><a download href="index-portable.zip.part-02">index-portable.zip.part-02</a></li></ul><code>cat index-portable.zip.part-* &gt; index-portable.zip</code></details>
 <script>
-const parts=["index-portable.zip.part-01", "index-portable.zip.part-02"];
+const parts=["index-portable.zip.part-01?v=51970d1a438c6d1f", "index-portable.zip.part-02?v=1ba878f7ce7e6348"];
 document.getElementById('download').addEventListener('click',async function(){
  const status=document.getElementById('status');this.disabled=true;
  try {const blobs=[];for(let i=0;i<parts.length;i++){
