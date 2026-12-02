@@ -17,7 +17,10 @@ def selected_manual_recoveries(parent):
         for name,digest in item['sha256'].items():
             file=Path(name).resolve()
             if not file.is_relative_to(path) or sha256(file)!=digest:raise ValueError('manual recovery product changed')
-        if str(path/'run.json') not in item['sha256']:raise ValueError('manual recovery manifest is not bound')
+        # Preserved selections may use the read-only efosc compatibility link.
+        # Match file identity after resolution, retaining the checksum checks above.
+        if path/'run.json' not in {Path(name).resolve() for name in item['sha256']}:
+            raise ValueError('manual recovery manifest is not bound')
         run=json.loads((path/'run.json').read_text())
         if run.get('parent_sha256')!=selection['parent_sha256'] or run.get('execution_status')!='complete':raise ValueError('manual recovery is incomplete or stale')
         for result in run['results']:

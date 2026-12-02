@@ -1,6 +1,10 @@
 """An offline, editable AstroNote draft embedded in each nightly report."""
 from datetime import date
 from html import escape
+from pathlib import Path
+import re
+
+from .retained_reductions import attempted, product_paths, raw_key
 
 
 # User-supplied observing team, followed by the retained 2026-341 roster.
@@ -27,16 +31,16 @@ Keywords: Spectroscopy, Transient, Supernova, Optical
 Authors: {{AUTHORS}}
 
 Abstract:
-This report includes classifications of {{CLASSIFICATION_COUNTS}}. {{OPTIONAL_NOTABLE_RESULT_OR_UNRESOLVED_OBJECTS}}
+{{REDUCED_SAMPLE_SUMMARY}} {{OPTIONAL_NOTABLE_RESULT_OR_UNRESOLVED_OBJECTS}}
 
 Body:
 ePESSTO+, the advanced Public ESO Spectroscopic Survey for Transient Objects (Smartt et al. 2015, 2015A&A...579A..40S), reports the following transient classifications.
 
-Targets were supplied by {{TARGET_PROVIDERS_AND_REFERENCES}}.
+Targets were supplied by ATLAS (Smith et al. 2020, 2020PASP..132h5002S), the Zwicky Transient Facility (ZTF; Bellm et al. 2019, 2019PASP..131a8002B), and GOTO (Steeghs et al. 2022, 2022MNRAS.511.2405S), with alerts distributed through Lasair (Williams et al. 2024, 2024RASTI...3..362W) and ALeRCE (Förster et al. 2021, 2021AJ....161..242F).
 
-Observations were performed on the ESO New Technology Telescope (NTT) at La Silla on the night of {{OBSERVING_NIGHT}}, using EFOSC2 and {{GRISM_AND_VERIFIED_SETUP}}. Classifications were obtained using {{CLASSIFICATION_METHOD_AND_REFERENCES}}.
+Observations were performed on the ESO New Technology Telescope (NTT) at La Silla on the night of {{OBSERVING_NIGHT}}, using EFOSC2 and {{RECORDED_SETUPS}}. Classifications were obtained using SNID-SAGE (Stoppa & Smartt 2026, 2026MNRAS.549g1066S) and NGSF (Next Generation SuperFit; https://github.com/oyaron/NGSF).
 
-{{DATA_AVAILABILITY_SENTENCE}}
+The reduced spectra and diagnostic plots are available in the accompanying EFOSpec nightly reduction log.
 
 The objects and their classification details are listed in the Related Objects table below.
 
@@ -94,18 +98,19 @@ names follow the supplied <a href="https://www.wis-tns.org/astronotes/astronote/
 baseline, with Jesper Sollerman included once. Confirm run-specific additions;
 this is not a verified complete builder-membership list.</p>
 <ul>
-<li>Count reviewed objects, not exposures. Report unresolved spectra separately.
+<li>The automatic total counts unique reduced SN/AT targets, not exposures or reviewed spectral classes.
+SN/AT are catalogue designations; add the reviewed subtype breakdown yourself. Report unresolved spectra separately.
 Remove the optional abstract sentence if unnecessary; explain any follow-up request.</li>
-<li>Credit only the actual providers: ZTF (Bellm et al. 2019, 2019PASP..131a8002B);
+<li>ATLAS, ZTF, GOTO, Lasair and ALeRCE are prefilled drafting defaults. Remove providers that did not contribute to this report. Reference list: ZTF (Bellm et al. 2019, 2019PASP..131a8002B);
 Lasair (Williams et al. 2024, 2024RASTI...3..362W); GOTO (Steeghs et al. 2022,
 2022MNRAS.511.2405S); ATLAS (Smith et al. 2020, 2020PASP..132h5002S);
 ALeRCE (Förster et al. 2021, 2021AJ....161..242F).
 A survey alias alone does not identify the supplying broker.</li>
-<li>Use the actual classifier: SNID (Blondin &amp; Tonry 2007, 2007ApJ...666.1024B),
-SNID-SAGE (Stoppa &amp; Smartt 2026, 2026MNRAS.549g1066S), or both if both were used.
-Do not infer the classifier from a pipeline wrapper.</li>
-<li>The source note's setup was Grism 13 (3985–9315 Å, approximately 18 Å
-resolution). Check the night's grism, slit and useful coverage before using it.
+<li>SNID-SAGE and NGSF are prefilled at your request. Retain the methods actually used
+for the submitted classifications; these defaults do not certify completed fitting.</li>
+<li>Grism, filter, slit and detector binning come from the observing log. Setups with
+no selected reduced transient spectrum are marked explicitly. Standard-star-only setups
+are omitted. No wavelength coverage or resolution is inferred from a grism number.
 The date above is the observing-night start date.</li>
 <li>Use exact TNS names and transient coordinates. Distinguish adopted redshift
 from host redshift; name the catalogue, narrow-line or template evidence in Remarks.
@@ -132,16 +137,68 @@ form was not inspected.</p>
 """
 
 
-def render_astronote(night):
-    """Prefill only the observing night and supplied authors, never science claims."""
+def _target(name):
+    match = re.fullmatch(r'(SN|AT)\s*(\d{4}[a-z]+)', str(name).strip(), re.I)
+    return (match[1].upper(), match[2].lower()) if match else None
+
+
+def _setup(frame):
+    setup = frame.get('setup', {})
+    grism = str(setup.get('grism') or 'grism unrecorded')
+    grism = re.sub(r'^Gr#?(\d+)$', r'Grism \1', grism)
+    filter_name = str(setup.get('filter') or 'filter unrecorded')
+    slit = str(setup.get('slit') or 'slit unrecorded')
+    slit = re.sub(r'^slit#?([0-9.]+)$', r'\1 arcsec slit', slit)
+    label = f'{grism} / {filter_name} / {slit}'
+    if setup.get('binx') and setup.get('biny'):
+        label += f" / {setup['binx']} × {setup['biny']} binning"
+    return label
+
+
+def sample_summary(frames, groups):
+    """Count saved current products; newer failures suppress earlier successes."""
+    science = {f['path']: f for f in frames if f.get('role') == 'science'
+               and not f.get('duplicate_of') and _target(f.get('metadata', {}).get('OBJECT'))}
+    targets, reduced_setups, seen = {}, set(), set()
+    for folder, manifest in groups:
+        for result in manifest.get('results', []):
+            raw = raw_key(result)
+            if raw in seen or raw not in science:
+                continue
+            product = product_paths(Path(folder), result, 'results')[0]
+            if not product.is_file():
+                continue
+            frame = science[raw]
+            prefix, designation = _target(frame['metadata']['OBJECT'])
+            # AT/SN aliases of one designation count once; prefer the SN label.
+            if targets.get(designation) != 'SN':
+                targets[designation] = prefix
+            reduced_setups.add(_setup(frame))
+        seen.update(attempted(manifest))
+    sn = sum(prefix == 'SN' for prefix in targets.values())
+    at = len(targets) - sn
+    summary = (f'This report presents reduced spectra of {len(targets)} distinct transients '
+               f'({sn} SN-designated and {at} AT-designated targets).')
+    if not targets:
+        summary = 'No reduced SN/AT transient spectra are available in the current report selection.'
+    setups = sorted({_setup(frame) for frame in science.values()})
+    labels = [setup if setup in reduced_setups else setup +
+              ' (no reduced transient spectrum in the current selection)' for setup in setups]
+    return summary, '; '.join(labels) if labels else 'no recorded SN/AT science setup'
+
+
+def render_astronote(night, frames=(), groups=()):
+    """Prefill sample totals and recorded setups; leave scientific classes for review."""
     observed = date.fromisoformat(night)
     night_label = f'{observed.year} {observed:%B} {observed.day}'
-    draft = TEMPLATE.replace('{{AUTHORS}}', AUTHORS).replace('{{OBSERVING_NIGHT}}', night_label)
+    summary, setups = sample_summary(frames, groups)
+    draft = (TEMPLATE.replace('{{AUTHORS}}', AUTHORS).replace('{{OBSERVING_NIGHT}}', night_label)
+             .replace('{{REDUCED_SAMPLE_SUMMARY}}', summary).replace('{{RECORDED_SETUPS}}', setups))
     return (
         '<style>' + CSS + '</style><div id="astronote">'
         '<h3>TNS AstroNote draft</h3>'
         '<p>Edit the draft below, replace the {{placeholders}}, and copy it to TNS. '
-        'The observing date and author list are filled in; scientific results need review. '
+        'The date, authors, reduced-target counts and recorded setups are filled in. Remove unused provider and classifier defaults; review the scientific results. '
         'Edits stay in this page until you reload or close it. Copy them before leaving.</p>'
         '<label for="astronote-text">AstroNote draft text</label>'
         '<textarea id="astronote-text" rows="24" spellcheck="false" autocomplete="off">'

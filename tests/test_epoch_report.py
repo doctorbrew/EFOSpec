@@ -68,6 +68,27 @@ def test_pending_response_counts_show_actual_stage_and_direct_anchor(epoch_page)
     assert json.dumps(manifest,sort_keys=True)==before
 
 
+def test_split_spectrum_sections_preserve_observing_table_anchors(epoch_page):
+    from efospec.epoch_report import EpochPage
+    project, root, product = epoch_page
+    revision = root/'nightly/revision-1'
+    ascii_path = product.with_suffix('.asci'); ascii_path.write_text('counts')
+    counts = [dict(raw=f'/raw/count-{i}.fits', object=f'Count {i}', setup={'grism':'Gr13'},
+                   product=str(product), ascii=str(ascii_path),
+                   product_sha256={str(product):sha256(product)}) for i in range(2)]
+    errors = [dict(path=f'/raw/error-{i}.fits', object=f'Error {i}',
+                   code='source_selection_required') for i in range(2)]
+    original = dict(results=[], review_counts=counts, errors=errors)
+    page = EpochPage(root)
+    html = ''.join(page.spectra(revision/'reduction',
+        dict(results=[], review_counts=[counts[i]], errors=[errors[i]]),
+        original_run=original) for i in (1, 0))
+    for group in ('counts', 'errors'):
+        for i in range(2):
+            assert html.count(f'id="spectrum-{group}-{i}"') == 1
+    assert html.index('id="spectrum-counts-1"') < html.index('id="spectrum-counts-0"')
+
+
 def test_review_report_keeps_selected_page_and_pointer_unchanged(epoch_page):
     from efospec.epoch_report import build_epoch_page
     project, root, product=epoch_page
@@ -359,11 +380,13 @@ def test_astronote_draft_copies_edits_offline_and_keeps_science_unchanged(epoch_
         assert draft.count() == 1
         initial = draft.input_value()
         assert 'night of 2026 October 28' in initial
-        assert '{{CLASSIFICATION_COUNTS}}' in initial
+        assert '{{CLASSIFICATION_COUNTS}}' not in initial
+        assert 'No reduced SN/AT transient spectra' in initial
+        assert 'SNID-SAGE' in initial and 'NGSF' in initial
         assert initial.count('Jesper Sollerman') == 1
         assert 'J. Sollerman' not in initial
         assert 'SN <test>' not in initial  # Extraction does not establish a classification.
-        edited = initial.replace('{{CLASSIFICATION_COUNTS}}', 'one reviewed Type II supernova')
+        edited = initial.replace('{{OPTIONAL_NOTABLE_RESULT_OR_UNRESOLVED_OBJECTS}}', 'One reviewed Type II supernova.')
         draft.fill(edited)
         # Exercise the offline clipboard path and read what the browser actually copies.
         page.evaluate('''() => {

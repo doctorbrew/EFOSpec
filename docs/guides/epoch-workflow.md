@@ -175,8 +175,17 @@ authors as needed, replace the marked fields, and click **Copy AstroNote**. If
 clipboard access is blocked, the text is selected for manual copying with ⌘C or
 Ctrl+C. Copy edits before closing or reloading; they are not saved to disk.
 
-- Classification counts, provider credits, setup, classifier, archive availability
-  and Related Objects rows require review; extraction does not establish a class.
+- The abstract automatically counts unique reduced SN/AT designations from the current
+  selection, including retained/manual products. Repeated exposures and AT/SN aliases
+  count once; failed, count-only, missing and superseded products do not add targets.
+  These are reduced-sample totals, not a spectral-subtype classification breakdown.
+- Recorded science grisms, filters, slit widths and binning are filled in; attempted
+  setups without a selected reduced spectrum are labelled. Standard-only setups are omitted.
+- ATLAS, ZTF, GOTO, Lasair and ALeRCE credits, plus SNID-SAGE and NGSF, are editable
+  defaults. Remove unused providers/methods before submission.
+- Data availability points to the accompanying EFOSpec log. Replace it with verified
+  public WISeREP/TNS links when available. Related Objects and scientific classes still
+  require review; extraction does not establish a class.
 - Expand **Drafting notes and reference clauses** for citations and guidance on
   author order, redshifts, phases and uncertain results. The table text is a local
   drafting aid, not a verified TNS import schema.

@@ -122,13 +122,19 @@ class EpochPage:
         except (ValueError, TypeError):return ''
         return f' · {seconds:g} s'
 
-    def spectra(self, run_dir, run, *, id_prefix='spectrum', entries=False, source_note=None):
+    def spectra(self, run_dir, run, *, id_prefix='spectrum', entries=False, source_note=None, original_run=None):
+        def numbered(group):
+            records = run.get(group, [])
+            if original_run is None:
+                return enumerate(records)
+            return ((i, record) for i, record in enumerate(original_run.get(group, []))
+                    if record in records)
         from .telluric_products import selected_pairs,overlay_record,status_text
         pairs=selected_pairs(run_dir)
         records = [self.read(p) for p in sorted((run_dir/'style-preview').glob('FitSpectrum_*.json'))]
         frames = {Path(f['path']).name: f for f in self.read(run_dir.parent/'observing-log.json').get('frames', [])}
         sections = []; section_order = []
-        for i, result in sorted(enumerate(run.get('results', [])), key=lambda item: source_order(item[1])):
+        for i, result in sorted(numbered('results'), key=lambda item: source_order(item[1])):
             product = run_dir/'products'/Path(result.get('product', '')).name
             digest = sha256(product) if product.is_file() else None
             matches = [r for r in records if digest and any(
@@ -179,7 +185,7 @@ class EpochPage:
                 +telluric_notice+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
                 f'<div class="plots">{"".join(cards)}</div></article>')
-        for i, result in enumerate(run.get('review_counts',[])):
+        for i, result in numbered('review_counts'):
             for path,digest in result['product_sha256'].items():
                 if sha256(Path(path))!=digest:raise ValueError('review counts changed')
             plots=Path(result['product']).parent.parent/'plots'
@@ -196,10 +202,10 @@ class EpochPage:
                 +'<p>'+links+'</p><div class="plots">'+''.join(self.figure(plots/(kind+'.png'),title+' / '+kind)
                     for kind in ('counts','traces','profiles'))+'</div></article>')
         for group in ('errors', 'skipped'):
-            for i, item in sorted(enumerate(run.get(group, [])), key=lambda pair: source_order(pair[1])):
+            for i, item in sorted(numbered(group), key=lambda pair: source_order(pair[1])):
                 if item.get('path') in {r.get('raw') for r in run.get('results',[])+run.get('review_counts',[])}:
                     continue  # The actual extracted spectrum and its failure notice are already above.
-                if any(previous.get('path')==item.get('path') for previous in run.get(group,[])[:i]):continue
+                if any(previous.get('path')==item.get('path') for previous in (original_run or run).get(group,[])[:i]):continue
                 setup = item.get('setup', {})
                 title = ' · '.join(filter(None, [item.get('object', 'Unknown'), setup.get('grism'),
                                                 setup.get('filter'), setup.get('slit')]))
@@ -860,12 +866,12 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     flux_available=recovered|{x['raw'] for x in (rescue or {}).get('results',[])}
     display_run=dict(run,errors=[x for x in run.get('errors',[]) if x.get('path') not in flux_available],
                      review_counts=[x for x in run.get('review_counts',[]) if x['raw'] not in flux_available])
-    spectrum_entries=page.spectra(revision/'reduction',display_run,entries=True)
+    spectrum_entries=page.spectra(revision/'reduction',display_run,entries=True,original_run=run)
     spectra=''
     if flux_available:
         historical=dict(run,results=[],skipped=[],errors=[x for x in run.get('errors',[]) if x.get('path') in flux_available],
                         review_counts=[x for x in run.get('review_counts',[]) if x['raw'] in flux_available])
-        spectra+='<details><summary>Superseded attempts and review counts</summary>'+page.spectra(revision/'reduction',historical)+'</details>'
+        spectra+='<details><summary>Superseded attempts and review counts</summary>'+page.spectra(revision/'reduction',historical,original_run=run)+'</details>'
     for j,(manual_path,manual_run) in enumerate(manuals):
         if manual_run.get('review_counts'):
             spectra+='<h3>New manual count extraction — retained for review</h3><p>Background refitted on native pixels. Wavelength acceptance remains unresolved; no calibrated flux or telluric correction is claimed.</p>'
@@ -914,7 +920,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
                       (revision/'reduction', run), *retained]
     titles.insert(1, ('delivery', 'Science Products (for TNS uploads)'))
     content.insert(1, render_delivery(page, revision, run, [*retained,*manuals])
-                   + render_astronote(night) + render_slack(page, revision, sharing_groups))
+                   + render_astronote(night, page.read(revision/'observing-log.json').get('frames', []), sharing_groups)
+                   + render_slack(page, revision, sharing_groups))
     sections = ''.join(f'<section class="target" id="{anchor}"><h2>{title}</h2>{body}</section>'
                        for (anchor, title), body in zip(titles, content))
     summary_run=dict(run, **{key: run.get(key,[])+[row for _,saved in retained for row in saved.get(key,[])]

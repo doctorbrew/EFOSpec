@@ -41,10 +41,14 @@ def test_manual_recovery_selection_rejects_changed_manifest(tmp_path):
 
 
 @pytest.mark.parametrize('change',[None,'raw','product','wavelength'])
-def test_manual_recovery_report_accepts_only_bound_supported_products(tmp_path,change):
+@pytest.mark.parametrize('legacy_alias',[False,True])
+def test_manual_recovery_report_accepts_only_bound_supported_products(tmp_path,change,legacy_alias):
     from efospec.manual_recovery_report import selected_manual_recoveries
     parent=tmp_path/'reduction';parent.mkdir();(parent/'run.json').write_text('{}')
     trial=tmp_path/'QC/trial';trial.mkdir(parents=True)
+    if legacy_alias:
+        alias=tmp_path/'legacy-QC';alias.symlink_to(tmp_path/'QC',target_is_directory=True)
+        trial=alias/'trial'
     raw=tmp_path/'raw.fits';raw.write_bytes(b'raw')
     product=trial/'flux.fits';product.write_bytes(b'flux')
     native=trial/'spec1d.fits';native.write_bytes(b'native')
@@ -62,7 +66,7 @@ def test_manual_recovery_report_accepts_only_bound_supported_products(tmp_path,c
             selected_manual_recoveries(parent)
     else:
         selected=selected_manual_recoveries(parent)
-        assert selected[0][0]==trial and selected[0][1]['results']==[result]
+        assert selected[0][0]==trial.resolve() and selected[0][1]['results']==[result]
 
 
 @pytest.mark.parametrize('valid_fraction,parent_accepted,new_accepted,sky_error',[(0.,True,True,False),(.9,True,True,False),(.9,False,True,False),(.9,False,False,False),(.9,False,False,True)])
