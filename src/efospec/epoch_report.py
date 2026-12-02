@@ -921,7 +921,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     titles.insert(1, ('delivery', 'Science Products (for TNS uploads)'))
     content.insert(1, render_delivery(page, revision, run, [*retained,*manuals])
                    + render_astronote(night, page.read(revision/'observing-log.json').get('frames', []), sharing_groups)
-                   + render_slack(page, revision, sharing_groups))
+                   + render_slack(page, revision, sharing_groups, output_dir=destination.parent))
     sections = ''.join(f'<section class="target" id="{anchor}"><h2>{title}</h2>{body}</section>'
                        for (anchor, title), body in zip(titles, content))
     summary_run=dict(run, **{key: run.get(key,[])+[row for _,saved in retained for row in saved.get(key,[])]
@@ -1033,7 +1033,16 @@ def main(argv=None):
     parser.add_argument('night')
     parser.add_argument('--project-root', default=str(Path(__file__).resolve().parents[2]))
     parser.add_argument('--revision', help='Render this saved dated revision beside its own files without changing the selected nightly log')
+    parser.add_argument('--spectypus-campaign', action='append', default=[],
+                        help='Connect a saved Spectypus campaign; reread it on subsequent report builds (no fits)')
     args = parser.parse_args(argv)
+    if args.spectypus_campaign:
+        if args.revision:
+            parser.error('connect Spectypus campaigns to the current nightly log, without --revision')
+        from .slack_report import connect_campaign
+        date.fromisoformat(args.night)
+        for campaign in args.spectypus_campaign:
+            connect_campaign(efospec_root(args.project_root, args.night), args.night, campaign)
     print(json.dumps(build_epoch_page(args.night, args.project_root, revision_dir=args.revision), indent=2))
 
 

@@ -204,9 +204,27 @@ saved match for each tool, then click **Copy Slack summary**. The introduction
 and fields remain editable; the summary preview updates from them.
 
 - Results come from saved Spectypus reports below the same night's
-  `efospec/classifications/`. Source and reduction hashes must match the spectra
+  `efospec/classifications/` or explicitly connected external campaigns. Source and reduction hashes must match the spectra
   currently displayed; current-attempt records and saved image hashes are checked.
   Missing, stale or changed evidence remains unavailable with a visible reason.
+- Connect an existing campaign while rebuilding one night's report:
+  `python -m efospec.epoch_report 2026-10-28 --spectypus-campaign /path/to/saved/2026-10-28`.
+  The connection is recorded in that night's `classifications/sources.json`;
+  later report-only builds reread it without fitting or modifying Spectypus files.
+  Both the published nested `staging.source_sha256` / `efosc_manifest_sha256`
+  fields and the older flat provenance fields are checked; conflicting values fail.
+- **Spectypus classification logs** links checksum-verified copies of the full
+  saved logs in `spectypus-reports/`. These may contain earlier spectra; only
+  current, verified fits enter the handover. Keep that folder beside downloaded
+  nightly HTML to use its full-log links offline.
+- **Refresh Spectypus results** fetches `spectypus-refresh.json` from the hosted
+  nightly directory without reloading the page. Publish this file and
+  `spectypus-reports/` with each new nightly HTML. It loads saved results only;
+  new fits require a report-only rebuild and publication first. Offline HTML
+  uses **Import saved refresh file**. A different night or reduction is rejected.
+  Refresh preserves draft text, owner, LC phase, remarks and still-available
+  match selections; removed selections are cleared. Rebuilding an explicitly
+  selected historical revision writes its snapshot beside that revision.
 - A single configuration starts with its top saved candidate or no-match status.
   Multiple spectra/configurations require an explicit choice. Candidate and
   below-threshold labels are retained; selecting a match does not adopt its class.

@@ -1,10 +1,13 @@
 """Read saved Spectypus evidence for offline nightly Slack handovers."""
 import base64
+from datetime import datetime, timezone
+import hashlib
 from html import escape
 import json
 import math
 from pathlib import Path
 import re
+import shutil
 
 from .inventory import sha256
 from .naming import source_order
@@ -12,6 +15,34 @@ from .retained_reductions import attempted, product_paths, raw_key
 
 
 ENGINES = {'snid': 'snid', 'snid_sage': 'snid', 'ngsf': 'ngsf'}
+
+
+def connect_campaign(root, night, campaign):
+    """Register an explicit read-only source; never run Spectypus or alter its evidence."""
+    campaign = Path(campaign).resolve()
+    summary = _read(campaign/'summary.json')
+    evidence = _read(_verified(campaign/'classification-report-evidence.json',
+                              summary['report']['evidence_sha256']))
+    if not evidence.get('records') or any(r['source'].get('batch') != night for r in evidence['records']):
+        raise ValueError('Spectypus campaign must contain only the requested observing night')
+    config = root/'classifications/sources.json'
+    saved = _read(config) if config.exists() else {'campaigns': []}
+    paths = sorted(set(saved['campaigns']) | {str(campaign)})
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({'campaigns': paths}, indent=2)+'\n')
+
+
+def _source(record):
+    """Accept the published Spectypus schema and earlier flat EFOSpec exports."""
+    source = dict(record)
+    for key, legacy in [('source_sha256', source.get('staging', {}).get('source_sha256')),
+                        ('reduction_manifest_sha256', source.get('efosc_manifest_sha256'))]:
+        if source.get(key) and legacy and source[key] != legacy:
+            raise ValueError('conflicting source provenance')
+        source[key] = source.get(key) or legacy
+    if not source.get('reduction_warning') and source.get('reduction_status'):
+        source['reduction_warning'] = 'Reduction status: '+source['reduction_status']+'.'
+    return source
 
 
 def _read(path):
@@ -93,7 +124,7 @@ def _current_run(campaign, run, source):
         raise ValueError('candidate evidence changed')
 
 
-def sharing_data(page, revision, groups):
+def sharing_data(page, revision, groups, *, output_dir=None):
     """Use only current report products; configuration alternatives stay explicit."""
     frames = page.read(revision/'observing-log.json').get('frames', [])
     science = {f['path']: f for f in frames if f.get('role') == 'science'}
@@ -117,12 +148,18 @@ def sharing_data(page, revision, groups):
                 allowed[str(ascii_path)] = dict(object=name, sha256=sha256(ascii_path),
                     parent_sha256=sha256(folder/'run.json'))
         seen.update(attempted(manifest))
-    images, warnings = {}, []
-    for summary_path in sorted((page.root/'classifications').glob('*/summary.json')):
-        campaign = summary_path.parent
+    images, warnings, reports = {}, [], []
+    campaigns = {p.parent.resolve() for p in (page.root/'classifications').glob('*/summary.json')
+                 if p.parent.resolve().is_relative_to((page.root/'classifications').resolve())}
+    config = page.root/'classifications/sources.json'
+    if config.exists():
         try:
-            _within(campaign, page.root/'classifications')
-            summary = _read(summary_path)
+            campaigns.update(Path(p).resolve() for p in _read(config)['campaigns'])
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            warnings.append(f'Spectypus connections: {exc}')
+    for campaign in sorted(campaigns):
+        try:
+            summary = _read(campaign/'summary.json')
             evidence_path = _verified(campaign/'classification-report-evidence.json',
                                       summary['report'].get('evidence_sha256'))
             evidence = _read(evidence_path)
@@ -132,12 +169,14 @@ def sharing_data(page, revision, groups):
                 raise ValueError('classification report identity changed')
             if (campaign/'plan.json').exists() and _read(campaign/'plan.json').get('plan_id') != evidence['plan_id']:
                 raise ValueError('classification plan changed; refresh its report')
+            if any(r['source'].get('batch') != page.night for r in evidence.get('records', [])):
+                raise ValueError('classification campaign belongs to a different observing night')
         except (OSError, ValueError, KeyError, TypeError) as exc:
             warnings.append(f'{campaign.name}: {exc}')
             continue
         for record in evidence.get('records', []):
             try:
-                source = record['source']
+                source = _source(record['source'])
                 expected = allowed.get(str(Path(source['path']).resolve()))
                 if (not expected or source['object_id'] != expected['object']
                         or source.get('batch') != page.night
@@ -186,17 +225,52 @@ def sharing_data(page, revision, groups):
                                   template=next((m.get('template', '') for m in run.get('matches', [])
                                                  if m['rank'] == option['rank']), ''))
                     row['engines'][engine].append(option)
-    return dict(night=page.night, rows=list(rows.values()), images=images, warnings=warnings)
+        if output_dir is not None and summary['report'].get('sha256'):
+            try:
+                report = _verified(campaign/'index.html', summary['report']['sha256'])
+                digest = sha256(report)
+                target = output_dir/'spectypus-reports'/(digest+'.html')
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if not target.exists():
+                    shutil.copyfile(report, target)
+                _verified(target, digest)
+                reports.append(dict(href='spectypus-reports/'+target.name,
+                                    label=f'Spectypus log — {page.night} ({len(evidence.get("records", []))} spectra)'))
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                warnings.append(f'{campaign.name}: full report unavailable: {exc}')
+    binding = hashlib.sha256(json.dumps(dict(night=page.night, products=allowed,
+                                            objects=list(rows)), sort_keys=True).encode()).hexdigest()
+    return dict(schema='efospec-spectypus-refresh/1', night=page.night, binding=binding,
+                generated_at=datetime.now(timezone.utc).isoformat(), reports=reports,
+                rows=list(rows.values()), images=images, warnings=warnings)
 
 
-def render_slack(page, revision, groups):
-    data = sharing_data(page, revision, groups)
+def render_slack(page, revision, groups, *, output_dir=None):
+    output_dir = output_dir or page.root
+    data = sharing_data(page, revision, groups, output_dir=output_dir)
     assets = Path(__file__).parent/'web'
     warnings = ('<details><summary>Unavailable classification evidence</summary><ul>' +
                 ''.join('<li>'+escape(w)+'</li>' for w in data['warnings'])+'</ul></details>') if data['warnings'] else ''
     payload = json.dumps(data, ensure_ascii=True, allow_nan=False).replace('<', '\\u003c')
+    snapshot = output_dir/'spectypus-refresh.json'
+    temporary = snapshot.with_suffix('.json.tmp')
+    temporary.write_text(payload)
+    temporary.replace(snapshot)
+    links = ''.join('<li><a target="_blank" rel="noopener" href="'+escape(r['href'])+'">'
+                    +escape(r['label'])+'</a></li>' for r in data['reports'])
     return (
         '<style>'+(assets/'slack.css').read_text()+'</style><div id="slack-handover">'
+        '<h3 id="spectypus">Spectypus classification logs</h3>'
+        '<ul id="spectypus-reports">'+links+'</ul>'
+        '<p>The full logs retain all saved candidates. The handover below includes only fits '
+        'verified against the spectra displayed in this nightly report.</p>'
+        '<button type="button" id="spectypus-refresh">Refresh Spectypus results</button> '
+        '<label class="spectypus-import">Import saved refresh file '
+        '<input type="file" id="spectypus-import" accept=".json,application/json"></label>'
+        '<p id="spectypus-status" role="status" aria-live="polite">Snapshot: '+escape(data['generated_at'])+'</p>'
+        '<p>Refresh loads the latest published snapshot; it preserves your draft and handover edits. '
+        'For an offline copy, import spectypus-refresh.json from a rebuilt nightly report. '
+        'New fits appear after the report is rebuilt and published. No reduction or classification is started.</p>'
         '<h3>Slack handover</h3>'
         '<p>Choose the matches to share, add the survey and light-curve phase, and copy '
         'the summary. Copy each selected plot separately to paste it as an attachment, '
@@ -211,7 +285,7 @@ def render_slack(page, revision, groups):
         '<label for="slack-text">Slack summary text</label>'
         '<textarea id="slack-text" rows="12" readonly></textarea>'
         '<button type="button" id="slack-copy" hidden>Copy Slack summary</button>'
-        '<p id="slack-status" role="status" aria-live="polite"></p>'+warnings+
+        '<p id="slack-status" role="status" aria-live="polite"></p><div id="spectypus-warnings">'+warnings+'</div>'+
         '<noscript>Enable JavaScript to choose saved matches and prepare the Slack summary.</noscript>'
         '</div><script type="application/json" id="slack-data">'+payload+'</script><script>'
         +(assets/'slack.js').read_text()+'</script>'

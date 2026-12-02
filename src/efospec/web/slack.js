@@ -1,7 +1,7 @@
 /* Copy a handover and the selected saved fit pixels, offline and without refitting. */
 (() => {
   'use strict';
-  const data = JSON.parse(document.getElementById('slack-data').textContent);
+  let data = JSON.parse(document.getElementById('slack-data').textContent);
   const root = document.getElementById('slack-objects');
   const intro = document.getElementById('slack-intro');
   const text = document.getElementById('slack-text');
@@ -105,6 +105,8 @@
       status.textContent = copy ? `Image not copied: ${error.message} Use Download PNG if clipboard access is blocked.` : error.message;
     } finally { button.disabled = !chosen(row, engine)?.image; }
   }
+  function render(saved = null) {
+  rows.length = 0; root.replaceChildren();
   for (const source of data.rows) {
     const card = element('div', '', root); card.className = 'slack-card';
     element('h4', source.object, card);
@@ -133,9 +135,82 @@
     }
     row.notes = field(card, `Remarks for ${source.object}`);
     if (source.warning) { const warning = element('p', source.warning, card); warning.className = 'slack-warning'; }
+    if (saved?.has(source.object)) {
+      const previous = saved.get(source.object);
+      row.owner.value = previous.owner; row.phase.value = previous.phase; row.notes.value = previous.notes;
+      for (const engine of Object.keys(labels)) {
+        const index = source.engines[engine].findIndex(option => optionKey(option) === previous.matches[engine]);
+        row.selects[engine].value = index < 0 ? '' : String(index);
+      }
+    }
     rows.push(row);
   }
   if (!rows.length) element('p', 'No science targets are recorded for this night.', root);
+  }
+  function optionKey(option) {
+    return option ? JSON.stringify([option.run, option.engine, option.mode, option.spectrum, option.rank, option.template]) : '';
+  }
+  const refreshStatus = document.getElementById('spectypus-status');
+  function validOption(option) {
+    return option && ['text', 'label', 'run', 'engine', 'mode', 'spectrum', 'template']
+      .every(key => typeof option[key] === 'string') &&
+      (option.rank === null || (Number.isInteger(option.rank) && option.rank > 0)) &&
+      (option.image === null || /^[a-f0-9]{64}$/.test(option.image));
+  }
+  function applySnapshot(next) {
+    if (!next || next.schema !== data.schema || next.night !== data.night || next.binding !== data.binding)
+      throw Error('This snapshot belongs to another night or reduction. Open the latest nightly HTML.');
+    const names = data.rows.map(row => row.object);
+    if (!Array.isArray(next.rows) || next.rows.length !== names.length ||
+        next.rows.some((row, i) => !row || row.object !== names[i] || !row.engines ||
+          Object.keys(labels).some(engine => !Array.isArray(row.engines[engine]) ||
+            !row.engines[engine].every(validOption))) ||
+        !next.images || typeof next.images !== 'object' || !Array.isArray(next.warnings) ||
+        !Array.isArray(next.reports) || typeof next.generated_at !== 'string' ||
+        next.reports.some(report => !report || typeof report.label !== 'string' ||
+          !/^spectypus-reports\/[a-f0-9]{64}\.html$/.test(report.href)))
+      throw Error('Invalid Spectypus snapshot. Existing results have been kept.');
+    const saved = new Map(rows.map(row => [row.source.object, {
+      owner: row.owner.value, phase: row.phase.value, notes: row.notes.value,
+      matches: Object.fromEntries(Object.keys(labels).map(engine => [engine, optionKey(chosen(row, engine))]))
+    }]));
+    data = next; render(saved); update();
+    const links = document.getElementById('spectypus-reports'); links.replaceChildren();
+    for (const report of data.reports) {
+      const link = element('a', report.label, element('li', '', links));
+      link.href = report.href; link.target = '_blank'; link.rel = 'noopener';
+    }
+    const warnings = document.getElementById('spectypus-warnings'); warnings.replaceChildren();
+    if (data.warnings.length) {
+      const details = element('details', '', warnings);
+      element('summary', 'Unavailable classification evidence', details);
+      const list = element('ul', '', details);
+      for (const warning of data.warnings) element('li', warning, list);
+    }
+    refreshStatus.textContent = `Spectypus results refreshed (${data.generated_at}). Drafts and handover edits preserved; unavailable selections cleared.`;
+  }
+  document.getElementById('spectypus-refresh').addEventListener('click', async function () {
+    if (location.protocol === 'file:') {
+      refreshStatus.textContent = 'Offline page: choose Import saved refresh file and select spectypus-refresh.json from the latest rebuilt nightly report.';
+      return;
+    }
+    this.disabled = true;
+    refreshStatus.textContent = 'Loading saved Spectypus results…';
+    try {
+      const url = new URL('spectypus-refresh.json', location.href); url.searchParams.set('t', Date.now());
+      const response = await fetch(url, {cache: 'no-store', credentials: 'same-origin'});
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      applySnapshot(await response.json());
+    } catch (error) { refreshStatus.textContent = `Refresh failed: ${error.message}`; }
+    finally { this.disabled = false; }
+  });
+  document.getElementById('spectypus-import').addEventListener('change', async function () {
+    const file = this.files[0]; if (!file) return;
+    try { applySnapshot(JSON.parse(await file.text())); }
+    catch (error) { refreshStatus.textContent = `Import failed: ${error.message}`; }
+    finally { this.value = ''; }
+  });
+  render();
   intro.addEventListener('input', update);
   const copy = document.getElementById('slack-copy'); copy.hidden = false;
   copy.addEventListener('click', async () => {

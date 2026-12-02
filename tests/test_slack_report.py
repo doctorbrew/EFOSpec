@@ -86,6 +86,110 @@ def test_current_matches_are_bound_to_displayed_spectrum_and_not_accepted(classi
     assert not payload(root)['rows'][0]['engines']['ngsf']
 
 
+def test_connected_spectypus_schema_and_report_refresh(classified_night, tmp_path):
+    import shutil
+    from efospec.slack_report import connect_campaign
+    project, root, _, campaign, _ = classified_night
+    external = tmp_path/'external-campaign'
+    shutil.move(str(campaign), external)
+    evidence_path = external/'classification-report-evidence.json'
+    evidence = json.loads(evidence_path.read_text())
+    source = evidence['records'][0]['source']
+    source['staging'] = {'source_sha256': source.pop('source_sha256')}
+    source['efosc_manifest_sha256'] = source.pop('reduction_manifest_sha256')
+    save(evidence_path, evidence)
+    report = external/'index.html'
+    report.write_text('<!doctype html><title>Spectypus saved log</title>')
+    summary = json.loads((external/'summary.json').read_text())
+    summary['report'].update(sha256=sha256(report), evidence_sha256=sha256(evidence_path))
+    save(external/'summary.json', summary)
+    with pytest.raises(ValueError, match='requested observing night'):
+        connect_campaign(root, '2026-10-29', external)
+    connect_campaign(root, '2026-10-28', external)
+    build_epoch_page('2026-10-28', project)
+    data = payload(root)
+    assert data['rows'][0]['engines']['ngsf']
+    assert (root/data['reports'][0]['href']).read_bytes() == report.read_bytes()
+    assert json.loads((root/'spectypus-refresh.json').read_text()) == data
+    # Rebuilds reread the connected source, including a newer failed attempt.
+    save(external/'attempts'/('a'*64)/'current.json', {'trial': 'failed-newer-attempt'})
+    build_epoch_page('2026-10-28', project)
+    assert not payload(root)['rows'][0]['engines']['ngsf']
+    assert payload(root)['warnings']
+
+
+def test_refresh_preserves_edits_rejects_other_reductions_and_clears_stale_choices(classified_night, tmp_path):
+    from copy import deepcopy
+    from playwright.sync_api import sync_playwright
+    project, root, _, _, _ = classified_night
+    build_epoch_page('2026-10-28', project)
+    data = payload(root)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.goto((root/'index.html').as_uri())
+        page.get_by_label('Slack introduction', exact=True).fill('Keep this draft')
+        page.get_by_label('Owner / survey for SN <test>', exact=True).fill('ATLAS')
+        page.get_by_label('LC phase for SN <test>', exact=True).fill('rising')
+        page.get_by_label('Remarks for SN <test>', exact=True).fill('Review with team')
+        page.get_by_role('button', name='Refresh Spectypus results', exact=True).click()
+        assert 'Offline page' in page.locator('#spectypus-status').inner_text()
+        upload = tmp_path/'refresh.json'
+        invalid = deepcopy(data); invalid['binding'] = 'another-reduction'
+        save(upload, invalid)
+        page.locator('#spectypus-import').set_input_files(upload)
+        page.wait_for_function("document.getElementById('spectypus-status').textContent.includes('another night or reduction')")
+        assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == '0'
+        valid = deepcopy(data); valid['rows'][0]['engines']['ngsf'][0]['text'] = 'Updated candidate'
+        save(upload, valid)
+        page.locator('#spectypus-import').set_input_files(upload)
+        page.wait_for_function("document.getElementById('spectypus-status').textContent.startsWith('Spectypus results refreshed')")
+        assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == '0'
+        assert 'Updated candidate' in page.get_by_label('Slack summary text', exact=True).input_value()
+        valid['rows'][0]['engines']['ngsf'] = []
+        save(upload, valid)
+        page.locator('#spectypus-import').set_input_files(upload)
+        page.wait_for_function("document.getElementById('slack-text').value.includes('not available')")
+        assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == ''
+        text = page.get_by_label('Slack summary text', exact=True).input_value()
+        assert all(value in text for value in ['Keep this draft', 'ATLAS', 'rising', 'Review with team'])
+        browser.close()
+
+
+def test_hosted_refresh_fetches_snapshot_without_reloading_drafts(classified_night):
+    from playwright.sync_api import sync_playwright
+    project, root, _, _, _ = classified_night
+    build_epoch_page('2026-10-28', project)
+    data = payload(root)
+    calls = []
+    fail = False
+    def serve(route):
+        calls.append(route.request.url)
+        if '/spectypus-refresh.json?' in route.request.url:
+            route.fulfill(status=503 if fail else 200, json=data)
+        else:
+            route.fulfill(content_type='text/html', body=(root/'index-portable.html').read_text())
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page()
+        page.route('https://night.example/**', serve)
+        page.goto('https://night.example/2026-10-28/')
+        page.locator('#astronote-text').fill('My edited AstroNote')
+        data['rows'][0]['engines']['ngsf'][0]['text'] = 'Refreshed saved candidate'
+        button = page.get_by_role('button', name='Refresh Spectypus results', exact=True)
+        button.click()
+        page.wait_for_function("document.getElementById('spectypus-status').textContent.startsWith('Spectypus results refreshed')")
+        assert 'Refreshed saved candidate' in page.locator('#slack-text').input_value()
+        assert page.locator('#astronote-text').input_value() == 'My edited AstroNote'
+        assert len(calls) == 2 and 'spectypus-refresh.json?t=' in calls[-1]
+        fail = True
+        button.click()
+        page.wait_for_function("document.getElementById('spectypus-status').textContent.includes('HTTP 503')")
+        assert 'Refreshed saved candidate' in page.locator('#slack-text').input_value()
+        assert page.locator('#astronote-text').input_value() == 'My edited AstroNote'
+        browser.close()
+
+
 @pytest.mark.parametrize('changed', ['attempt', 'figure', 'evidence'])
 def test_changed_classification_evidence_never_becomes_a_shareable_match(classified_night, changed):
     project, root, _, campaign, attempt = classified_night
