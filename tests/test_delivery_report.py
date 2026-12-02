@@ -14,6 +14,7 @@ from astropy.io import fits
 from efospec.delivery import digest
 from efospec.delivery_report import render_delivery
 from efospec.epoch_report import EpochPage
+from efospec.wiserep import DEFAULT_OBSERVERS, DEFAULT_REDUCERS
 from efospec.wiserep_tar import validate_tar
 from test_wiserep import reviewed
 
@@ -71,7 +72,8 @@ def attribution():
                 embargo='2027-11-18T00:00:00', reviewed=True)
 
 
-def test_browser_tars_match_reference_and_preserve_science(delivery_page):
+@pytest.mark.parametrize('use_defaults', [False, True])
+def test_browser_tars_match_reference_and_preserve_science(delivery_page, use_defaults):
     root, config, html, rows = delivery_page
     assert len(config['groups']) == 2
     assert 'Standard' not in html
@@ -80,6 +82,11 @@ def test_browser_tars_match_reference_and_preserve_science(delivery_page):
         assert re.search(fr'name="{name}"[^>]+value="ePESSTO\+"', html)
     before = {r['product']: digest(root / r['product']) for r in rows}
     names = attribution()
+    if use_defaults:
+        for field in ('observers', 'reducers'):
+            names[field] = re.search(fr'name="delivery-{field}"[^>]+value="([^"]+)"', html)[1]
+        assert names['observers'] == DEFAULT_OBSERVERS
+        assert names['reducers'] == DEFAULT_REDUCERS
     names['types'] = {g['id']: 'Host' if g['object'].endswith('private') else 'Object' for g in config['groups']}
     completed = node_export(root, config, names)
     assert completed.returncode == 0, completed.stderr
@@ -112,6 +119,53 @@ def test_browser_tars_match_reference_and_preserve_science(delivery_page):
                     assert b'Restricted group' not in table
             assert len(tar.getmembers()) == 3
     assert all(digest(root / p) == value for p, value in before.items())
+
+
+def test_offline_delivery_defaults_reset_and_download(delivery_page):
+    from playwright.sync_api import sync_playwright
+    root, config, html, _ = delivery_page
+    standalone = root / 'delivery.html'
+    standalone.write_text('<!doctype html><meta charset="utf-8">' + html)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(offline=True, accept_downloads=True)
+        page = context.new_page()
+        page.goto(standalone.as_uri())
+        observers = page.get_by_label('Observer names', exact=True)
+        reducers = page.get_by_label('Reducer names', exact=True)
+        assert observers.input_value() == DEFAULT_OBSERVERS
+        assert reducers.input_value() == DEFAULT_REDUCERS
+        observers.fill('Different observer')
+        reducers.fill('Different reducer')
+        page.get_by_role('button', name='Reset delivery defaults').click()
+        assert observers.input_value() == DEFAULT_OBSERVERS
+        assert reducers.input_value() == DEFAULT_REDUCERS
+        for group in config['groups']:
+            access = 'private' if group['object'].endswith('private') else 'public'
+            page.get_by_label('Access for ' + group['object'], exact=True).select_option(access)
+        page.get_by_label('Reduction date (UTC)', exact=True).fill('2026-11-12')
+        page.get_by_label('Private embargo ends (UTC)', exact=True).fill('2099-01-01T00:00')
+        page.locator('[name="delivery-reviewed"]').check()
+        page.get_by_role('button', name='Prepare public / private tarballs').click()
+        for access in ('public', 'private'):
+            with page.expect_download() as downloaded:
+                page.get_by_role('link', name=f'Download {access} TGZ (1 spectra)', exact=True).click()
+            archive = Path(downloaded.value.path())
+            assert validate_tar(archive)['spectra'] == 1
+            with tarfile.open(archive) as tar:
+                member = next(m for m in tar if m.name.endswith('.fits'))
+                with fits.open(io.BytesIO(tar.extractfile(member).read()), checksum=True) as hdus:
+                    assert hdus[0].header['OBSERVER'] == DEFAULT_OBSERVERS
+                    assert hdus[0].header['REDUCER'] == DEFAULT_REDUCERS
+                    assert hdus[0].verify_checksum() == hdus[0].verify_datasum() == 1
+        page.get_by_role('button', name='Reset delivery defaults').click()
+        assert page.locator('#delivery-downloads a').count() == 0
+        assert page.get_by_label('Reduction date (UTC)', exact=True).input_value() == ''
+        assert not page.locator('[name="delivery-reviewed"]').is_checked()
+        assert all(page.get_by_label('Access for ' + g['object'], exact=True).input_value() == ''
+                   for g in config['groups'])
+        context.close()
+        browser.close()
 
 
 @pytest.mark.parametrize('change,message', [

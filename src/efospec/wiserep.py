@@ -40,6 +40,9 @@ REVIEW_FIELDS = ('identity_reviewed', 'wavelength_reviewed', 'flux_reviewed',
 # confirm this exact source/associated-group spelling. See docs/guides/wiserep-delivery.md.
 DEFAULT_SOURCE_GROUP = 'ePESSTO+'
 DEFAULT_PRIVATE_GROUPS = ('ePESSTO+',)
+# User-supplied run team; editable before export, never inferred from raw headers.
+DEFAULT_OBSERVERS = 'Yang Hu, Claudia Skoglund'
+DEFAULT_REDUCERS = 'Avinash Singh, Konstantinos Tsalapatas, Jesper Sollerman, Anjasha Gangopadhyay'
 HANDOFF_NOTE = (
     'PESSTOWISE-style collaborator handoff; not a WISeREP v2 bulk payload. '
     'Unzip, inspect the spectra and metadata, and set source group, associated '
@@ -89,7 +92,8 @@ def init_manifest(night, products, output):
             raise ValueError('Select flux-calibrated _f.fits products: ' + product.name)
         rows.append(dict(
             product=os.path.relpath(product, output.parent), sha256=digest(product),
-            object=h.get('OBJECT', ''), delivery_object=None, identity_evidence='', observers='', reducers='', reviewer='',
+            object=h.get('OBJECT', ''), delivery_object=None, identity_evidence='',
+            observers=DEFAULT_OBSERVERS, reducers=DEFAULT_REDUCERS, reviewer='',
             review_notes='', source_group=DEFAULT_SOURCE_GROUP, reduction_date='', spectrum_type='Object',
             **{key: False for key in REVIEW_FIELDS}, visibility=None,
             associated_groups=[], proprietary_until=None,

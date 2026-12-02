@@ -11,7 +11,8 @@ import numpy as np
 from .delivery import digest, inspect_product
 from .naming import source_order
 from .delivery_identity import delivery_filename
-from .wiserep import _legacy_row, _safe_name, DEFAULT_SOURCE_GROUP, DEFAULT_PRIVATE_GROUPS
+from .wiserep import (_legacy_row, _safe_name, DEFAULT_SOURCE_GROUP, DEFAULT_PRIVATE_GROUPS,
+                      DEFAULT_OBSERVERS, DEFAULT_REDUCERS)
 from .wiserep_tar import HEADER, DEFAULTS, primary_copy
 
 
@@ -100,20 +101,23 @@ def render_delivery(page, revision, run, manuals=()):
         '<th>Spectrum type</th><th>Delivery</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>'
         '<details class="delivery-attribution" open><summary>Observer / reducer names and delivery details</summary>'
         '<div class="delivery-fields">'
-        '<label>Observer names<input name="delivery-observers" autocomplete="off" placeholder="Full names, comma separated"></label>'
-        '<label>Reducer names<input name="delivery-reducers" autocomplete="off" placeholder="Full names, comma separated"></label>'
+        '<label>Observer names<input name="delivery-observers" autocomplete="off"'
+        f' value="{escape(DEFAULT_OBSERVERS, quote=True)}"></label>'
+        '<label>Reducer names<input name="delivery-reducers" autocomplete="off"'
+        f' value="{escape(DEFAULT_REDUCERS, quote=True)}"></label>'
         '<label>Reduction date (UTC)<input name="delivery-date" type="date"></label>'
         '<label>WISeREP source group<input name="delivery-group" autocomplete="off"'
         f' value="{escape(DEFAULT_SOURCE_GROUP, quote=True)}"></label>'
         '<label>Private associated groups<input name="delivery-private-groups" autocomplete="off"'
         f' value="{escape(", ".join(DEFAULT_PRIVATE_GROUPS), quote=True)}"></label>'
         '<label>Private embargo ends (UTC)<input name="delivery-embargo" type="datetime-local" step="1"></label>'
-        '</div><p class="caption">Both groups default to ePESSTO+ for this programme. '
+        '</div><p class="caption">Observer and reducer names are prefilled for this run; review them for each night. '
+        'Both groups default to ePESSTO+ for this programme. '
         'Change them only for a different collaboration; private groups apply only to private exports.</p></details>'
         '<label class="delivery-confirm"><input name="delivery-reviewed" type="checkbox"> '
         'I have reviewed the selected spectra and their public/private settings.</label>'
         '<div class="delivery-actions"><button type="button" id="delivery-build">Prepare public / private tarballs</button>'
-        '<button type="button" id="delivery-clear">Clear choices and names</button></div>'
+        '<button type="button" id="delivery-clear">Reset delivery defaults</button></div>'
         '<p id="delivery-status" role="status" aria-live="polite">No spectra selected.</p>'
         '<div id="delivery-downloads"></div>'
         '<p class="caption">Names are written into FITS headers and the upload table. Files are prepared locally; '

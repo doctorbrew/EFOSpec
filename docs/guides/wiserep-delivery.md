@@ -1,6 +1,6 @@
 # WISeREP delivery packages
 
-**Implemented:** the nightly log's **Science delivery** section and
+**Implemented:** the nightly log's **Science Products (for TNS uploads)** section and
 `scripts/package_wiserep.py` create separate public/private
 PESSTOWISE `.tgz` tarballs from explicitly reviewed EFOSpec flux products. It runs
 offline and never uploads, sends mail, changes source data or assigns access from
@@ -9,7 +9,7 @@ target names.
 ## Export from the observing log
 
 Open `runs/YYYY-MM-DD/efospec/index.html` or its portable HTML copy. Newly generated
-reports include **Science delivery** immediately below the observing log. The
+reports include **Science Products (for TNS uploads)** immediately below the observing log. The
 [2026-11-10 published log](https://doctorbrew.github.io/EFOSpec/2026-11-10/#delivery)
 also includes these controls.
 
@@ -17,8 +17,10 @@ also includes these controls.
    the default; targets without an eligible flux product are disabled. Every
    eligible setup listed for a target goes into its chosen archive. Check the
    **Object / Host** spectrum type, especially for host-galaxy extractions.
-2. In **Observer / reducer names and delivery details**, enter observer and
-   reducer names and the actual UTC reduction date (`YYYY-MM-DD`). Source group
+2. In **Observer / reducer names and delivery details**, confirm or edit the
+   prefilled observers **Yang Hu, Claudia Skoglund** and reducers **Avinash Singh,
+   Konstantinos Tsalapatas, Jesper Sollerman, Anjasha Gangopadhyay**. Enter the
+   actual UTC reduction date (`YYYY-MM-DD`). Source group
    and private associated groups are prefilled with **ePESSTO+**, and remain
    editable for another collaboration. For private selections, enter a future
    UTC embargo end. FITS header text uses ASCII; spell accented names in ASCII.
@@ -28,11 +30,12 @@ also includes these controls.
 Names and reduction date are written into `OBSERVER`, `REDUCER`, `DATE-RED` and
 the matching upload-table columns. Spectrum type, source group, access and private
 embargo/group information are recorded in FITS. Source quality and scientific
-arrays are preserved; checksums are recalculated. No names or access choices are
-saved in the HTML or sent to a server; reloading clears them. Changing a choice or
+arrays are preserved; checksums are recalculated. The defaults are embedded in the
+HTML; edits and access choices are not persisted or sent to a server. Changing a choice or
 field removes old download links until the archives are prepared again.
-Reloading or **Clear choices and names** restores the two group defaults to
-**ePESSTO+**. Prefilled private groups are ignored for public exports.
+Reloading or **Reset delivery defaults** restores the supplied names and both
+**ePESSTO+** groups, clearing selections, dates and review confirmation.
+Prefilled private groups are ignored for public exports.
 
 The report builder uses the same Python science validation and primary-FITS
 conversion as the CLI. The browser assembles the archives offline from those saved
@@ -73,7 +76,7 @@ command overwrites an existing manifest or delivery directory. The night is the
 start date of the observing night; exposure UTC dates must be that date or the
 following day. Each invocation handles one night.
 
-New manifests prefill `source_group: "ePESSTO+"` and include
+New manifests prefill the same observer/reducer names and `source_group: "ePESSTO+"`, and include
 `private_defaults: {"associated_groups": ["ePESSTO+"]}`. A private spectrum with
 an empty or missing `associated_groups` inherits that manifest default; a nonempty
 per-spectrum list overrides it. Public spectra never inherit private groups.
@@ -86,7 +89,7 @@ Complete each spectrum's manifest entry:
 | --- | --- |
 | `object` | Exact original FITS `OBJECT`; keep this bound to the source hash. |
 | `delivery_object`, `identity_evidence` | Optional corrected full name and required evidence for a correction (TNS/Marshall record or checked OB typo). Packaging changes delivery copies only. Preserve full survey/TNS punctuation. |
-| `observers`, `reducers` | Full names, comma separated; no guessed attribution. |
+| `observers`, `reducers` | Supplied run-team defaults, comma separated; confirm or edit for the selected spectra. |
 | `reviewer`, `review_notes` | Who checked the product and the remaining limitations. These notes travel with the spectrum. |
 | `reduction_date` | Actual UTC reduction time, `YYYY-MM-DDTHH:MM:SS`; not the packaging time. |
 | `source_group` | Defaults to `ePESSTO+`; editable for another collaboration. |
@@ -113,6 +116,14 @@ performed. Attachments are copied byte-for-byte. Do not attach a whole nightly
 report containing other targets to an individual public spectrum.
 
 ## Output and headers
+
+Both public and private export copies write the full names to `OBSERVER` and
+`REDUCER`, and the entered reduction date to `DATE-RED`, with matching upload-table
+values. Long names use FITS `CONTINUE` cards rather than truncation. The four
+preserved reference tarballs have `OBSERVER=UNKNOWN` and no `REDUCER` or `DATE-RED`
+in their sampled spectrum headers; these omissions are not copied as defaults.
+Original observation, instrument and science headers remain intact. Source FITS
+files are unchanged; only delivery copies receive attribution and new checksums.
 
 The default output is two gzip-compressed tar archives, for the populated classes:
 

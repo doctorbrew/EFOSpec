@@ -908,8 +908,13 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         titles.insert(2,('iraf-comparison','IRAF comparison'))
         content.insert(2,iraf_content)
     from .delivery_report import render_delivery
+    from .astronote_report import render_astronote
+    from .slack_report import render_slack
+    sharing_groups = [*reversed(manuals), *([(rescue_path, rescue)] if rescue else []),
+                      (revision/'reduction', run), *retained]
     titles.insert(1, ('delivery', 'Science Products (for TNS uploads)'))
-    content.insert(1, render_delivery(page, revision, run, [*retained,*manuals]))
+    content.insert(1, render_delivery(page, revision, run, [*retained,*manuals])
+                   + render_astronote(night) + render_slack(page, revision, sharing_groups))
     sections = ''.join(f'<section class="target" id="{anchor}"><h2>{title}</h2>{body}</section>'
                        for (anchor, title), body in zip(titles, content))
     summary_run=dict(run, **{key: run.get(key,[])+[row for _,saved in retained for row in saved.get(key,[])]

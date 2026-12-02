@@ -166,6 +166,54 @@ The enlarged figure viewer offers **Save figure**, downloading the original save
 The browser controls the destination (normally Downloads). The science-download
 section is labelled **Science Products (for TNS uploads)**.
 
+### Copy a TNS AstroNote draft
+
+The **Science Products** section includes an editable **TNS AstroNote draft**.
+Each rebuilt report fills in its observing-night date and the supplied Stockholm/IIA
+observing team followed by the retained ePESSTO+ author list. Reorder the leading
+authors as needed, replace the marked fields, and click **Copy AstroNote**. If
+clipboard access is blocked, the text is selected for manual copying with ⌘C or
+Ctrl+C. Copy edits before closing or reloading; they are not saved to disk.
+
+- Classification counts, provider credits, setup, classifier, archive availability
+  and Related Objects rows require review; extraction does not establish a class.
+- Expand **Drafting notes and reference clauses** for citations and guidance on
+  author order, redshifts, phases and uncertain results. The table text is a local
+  drafting aid, not a verified TNS import schema.
+- Works offline in both report variants. Copying neither changes science products
+  nor publishes to TNS. Existing reports gain the draft on a report-only rebuild:
+  `python -m efospec.epoch_report YYYY-MM-DD` in the EFOSpec environment.
+- The author baseline and template are maintained in
+  `src/efospec/astronote_report.py`; separate template/roster files are unnecessary.
+
+### Copy a Slack handover and match images
+
+The **Science Products → Slack handover** panel prepares a short introduction
+and an aligned `obj / owner / LCphase / SNID/SAGE / NGSF` table. Edit the
+introduction, survey/owner, light-curve phase and per-object remarks. Choose the
+saved match for each tool, then click **Copy Slack summary**. The introduction
+and fields remain editable; the summary preview updates from them.
+
+- Results come from saved Spectypus reports below the same night's
+  `efospec/classifications/`. Source and reduction hashes must match the spectra
+  currently displayed; current-attempt records and saved image hashes are checked.
+  Missing, stale or changed evidence remains unavailable with a visible reason.
+- A single configuration starts with its top saved candidate or no-match status.
+  Multiple spectra/configurations require an explicit choice. Candidate and
+  below-threshold labels are retained; selecting a match does not adopt its class.
+  Survey and LC phase are not guessed. Fitted template phase, fitted redshift and
+  fixed redshift remain distinct from LC phase and measured host redshift.
+- **Copy image** pastes one selected plot as a PNG attachment. **Download PNG**
+  is the fallback when the browser blocks image clipboard access. The saved
+  full-resolution plot pixels, labels and axes are reused using Spectypus's
+  recorded single-panel export layout; no fit or scientific plot is rerun.
+- Copy the text first, then paste each desired image into Slack. Copying an image
+  replaces the clipboard's text. For an unclassified object's spectrum, use
+  **Save figure** in the existing Spectra section.
+- Works offline; no Slack connection or automatic posting. Copy edits before
+  closing or reloading. Existing reports gain these controls on a report-only
+  rebuild of one explicitly named date.
+
 ## Independent redshift candidates
 
 The nightly report stage attempts both catalogue and spectral-redshift workflows

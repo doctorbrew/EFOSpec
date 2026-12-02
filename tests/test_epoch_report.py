@@ -145,7 +145,7 @@ def test_old_high_snr_sky_failure_gets_precise_explanation_without_changing_reco
     assert item==before
 
 
-def test_single_file_contains_evidence_downloads_and_only_internal_navigation(epoch_page):
+def test_single_file_keeps_assets_local_and_only_explicit_reference_links(epoch_page):
     project, root, product = epoch_page
     before = {p:sha256(p) for p in root.rglob('*') if p.is_file()}
     result = build_epoch_page('2026-10-28', project)
@@ -154,7 +154,13 @@ def test_single_file_contains_evidence_downloads_and_only_internal_navigation(ep
     assert 'SN &lt;test&gt;' in html and 'Target identity unverified' in html
     assert 'source_selection_required' in html and 'archive/initial-reduction' not in html
     assert 'No earlier reductions.' in html
-    assert all(url.startswith(('data:', '#', 'efospec://review?')) for url in assets.links+assets.images)
+    references = {
+        'https://www.wis-tns.org/astronotes/astronote/' + note
+        for note in ('2026-341', '2026-342', '2026-339', '2026-313')
+    }
+    assert all(url.startswith(('data:', '#', 'efospec://review?')) or url in references
+               for url in assets.links)
+    assert all(url.startswith('data:') for url in assets.images)
     assert all(url[1:] in assets.ids for url in assets.links if url.startswith('#'))
     assert base64.b64decode(assets.downloads[product.name].split(',',1)[1])==product.read_bytes()
     assert all(sha256(p)==digest for p,digest in before.items())
@@ -334,6 +340,59 @@ def test_copied_page_works_offline_with_zoom_navigation_and_download(epoch_page,
         page.set_viewport_size({'width':390, 'height':844})
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         context.close();browser.close()
+
+
+def test_astronote_draft_copies_edits_offline_and_keeps_science_unchanged(epoch_page, tmp_path):
+    from playwright.sync_api import sync_playwright
+    project, root, product = epoch_page
+    manifest = root/'nightly/revision-1/reduction/run.json'
+    before = {path: sha256(path) for path in (product, manifest, root/'nightly/current.json')}
+    build_epoch_page('2026-10-28', project)
+    standalone = tmp_path/'night.html'
+    standalone.write_bytes((root/'index-portable.html').read_bytes())
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(offline=True)
+        page = context.new_page()
+        page.goto(standalone.as_uri())
+        draft = page.get_by_label('AstroNote draft text', exact=True)
+        assert draft.count() == 1
+        initial = draft.input_value()
+        assert 'night of 2026 October 28' in initial
+        assert '{{CLASSIFICATION_COUNTS}}' in initial
+        assert initial.count('Jesper Sollerman') == 1
+        assert 'J. Sollerman' not in initial
+        assert 'SN <test>' not in initial  # Extraction does not establish a classification.
+        edited = initial.replace('{{CLASSIFICATION_COUNTS}}', 'one reviewed Type II supernova')
+        draft.fill(edited)
+        # Exercise the offline clipboard path and read what the browser actually copies.
+        page.evaluate('''() => {
+            Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true});
+            document.addEventListener('copy', event => {
+                window.copiedDraft = document.activeElement.value.substring(
+                    document.activeElement.selectionStart, document.activeElement.selectionEnd);
+            });
+        }''')
+        page.get_by_role('button', name='Copy AstroNote', exact=True).click()
+        assert page.evaluate('window.copiedDraft') == edited
+        assert page.locator('#astronote-status').inner_text() == 'AstroNote copied.'
+        # Clipboard denial must leave editable text selected with honest manual instructions.
+        page.evaluate('''() => {
+            Object.defineProperty(navigator, 'clipboard', {value: {
+                writeText: async () => { throw new Error('Permission denied'); }
+            }, configurable: true});
+            document.execCommand = () => false;
+        }''')
+        page.get_by_role('button', name='Copy AstroNote', exact=True).click()
+        assert 'press ⌘C or Ctrl+C' in page.locator('#astronote-status').inner_text()
+        assert draft.evaluate('(el) => el.selectionEnd - el.selectionStart') == len(edited)
+        page.set_viewport_size({'width': 390, 'height': 844})
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.reload()
+        assert draft.input_value() == initial
+        context.close()
+        browser.close()
+    assert all(sha256(path) == digest for path, digest in before.items())
 
 
 def test_local_background_geometry_is_not_reported_as_a_successful_reduction(epoch_page):

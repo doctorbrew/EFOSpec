@@ -10,7 +10,7 @@ from astropy.io import fits
 from astropy.time import Time
 
 from efospec.delivery import digest
-from efospec.wiserep import init_manifest, package, main
+from efospec.wiserep import init_manifest, package, main, DEFAULT_OBSERVERS, DEFAULT_REDUCERS
 from functools import partial
 
 zip_package = partial(package, archive_format="zip")
@@ -162,6 +162,8 @@ def test_init_requires_review_and_never_overwrites(reviewed):
     output = init_manifest('2026-11-10', [manifest.parent / rows[0]['product']], manifest.parent / 'review.json')
     cfg = json.loads(output.read_text())
     assert cfg['spectra'][0]['source_group'] == 'ePESSTO+'
+    assert cfg['spectra'][0]['observers'] == DEFAULT_OBSERVERS
+    assert cfg['spectra'][0]['reducers'] == DEFAULT_REDUCERS
     assert cfg['private_defaults']['associated_groups'] == ['ePESSTO+']
     assert cfg['spectra'][0]['associated_groups'] == []
     assert cfg['spectra'][0]['visibility'] is None
@@ -179,7 +181,7 @@ def test_manifest_group_defaults_apply_only_to_private_spectra(reviewed):
     config = json.loads(output.read_text())
     for initialized, reviewed_row in zip(config['spectra'], rows):
         initialized.update({k: v for k, v in reviewed_row.items()
-                            if k not in {'source_group', 'associated_groups'}})
+                            if k not in {'source_group', 'associated_groups', 'observers', 'reducers'}})
     # Retain the generated private default, with no per-spectrum override.
     for groups, expected in [(None, 'ePESSTO+'), (['Other collaboration'], 'Other collaboration')]:
         config['spectra'][1]['associated_groups'] = groups or []
@@ -189,6 +191,8 @@ def test_manifest_group_defaults_apply_only_to_private_spectra(reviewed):
             row = next(r for r in rows if r['visibility'] == access)
             header = fits.getheader(destination / access / row['product'])
             assert header['WISEREP SOURCE GROUP'] == 'ePESSTO+'
+            assert header['OBSERVER'] == DEFAULT_OBSERVERS
+            assert header['REDUCER'] == DEFAULT_REDUCERS
             if access == 'private':
                 assert header['WISEREP ASSOCIATED GROUPS'] == expected
             else:

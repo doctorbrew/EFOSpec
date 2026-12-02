@@ -23,6 +23,8 @@ copying them into each guide; retain dated evidence separately from instructions
 | Download, reduce, publish and locate nightly outputs | [Epoch workflow](guides/epoch-workflow.md) |
 | Finish a spectrum, apply provisional flux and keep earlier spectra in the nightly HTML | [Reduction cookbook](guides/reduction-cookbook.md) |
 | Package public/private spectra for WISeREP | [Delivery guide](guides/wiserep-delivery.md) |
+| Copy and edit the nightly ePESSTO+ TNS AstroNote draft | [Nightly report draft](guides/epoch-workflow.md#copy-a-tns-astronote-draft) |
+| Copy the Slack handover and selected SNID/NGSF plots | [Nightly sharing](guides/epoch-workflow.md#copy-a-slack-handover-and-match-images) |
 | Edit source/aperture/background in the desktop app | [Desktop guide](guides/desktop.md) |
 | Review host association and adopted redshift | [Typing metadata](guides/typing-metadata.md) |
 | Understand calibration and extraction responsibilities | [Pipeline stages](science/pipeline-stages.md) |

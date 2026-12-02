@@ -1,0 +1,148 @@
+/* Copy a handover and the selected saved fit pixels, offline and without refitting. */
+(() => {
+  'use strict';
+  const data = JSON.parse(document.getElementById('slack-data').textContent);
+  const root = document.getElementById('slack-objects');
+  const intro = document.getElementById('slack-intro');
+  const text = document.getElementById('slack-text');
+  const status = document.getElementById('slack-status');
+  const labels = {snid: 'SNID', ngsf: 'NGSF'};
+  const clean = value => String(value || '').replace(/[\r\n\t`]/g, ' ').trim();
+  const slug = value => clean(value).replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 100) || 'spectrum';
+  const rows = [];
+  function element(tag, value, parent) {
+    const node = document.createElement(tag);
+    if (value) node.textContent = value;
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  function field(parent, label, value = '') {
+    const wrapper = element('label', label, parent);
+    const input = element('input', '', wrapper);
+    input.value = value;
+    input.addEventListener('input', update);
+    return input;
+  }
+  function chosen(row, engine) {
+    const value = row.selects[engine].value;
+    return value === '' ? null : row.source.engines[engine][Number(value)];
+  }
+  function update() {
+    const table = [['obj', 'owner', 'LCphase', 'SNID/SAGE', 'NGSF']];
+    const notes = [];
+    for (const row of rows) {
+      const cells = [clean(row.source.object), clean(row.owner.value) || '?', clean(row.phase.value) || '?'];
+      for (const engine of Object.keys(labels)) {
+        const option = chosen(row, engine);
+        cells.push(option ? option.text : row.source.engines[engine].length ? 'choose match' : 'not available');
+        for (const button of row.buttons[engine]) button.disabled = !option?.image;
+        if (option?.rank) notes.push(`${clean(row.source.object)} ${labels[engine]}: ${clean(option.template)}; ${option.mode}, rank ${option.rank}, ${clean(option.spectrum)}.`);
+      }
+      table.push(cells);
+      if (row.source.warning) notes.push(`${clean(row.source.object)}: ${clean(row.source.warning)}`);
+      if (row.notes.value.trim()) notes.push(`${clean(row.source.object)}: ${clean(row.notes.value)}`);
+    }
+    const widths = table[0].map((_, col) => Math.max(...table.map(row => row[col].length)));
+    const lines = table.map(row => row.map((cell, col) => cell.padEnd(widths[col])).join('  ').trimEnd());
+    text.value = intro.value.trim() + '\n\n```\n' + lines.join('\n') + '\n```' +
+      '\nTemplate phases and fit redshifts shown; LC phases are entered separately.' +
+      (notes.length ? '\n\n' + notes.join('\n') : '');
+    status.textContent = '';
+  }
+  async function plot(option) {
+    const saved = data.images[option.image];
+    if (!saved || !option.panel) throw Error('This selection has no saved plot.');
+    const bytes = Uint8Array.from(atob(saved.base64), c => c.charCodeAt(0));
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    if (Array.from(hash, x => x.toString(16).padStart(2, '0')).join('') !== saved.sha256)
+      throw Error('Saved plot checksum failed. Rebuild the report.');
+    const image = new Image();
+    image.src = 'data:' + 'image/jpeg;base64,' + saved.base64;
+    await image.decode();
+    if (image.naturalWidth !== saved.width || image.naturalHeight !== saved.height)
+      throw Error('Saved plot dimensions changed.');
+    const panel = option.panel;
+    if (![panel.width, panel.height].every(n => Number.isInteger(n) && n > 0 && n <= 20000))
+      throw Error('Invalid plot dimensions.');
+    const canvas = document.createElement('canvas');
+    canvas.width = panel.width; canvas.height = panel.height;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = 'white'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.imageSmoothingEnabled = false;
+    for (const part of panel.pieces) {
+      const [x,y,w,h] = part.source, [dx,dy] = part.at;
+      if (![x,y,w,h,dx,dy].every(Number.isInteger) || x < 0 || y < 0 || w <= 0 || h <= 0 ||
+          x+w > image.naturalWidth || y+h > image.naturalHeight || dx < 0 || dy < 0 ||
+          dx+w > canvas.width || dy+h > canvas.height) throw Error('Invalid saved plot layout.');
+      ctx.drawImage(image, x,y,w,h, dx,dy,w,h);
+    }
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw Error('Could not prepare image.');
+    return blob;
+  }
+  async function shareImage(row, engine, copy, button) {
+    const option = chosen(row, engine);
+    if (!option?.image) return;
+    button.disabled = true;
+    status.textContent = 'Preparing selected plot…';
+    try {
+      if (copy) {
+        if (!navigator.clipboard?.write || !window.ClipboardItem)
+          throw Error('Image copying is unavailable. Use Download PNG and attach that file to Slack.');
+        // Start the clipboard operation in the click gesture; rendering resolves its PNG promise.
+        await navigator.clipboard.write([new ClipboardItem({'image/png': plot(option)})]);
+        status.textContent = 'Image copied — paste it into Slack as an attachment.';
+      } else {
+        const blob = await plot(option), url = URL.createObjectURL(blob);
+        const anchor = element('a', '', document.body);
+        anchor.href = url;
+        anchor.download = `${slug(row.source.object)}_${slug(option.spectrum)}_${labels[engine]}_${slug(option.mode)}_r${option.rank}.png`;
+        anchor.click(); anchor.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        status.textContent = 'PNG prepared — attach it to Slack.';
+      }
+    } catch (error) {
+      status.textContent = copy ? `Image not copied: ${error.message} Use Download PNG if clipboard access is blocked.` : error.message;
+    } finally { button.disabled = !chosen(row, engine)?.image; }
+  }
+  for (const source of data.rows) {
+    const card = element('div', '', root); card.className = 'slack-card';
+    element('h4', source.object, card);
+    const fields = element('div', '', card); fields.className = 'slack-fields';
+    const row = {source, owner: field(fields, `Owner / survey for ${source.object}`, source.owner),
+      phase: field(fields, `LC phase for ${source.object}`, source.lcphase), selects: {}, buttons: {}};
+    for (const [engine, label] of Object.entries(labels)) {
+      const wrap = element('div', '', card); wrap.className = 'slack-match';
+      const title = element('label', `${label} match for ${source.object}`, wrap);
+      const select = element('select', '', title); row.selects[engine] = select;
+      select.setAttribute('aria-label', `${label} match for ${source.object}`);
+      const empty = element('option', source.engines[engine].length ? 'Choose a saved match' : 'No verified saved result', select);
+      empty.value = '';
+      source.engines[engine].forEach((option, i) => {const node = element('option', option.label, select); node.value = String(i);});
+      // Only a unique configuration gets its top candidate/status preselected.
+      if (new Set(source.engines[engine].map(o => o.run)).size === 1) select.value = '0';
+      select.addEventListener('change', update);
+      const actions = element('div', '', wrap); actions.className = 'slack-actions';
+      row.buttons[engine] = [true, false].map(copy => {
+        const button = element('button', copy ? 'Copy image' : 'Download PNG', actions);
+        button.type = 'button';
+        button.setAttribute('aria-label', `${copy ? 'Copy '+label+' image' : 'Download '+label+' PNG'} for ${source.object}`);
+        button.addEventListener('click', () => shareImage(row, engine, copy, button));
+        return button;
+      });
+    }
+    row.notes = field(card, `Remarks for ${source.object}`);
+    if (source.warning) { const warning = element('p', source.warning, card); warning.className = 'slack-warning'; }
+    rows.push(row);
+  }
+  if (!rows.length) element('p', 'No science targets are recorded for this night.', root);
+  intro.addEventListener('input', update);
+  const copy = document.getElementById('slack-copy'); copy.hidden = false;
+  copy.addEventListener('click', async () => {
+    let copied = false;
+    try { if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text.value); copied = true; } } catch (_) {}
+    if (!copied) { text.focus(); text.select(); try { copied = document.execCommand('copy'); } catch (_) {} }
+    status.textContent = copied ? 'Slack summary copied.' : 'Text selected — press ⌘C or Ctrl+C to copy.';
+  });
+  update();
+})();
