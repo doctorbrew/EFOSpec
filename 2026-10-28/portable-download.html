@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>EFOSpec / 2026-10-28 portable log</title><style>body{background:#f7f4ec;color:#253d32;font:18px system-ui;max-width:760px;margin:3rem auto;padding:1rem}h1{font-family:Georgia,serif;font-weight:400}button{padding:1rem;font:inherit;cursor:pointer}a{color:#24523c}code{overflow-wrap:anywhere}</style>
+<h1>EFOSpec / 2026-10-28</h1><p>Download the latest self-contained nightly log, with all figures and original downloadable products. Unzip it and open index-portable.html.</p>
+<button id="download">Download portable log (163 MB ZIP)</button><p id="status" role="status" aria-live="polite"></p>
+<p><a href="index.html">Return to nightly log</a></p>
+<details><summary>Manual download if needed</summary><p>The ZIP is stored in parts to meet the hosting file-size limit. Download every part into the same folder, then combine them in Terminal:</p><ul><li><a download href="index-portable.zip.part-01">index-portable.zip.part-01</a></li><li><a download href="index-portable.zip.part-02">index-portable.zip.part-02</a></li><li><a download href="index-portable.zip.part-03">index-portable.zip.part-03</a></li></ul><code>cat index-portable.zip.part-* &gt; index-portable.zip</code></details>
+<script>
+const parts=["index-portable.zip.part-01", "index-portable.zip.part-02", "index-portable.zip.part-03"];
+document.getElementById('download').addEventListener('click',async function(){
+ const status=document.getElementById('status');this.disabled=true;
+ try {const blobs=[];for(let i=0;i<parts.length;i++){
+ status.textContent=`Downloading part ${i+1} of ${parts.length}…`;
+ const response=await fetch(parts[i]);if(!response.ok)throw new Error(`Part ${i+1}: HTTP ${response.status}`);blobs.push(await response.blob());}
+ const url=URL.createObjectURL(new Blob(blobs,{type:'application/zip'}));const a=document.createElement('a');a.href=url;a.download='EFOSpec-2026-10-28-portable.zip';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);status.textContent='ZIP prepared. Open the downloaded ZIP to extract the HTML log.';
+ }catch(error){status.textContent='Download failed: '+error.message+'. You can retry or use the manual links below.';}finally{this.disabled=false;}
+});
+</script></html>
