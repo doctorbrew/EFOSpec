@@ -33,13 +33,19 @@ copying them into each guide; retain dated evidence separately from instructions
 | Understand acquisition markers, WCS and catalogue evidence | [Acquisition catalogues](science/acquisition-catalogues.md) |
 | Assess what is scientifically validated | [Validation](history/validation-2026-10.md), [PypeIt 3 migration](history/pypeit3-migration-2026-11-10.md) |
 | Work on the package and run checks | [Contributor guide](development/contributing.md), [CI](development/ci.md) |
+| Plan live terminal progress and complete saved output | [Terminal logging plan](roadmap/terminal-progress.md) |
+| Plan final-spectrum atmospheric wavelength checks | [Telluric wavelength checks](roadmap/telluric-wavelength-checks.md) |
+| Compare Hα at the transient and a nearby host region | [Paired-extraction development plan](roadmap/transient-host-halpha.md) |
 | Understand tracked/local folders and compatibility shortcuts | [Repository layout](repository-layout.md) |
 | Maintain legacy IRAF installation | [Legacy guide](legacy/legacy-installation.md) |
 | Diagnose the reported 29 October legacy arc/SPEC_RES crash | [2 December investigation](history/legacy-arc-identification-2026-12-02.md) |
 | Recover failed arc matching and inspect identification plots | [Wavelength recovery](guides/wavelength-recovery.md) |
+| Apply explicitly labelled off-night backup flux calibration | [Backup flux calibration](guides/wavelength-recovery.md#backup-flux-calibration-with-an-off-night-standard) |
 
 The active package lives in `src/efospec/`. `trunk/` is an independent preserved
 legacy engine and a reference-data dependency, not a second active implementation.
 Scientific limitations belong in their existing validation documents; this index does not redefine them.
+
+- [Experimental spectral-check recipes and current limitations](guides/spectral-checks.md).
 
 - [Download spectra](guides/spectrum-downloads.md): offline single/multiple-target ZIP downloads from nightly HTML.

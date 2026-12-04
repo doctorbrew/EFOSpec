@@ -12,6 +12,8 @@ def nightly_route(setup):
     if setup.get('slit') not in {'slit1.0', 'slit1.5'}:
         return None, 'Native arc and slit-resolution validation is required for this slit.'
     pair = setup.get('grism'), setup.get('filter')
+    if pair == ('Gr18', 'Free') and setup.get('slit') == 'slit1.0':
+        return 'optical', None
     if pair[0] in {'Gr11', 'Gr13'} and pair[1] in {'Free', 'GG495'}:
         return 'optical', None
     if pair == ('Gr16', 'OG530'):
@@ -40,7 +42,8 @@ def setup_support(setup):
     """Describe existing routes without opening files or accepting calibrations."""
     grism, filter_name = setup.get('grism'), setup.get('filter')
     binned = setup.get('binx') == setup.get('biny') == 2
-    optical = grism in {'Gr11', 'Gr13'} and filter_name in {'Free', 'GG495'}
+    optical = (grism in {'Gr11', 'Gr13'} and filter_name in {'Free', 'GG495'}) or (
+        grism == 'Gr18' and filter_name == 'Free' and setup.get('slit') == 'slit1.0')
     red = grism == 'Gr16' and filter_name == 'OG530'
     masters = binned and (optical or red)
     paired = binned and optical and setup.get('slit') in {'slit1.0', 'slit1.5'}

@@ -32,11 +32,10 @@ def validate_associations(frame, associations):
     if frame['role'] not in ('science','standard_candidate') or validate_frame(frame):
         raise ValueError('native reduction needs valid raw EFOSC2 science or standard metadata')
     setup=frame['setup']
-    optical = setup['grism'] in ('Gr11','Gr13') and setup['filter'] in ('Free','GG495')
-    red = setup['grism'] == 'Gr16' and setup['filter'] == 'OG530'
-    if (not (optical or red)
-            or setup['binx']!=2 or setup['biny']!=2 or setup['slit'] not in ('slit1.0','slit1.5')):
-        raise ValueError('native calibration enables Gr11/Gr13 Free/GG495 or Gr16/OG530, 2x2, slit1.0/slit1.5 only')
+    from .setup_support import nightly_route
+    route, issue = nightly_route(setup)
+    if route is None:
+        raise ValueError(issue)
     files={frame['path']:'science' if frame['role']=='science' else 'standard'}
     for role in ('bias','flat','arc'):
         record=associations.get(role,{})

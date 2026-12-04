@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from .progress import streaming_run, unique_log
 import sys
 from urllib.parse import quote
 
@@ -179,7 +180,8 @@ def write_report(run_directory, *, generation_error=None):
                   if association not in {'historical_aperture', 'operator_selected'} else '')
         if pair:notice+='<p class="qc-status-bad">'+escape(status_text(pair))+'</p>'
         if result.get('status')=='PROVISIONAL':
-            notice+='<p class="qc-status-bad">Provisional flux; science wavelengths unvalidated. '+escape(result.get('interpretation',''))+'</p>'
+            notice+='<p class="qc-status-bad">'+escape(result.get('flux_warning') or
+                'Provisional flux; science wavelengths unvalidated. '+result.get('interpretation',''))+'</p>'
         if result.get('valid_flux_fraction',1.) < .8:
             notice += (f'<p class="note">Only {100*result["valid_flux_fraction"]:.0f}% '
                        'of output flux bins are valid. Unsupported bins remain masked; inspect extraction and response coverage.</p>')
@@ -281,8 +283,8 @@ def build_report(run_directory, *, plot_python=None, render_plots=True):
                   or os.environ.get('EPESSTO_PLOT_PYTHON') or sys.executable)
         script = Path(__file__).resolve().parents[2]/'scripts/preview_spectrum_style.py'
         try:
-            with (run/'report-generation.log').open('w') as log:
-                completed = subprocess.run([str(python), str(script), '--run', str(run), '--no-legacy'],
+            with unique_log(run,'report-generation.log') as log:
+                completed = streaming_run([str(python), str(script), '--run', str(run), '--no-legacy'],
                                            stdout=log, stderr=subprocess.STDOUT, check=False)
             if completed.returncode:
                 error = (f'Plot renderer exited with status {completed.returncode}. '
@@ -292,8 +294,8 @@ def build_report(run_directory, *, plot_python=None, render_plots=True):
     if render_plots and any((run/'checks').glob('*/check.json')):
         python = plot_python or os.environ.get('EFOSPEC_PLOT_PYTHON') or sys.executable
         try:
-            with (run/'check-plots.log').open('w') as log:
-                completed=subprocess.run([str(python),'-m','efospec.check_plots',str(run)],
+            with unique_log(run,'check-plots.log') as log:
+                completed=streaming_run([str(python),'-m','efospec.check_plots',str(run)],
                     stdout=log,stderr=subprocess.STDOUT,check=False)
             if completed.returncode:
                 error=(error+' ' if error else '')+'Wavelength check plotting failed; see check-plots.log.'

@@ -58,7 +58,7 @@ class EpochPage:
         if not path.is_file():
             return ''
         mime = {'.json':'application/json', '.csv':'text/csv', '.asci':'text/plain',
-                '.log':'text/plain', '.pdf':'application/pdf'}.get(path.suffix, 'application/octet-stream')
+                '.log':'text/plain', '.pdf':'application/pdf', '.html':'text/html'}.get(path.suffix, 'application/octet-stream')
         return f'<a download="{_text(filename or path.name)}" href="{self.data(path, mime)}">{_text(label)}</a>'
 
     def figure(self, path, title, *, full_width=False, aspect_ratio=None):
@@ -177,8 +177,9 @@ class EpochPage:
             if aperture_review.get('status') == 'operator_confirmed':
                 notes.append(str(aperture_review['candidate'])+' aperture confirmed by operator')
             if result.get('status') == 'PROVISIONAL':
-                issues.append('Provisional: wavelength unvalidated')
-                notes.append('Provisional: wavelength unvalidated')
+                warning = result.get('flux_warning') or 'Provisional: wavelength unvalidated'
+                issues.append(warning)
+                notes.append(warning)
                 if result.get('interpretation'):
                     notes.append(result['interpretation'])
             for prefix, warnings in [
@@ -248,7 +249,8 @@ class EpochPage:
                         from .review_handoff import counts_delivery_status
                         label = counts_delivery_status(result, saved)
                     if result.get('status') == 'PROVISIONAL':
-                        label = 'Provisional flux; wavelength unvalidated'
+                        label = ('Provisional flux; off-night standard' if result.get('flux_policy') == 'provisional_offnight_standard'
+                                 else 'Provisional flux; wavelength unvalidated')
                     css = ' class="qc-status-bad"' if group != 'results' or result.get('status') == 'PROVISIONAL' else ''
                     outcomes[raw] = f'<a{css} href="#retained-{j}-spectrum{suffix}">{_text(label)} ↓</a>'
         for group, label in [('results', 'Spectrum'), ('errors', 'Failed'), ('skipped', 'Unsupported')]:
@@ -273,6 +275,9 @@ class EpochPage:
         for j,(_,manual) in enumerate(manuals):
             for i,result in enumerate(manual['results']):
                 raw=Path(result['raw']).name
+                if manual.get('method') == 'backup_offnight_flux':
+                    outcomes[raw]=f'<a class="qc-status-bad" href="#backup-{j}-spectrum-{i}">Provisional flux; off-night standard ↓</a>'
+                    continue
                 outcomes[raw]=f'<a href="#manual-{j}-spectrum-{i}">Manual flux recovery (review) ↓</a><br>Original attempt: '+outcomes.get(raw,'')
             for i,result in enumerate(manual.get('review_counts',[])):
                 raw=Path(result['raw']).name
@@ -491,7 +496,8 @@ class EpochPage:
         from .catalogue_report import catalogue_qc
         sections.extend(catalogue_qc(self, run, retained))
         from .report_evidence import background_evidence
-        return (host_notice+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
+        from .trace_comparison_report import trace_comparison_cards
+        return (host_notice+trace_comparison_cards(self)+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
                 background_evidence(run)+''.join(backgrounds)+self.local_background_checks(revision,run))
 
     def trace_geometry_review(self, revision):
@@ -702,7 +708,11 @@ class EpochPage:
         content += '<details><summary>Download logs</summary>'
         content += ('<ul>'+''.join('<li>'+d+'</li>' for d in downloads if d)+'</ul>'
                     if any(downloads) else '<p>No saved logs.</p>')
-        return content+'</details>'
+        content += '</details>'
+        if getattr(self, 'documentation_root', None) is not None:
+            from .manual_report import reduction_manuals
+            content += reduction_manuals(self, revision, self.documentation_root)
+        return content
 
 
 SCRIPT = """
@@ -795,6 +805,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         elif selected.is_relative_to(legacy/'efosc'):
             root = legacy/'efosc'
     page = EpochPage(root)
+    page.documentation_root = Path(project_root).resolve()
     if revision_dir is None:
         pointer = page.read(root/'nightly/current.json')
         revision = (root/'nightly'/pointer.get('revision', '')).resolve()
@@ -842,6 +853,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     retained=retained_reductions(page,revision,run)
     redshifts=load_redshifts(page,revision/'reduction',rescue_path if rescue else None,manuals=[p for p,_ in manuals])
     redshifts=retained_redshifts(page,retained,redshifts)
+    from .redshift_refinement import apply_refinements
+    redshifts=apply_refinements(page,redshifts)
     page.redshift_records=redshifts
     qc, background = page.qc(revision, run, retained)
     if rescue:
@@ -885,6 +898,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
                         review_counts=[x for x in run.get('review_counts',[]) if x['raw'] in flux_available])
         spectra+='<details><summary>Superseded attempts and review counts</summary>'+page.spectra(revision/'reduction',historical,original_run=run)+'</details>'
     for j,(manual_path,manual_run) in enumerate(manuals):
+        if manual_run.get('method') == 'backup_offnight_flux':
+            spectrum_entries += page.spectra(manual_path,manual_run,
+                id_prefix=f'backup-{j}-spectrum',entries=True)
+            continue
         if manual_run.get('review_counts'):
             spectra+='<h3>New manual count extraction — retained for review</h3><p>Background refitted on native pixels. Wavelength acceptance remains unresolved; no calibrated flux or telluric correction is claimed.</p>'
         else:spectra+='<h3>Checked manual recovery — retained for review</h3><p>Native PypeIt extraction with explicit two-sided background and passing wavelength checks. Original attempts remain listed separately; absolute flux and host subtraction remain unvalidated.</p>'
@@ -909,7 +926,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
                     or run.get('skipped') or run.get('review_counts_errors'))
         if not unresolved:
             issues='<details><summary>Original nightly failures and diagnostic evidence</summary>'+issues+'</details>'
-        issues='<p>Checked manual recoveries and any remaining wavelength warnings are listed in Spectra and the observing log.</p>'+issues
+        issues='<p>Selected recovery products and their calibration warnings are listed in Spectra and the observing log.</p>'+issues
     for saved_path,saved_run in retained:
         if saved_run.get('errors') or saved_run.get('skipped'):
             issues+='<h3>Unchanged earlier issues</h3>'+page.problems(saved_run,saved_path)

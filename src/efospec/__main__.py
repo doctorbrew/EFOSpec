@@ -6,6 +6,10 @@ from .inventory import inventory
 
 
 def main(argv=None):
+    import os
+    if argv is None and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+        from .progress import supervised
+        return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
     cleanup = commands.add_parser('cleanup-night', help='Preview or archive one night’s PypeIt outputs for a clean restart')

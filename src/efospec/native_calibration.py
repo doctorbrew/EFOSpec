@@ -3,7 +3,7 @@
 This produces reviewable masters and wavelength/tilt maps, not flux-calibrated
 science. No imports or reads from the legacy reference directory are needed.
 """
-from contextlib import redirect_stdout, redirect_stderr
+from .progress import diagnostic_tee
 import hashlib
 import json
 from pathlib import Path
@@ -77,7 +77,9 @@ def build_group(exposure, output, *, template=None):
     output = Path(output)
     setup = exposure['setup']
     if setup['grism'] not in GRISMS or setup['binx'] != 2 or setup['biny'] != 2:
-        raise ValueError('native calibration supports inspected Gr11/13/16 2x2 frames only')
+        raise ValueError('native calibration supports inspected Gr11/13/16/18 2x2 frames only')
+    if setup['grism'] == 'Gr18' and (setup['filter'] != 'Free' or setup['slit'] != 'slit1.0'):
+        raise ValueError('native Gr18 calibration supports Free/slit1.0 only')
     inputs, types = [exposure['path']], {Path(exposure['path']).name:'science'}
     for role, kind in [('bias','bias'),('flat','trace,pixelflat,illumflat'),('arc','arc,tilt')]:
         selected = exposure['raw_calibrations'][role]
@@ -91,7 +93,7 @@ def build_group(exposure, output, *, template=None):
     par['rdx']['redux_path'] = str(output)
     # A lamp-derived explicit solution is supplied below; no built-in template.
     (output/'parameters.cfg').write_text('\n'.join(par.to_config())+'\n')
-    lines = physical_lines(); lines.write(output/'physical-lines.ecsv',format='ascii.ecsv')
+    lines = physical_lines(setup['grism']); lines.write(output/'physical-lines.ecsv',format='ascii.ecsv')
     metadata = PypeItMetaData(inst,par,files=inputs,strict=True)
     metadata.get_frame_types(user=types); metadata.set_configurations()
     # This isolated group contains exactly the planner-selected inputs.
@@ -194,7 +196,7 @@ def calibrate_night(paths, output, *, grisms=None, templates=None, group_ids=Non
         directory = output/key; directory.mkdir()
         save_json(directory/'association.json',entry)
         print(f'Native calibration {key}: {entry["exposure"]["setup"]}',file=sys.stderr,flush=True)
-        with (directory/'execution.log').open('w') as log, redirect_stdout(log), redirect_stderr(log):
+        with (directory/'execution.log').open('w') as log, diagnostic_tee(log):
             try:result=build_group(entry['exposure'],directory,template=templates.get(key))
             except Exception as exc:
                 traceback.print_exc()

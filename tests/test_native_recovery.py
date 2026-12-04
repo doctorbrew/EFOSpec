@@ -6,7 +6,8 @@ from astropy import units as u
 from efospec.inventory import sha256
 
 
-def test_native_saved_window_verification_and_raw_tampering(tmp_path,monkeypatch):
+@pytest.mark.parametrize('with_review_counts', [False, True])
+def test_native_saved_window_verification_and_raw_tampering(tmp_path,monkeypatch,with_review_counts):
     from pypeit.core.wave import vactoair
     from efospec import native_calibrations as cal
     from efospec.native_recovery import load_failed
@@ -20,13 +21,25 @@ def test_native_saved_window_verification_and_raw_tampering(tmp_path,monkeypatch
     path=run/'exposure/native/window.npz';path.parent.mkdir(parents=True)
     np.savez(path,data=data[5:15,10:60],waveair=vactoair(wave[5:15,10:60]*u.AA).value,found_traces=np.full((1,10),25.))
     save(run/'exposure/sky-check.json',{'raw_sha256':frame['sha256'],'shift_angstrom':0.,'held_out_6363_pass':False})
-    manifest={'errors':[{'path':str(raw),'diagnostics':{'diagnostic_file':str(path)}}]};save(run/'run.json',manifest)
+    manifest={'errors':[{'path':str(raw),'diagnostics':{'diagnostic_file':str(path)}}]}
+    if with_review_counts:
+        # A wavelength failure leaves a pre-extraction snapshot without a sky
+        # check; the later arc-only extraction has the usable recovery bundle.
+        preview=run/'failed/native/pre-extraction.npz';preview.parent.mkdir(parents=True)
+        np.savez(preview,data=data[5:15,10:60],waveair=vactoair(wave[5:15,10:60]*u.AA).value)
+        manifest['errors'][0]['diagnostics']['diagnostic_file']=str(preview)
+        manifest['review_counts']=[dict(raw=str(raw),images=str(path),product_sha256={str(path):sha256(path)})]
+    save(run/'run.json',manifest)
     bundle={'wavevac':wave,'record':{'wavelength':{'reference_lines_vacuum':[4000.,8000.]}}}
     image=SimpleNamespace(image=data,ivar=np.ones_like(data),rn2img=1.,base_var=1.,img_scale=1.,detector={},fullmask=SimpleNamespace(flagged=lambda:np.zeros_like(data,dtype=bool)))
     monkeypatch.setattr(cal,'load_calibrations',lambda p:bundle);monkeypatch.setattr(cal,'process_exposure',lambda f,b:image)
     e=SimpleNamespace(run=run,manifest=manifest);load_failed(e,raw.name)
     assert e.window.origin==(5,10)
     assert e.candidates==[{'raw_spatial_pixel':35.}]
+    if with_review_counts:
+        original=path.read_bytes();path.write_bytes(b'changed')
+        with pytest.raises(ValueError,match='review image changed'):load_failed(e,raw.name)
+        path.write_bytes(original)
     raw.write_bytes(b'changed')
     with pytest.raises(ValueError,match='raw input changed'):load_failed(e,raw.name)
 

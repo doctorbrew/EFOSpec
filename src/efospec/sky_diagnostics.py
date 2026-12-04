@@ -106,7 +106,7 @@ def clipping_trials(arrays,index):
 
 def diagnose(packet,output,*,trial_correction=False):
     """Read-only QC entrypoint; new output directory, no science export or activation."""
-    from contextlib import redirect_stdout,redirect_stderr
+    from .progress import diagnostic_tee
     from .sky_comparison import compare
     from .run_record import snapshot_sources
     packet=Path(packet).resolve();record=json.loads(packet.read_text());array_path=packet.parent/'arrays.npz'
@@ -118,7 +118,7 @@ def diagnose(packet,output,*,trial_correction=False):
     with np.load(array_path,allow_pickle=False) as f:arrays={k:f[k] for k in f.files}
     report=dict(packet=str(packet),packet_sha256=sha256(packet),target=record['target'],
         source_sha256=snapshot_sources(output),trial_only=True,correction_applied=False,stages={},errors=[])
-    with (output/'execution.log').open('w') as log,redirect_stdout(log),redirect_stderr(log):
+    with (output/'execution.log').open('w') as log,diagnostic_tee(log):
         stages={'before':record['diagnostics']['full_sky']}
         if 'corrected_full_sky' in record['diagnostics']:stages['after']=record['diagnostics']['corrected_full_sky']
         if trial_correction and 'after' not in stages:

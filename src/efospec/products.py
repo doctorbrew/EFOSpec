@@ -45,6 +45,8 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     if (output/'products'/filename).exists():
         raise FileExistsError('product already exists; choose a fresh revision directory')
     native_calibration = context.calibration is not None
+    backup_label = (context.calibration.get('backup_label') if native_calibration
+                    and context.calibration.get('flux_policy') == 'provisional_offnight_standard' else None)
     if primary_extraction not in {'optimal','boxcar'}:
         raise ValueError('primary extraction must be optimal or boxcar')
     primary = 0 if primary_extraction=='optimal' else 1
@@ -90,6 +92,13 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
         subheader['HISTORY']=sky_qa.get('policy','5577/6300 quality and agreement required; 6363 diagnostic only.')
     if provisional:
         subheader.update(EPSTATUS='PROVISIONAL',WAVEVAL=False,FLEXURE='UNVALIDATED')
+    if backup_label:
+        response = context.calibration['sensitivity']
+        from .native_sky import wavelength_accepted
+        subheader.update(EPSTATUS='PROVISIONAL', FLXVALID=False, FLXPOL='OFFNIGHT',
+                         STDNAME=response['standard_name'], STDNIGHT=response['night'],
+                         STDGAP=response['separation_days'],
+                         STDWVAL=wavelength_accepted(response['standard_wavelength_status']), COMMENT=backup_label)
     objects.write_to_fits(subheader,str(native),overwrite=False)
     check = SpecObjs.from_fitsfile(str(native))
     if len(check)!=1 or not np.array_equal(check[0].OPT_COUNTS,s.OPT_COUNTS,equal_nan=True):
@@ -145,6 +154,9 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     header['SENSFUN']=sensitivity.name;header['ARCREF']=Path(arc_qa['arc']).name
     header.update(trace_header)
     header['WAVSHIFT']=shift;header['FLUXCAL']='NATIVE' if native_calibration else 'ARCHIVE';header['TELLURIC']='NONE'
+    if backup_label:
+        header['QUALITY']='Provisional'
+        header['HISTORY']=backup_label
     other='boxcar' if primary==0 else 'optimal'
     header['EXTRPRI']=primary_extraction.upper()
     header['BANDID1']=primary_extraction+' flux';header['BANDID2']=other+' flux'
@@ -169,7 +181,8 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                   fits.ImageHDU(np.array([masks[primary],masks[secondary],sky_mask,masks[primary]],dtype=np.uint8),name='VALID')]
                  ).writeto(final,checksum=True)
     np.savetxt(final.with_suffix('.asci'),np.column_stack([grid,bands[primary]]),fmt='%.8e',
-        **({'header':'PROVISIONAL: unshifted arc wavelengths; science wavelength validation incomplete or failed.\nair_wavelength_A flux_erg_s-1_cm-2_A-1; statistical errors exclude wavelength and response systematics.'} if provisional else
+        **({'header':backup_label+'\nair_wavelength_A flux_erg_s-1_cm-2_A-1; statistical errors exclude off-night response systematics.'} if backup_label else
+           {'header':'PROVISIONAL: unshifted arc wavelengths; science wavelength validation incomplete or failed.\nair_wavelength_A flux_erg_s-1_cm-2_A-1; statistical errors exclude wavelength and response systematics.'} if provisional else
            {'header':'Wavelength acceptance: 5577/6300 anchors; 6363 diagnostic only. Absolute flux unvalidated.\nair_wavelength_A flux_erg_s-1_cm-2_A-1'} if sky_qa.get('validation_policy')=='two-anchor' else
            {'header':f"Wavelength acceptance: {sky_qa.get('quality_policy','full-sky-v1')} correlation quality and regional residual checks; {len(sky_qa.get('warnings',[]))} localized warnings. Absolute flux unvalidated.\nair_wavelength_A flux_erg_s-1_cm-2_A-1"} if sky_qa.get('validation_policy')=='full-spectrum' else {}))
     prefix='OPT' if primary==0 else 'BOX'
@@ -203,6 +216,11 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     if provisional:
         qa.update(status='PROVISIONAL',wavelength_validated=False,independent_flux_validation=False,
             wavelength_warning='Science wavelength validation incomplete or failed; unshifted arc wavelengths. Wavelength systematic uncertainty is not quantified.')
+    if backup_label:
+        from .native_sky import wavelength_accepted
+        qa.update(status='PROVISIONAL', flux_policy='provisional_offnight_standard',
+                  flux_warning=backup_label, interpretation=backup_label,
+                  wavelength_validated=wavelength_accepted(sky_qa), independent_flux_validation=False)
     if diagnostic_path:
         qa['native_spec2d']=diagnostic_path
         qa['native_spec2d_sha256']=sha256(Path(diagnostic_path))

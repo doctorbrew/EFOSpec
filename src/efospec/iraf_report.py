@@ -59,6 +59,7 @@ def comparison_section(page, revision):
             if sha256(Path(item[key]))!=digest:raise ValueError('IRAF comparison figure changed')
         text+='<article><h3>'+_text(item['object'])+'</h3>'
         text+='<p class="caption">'+_text(Path(item['path']).name)+'</p>'
+        text+='<p class="caption">IRAF reduction folder: '+_text(str(Path(item['path']).parent))+'</p>'
         text+='<p class="caption">Saved APNUM1 (aperture, beam, lower/upper limits): IRAF '
         text+=_text(item['iraf'].get('aperture','unspecified'))+'; EFOSpec '+_text(item['native'].get('aperture','unspecified'))
         text+='. These are product coordinates; inspect trim/transform records before registering apertures.</p>'

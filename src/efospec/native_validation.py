@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 import traceback
-from contextlib import redirect_stdout,redirect_stderr
+from .progress import diagnostic_tee
 import numpy as np
 from astropy import units as u
 from .inventory import sha256
@@ -67,7 +67,7 @@ def validate_native_run(run_dir, output):
         for raw in group['associated_exposures']:
             entry={'raw':raw,'raw_sha256':frames[raw]['sha256'],'group':group['id'],
                 'setup':group['setup'],'role':frames[raw]['role']}
-            with (output/(Path(raw).stem+'.log')).open('w') as log,redirect_stdout(log),redirect_stderr(log):
+            with (output/(Path(raw).stem+'.log')).open('w') as log,diagnostic_tee(log):
                 try:
                     if sha256(Path(raw))!=entry['raw_sha256']:raise ValueError('raw input changed')
                     science=buildimage_fromlist(inst,1,par['scienceframe'],[raw],bias=bias,

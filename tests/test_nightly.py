@@ -68,7 +68,7 @@ def test_partial_reduction_still_presents_one_dated_report_and_qc(epoch,monkeypa
     daily_log=root/'runs/2026-10-28/efospec/index.html'
     assert state['daily_log']==str(daily_log)
     assert daily_log.is_file() and 'ePESSTO+' in daily_log.read_text()
-    assert capsys.readouterr().out.splitlines()[-1].endswith(str(daily_log))
+    assert capsys.readouterr().err.splitlines()[-1].endswith(str(daily_log))
     assert json.loads((output/'night.json').read_text())['daily_log']==str(daily_log)
 
 
@@ -77,7 +77,7 @@ def test_iraf_comparison_is_optional_and_report_only(epoch,monkeypatch):
     def subprocess_run(args,**kwargs):
         comparison_calls.append(args)
         return SimpleNamespace(returncode=1)
-    monkeypatch.setattr(nightly.subprocess,'run',subprocess_run)
+    monkeypatch.setattr(nightly,'streaming_run',subprocess_run)
     state=nightly.run_epoch('2026-10-28',project_root=root,iraf_comparison=True)
     assert state['iraf_comparison'] is True
     assert state['stages']['reduce']['status']=='complete'
@@ -204,6 +204,99 @@ def test_foreign_science_night_is_rejected_but_logged(epoch):
     assert not (logs[0].parent/'reduction').exists()
 
 
+def associated_standard(epoch):
+    root, raw = epoch
+    directory = raw.parent/'calibrations'; directory.mkdir()
+    standard = write_raw(directory, 'EFOSC.2026-10-25T03:00:00.000.fits',
+                         **{'DATE-OBS': '2026-10-25T03:00:00', 'ESO DPR TYPE': 'STD', 'OBJECT': 'L745a'})
+    manifest = dict(night='2026-10-28', files=[dict(relation='associated', status='complete',
+        dp_id=standard.stem, path='calibrations/'+standard.name, sha256=sha256(standard)),
+        dict(relation='night', status='complete', dp_id=raw.stem, path=raw.name, sha256=sha256(raw))])
+    path = raw.parent/'download-manifest.json'
+    path.write_text(json.dumps(manifest))
+    return standard, path, manifest
+
+
+def test_associated_offnight_standard_is_logged_but_not_selected_by_either_stage(epoch, monkeypatch):
+    root, raw = epoch
+    standard, _, _ = associated_standard(epoch)
+    before = sha256(standard)
+    state = nightly.run_epoch('2026-10-28', stage='log', project_root=root)
+    assert state['status'] == 'prepared' and state['selected_exposures'] == 1
+    assert str(standard) in state['excluded_associated_standards']
+    output = Path(state['output_dir'])
+    report = json.loads((output/'observing-log.json').read_text())
+    saved = next(f for f in report['frames'] if f['path'] == str(standard))
+    assert saved['role'] == 'standard_candidate' and saved['night'] == '20261024'
+    assert 'reference only' in saved['selection_exclusion']
+    assert standard.name in (output/'observing-log.csv').read_text()
+    assert sha256(standard) == before
+    from efospec import daily_reduction, reviewed_sources
+    monkeypatch.setattr(daily_reduction, 'assess_native_readiness', lambda inv: {'invalid_inputs': []})
+    def checked_selection(path, selected):
+        assert [f['path'] for f in selected] == [str(raw)]
+        raise RuntimeError('verified selection before extraction')
+    monkeypatch.setattr(reviewed_sources, 'load_reviewed_sources', checked_selection)
+    with pytest.raises(RuntimeError, match='verified selection'):
+        daily_reduction.reduce_daily(raw.parent, root/'unused', night='2026-10-28')
+    assert not (root/'unused').exists()
+
+
+@pytest.mark.parametrize('change', ['missing_manifest', 'checksum', 'identity', 'science', 'archive'])
+def test_association_exception_does_not_bypass_identity_or_night_guards(epoch, change):
+    from astropy.io import fits
+    root, _ = epoch
+    standard, path, manifest = associated_standard(epoch)
+    if change == 'missing_manifest':
+        path.unlink()
+    elif change in {'checksum', 'identity'}:
+        manifest['files'][0]['sha256' if change == 'checksum' else 'dp_id'] = 'wrong'
+        path.write_text(json.dumps(manifest))
+    elif change == 'science':
+        with fits.open(standard, mode='update') as hdus:
+            hdus[0].header['ESO DPR TYPE'] = 'OBJECT'
+        manifest['files'][0]['sha256'] = sha256(standard)
+        path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='another observing night|identity/checksum changed|raw input missing or changed'):
+        nightly.run_epoch('2026-10-28', stage='log', project_root=root,
+                          flux_calibration='archive' if change == 'archive' else 'same-night')
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_downloaded_raw_checks_ignore_iraf_products_but_reject_raw_changes(epoch, legacy):
+    from astropy.io import fits
+    root, raw = epoch
+    manifest = raw.parent/'download-manifest.json'
+    manifest.write_text(json.dumps(dict(files=[dict(status='complete', path=raw.name, sha256=sha256(raw))])))
+    derivative = write_raw(raw.parent, 'processed.fits', FILETYPE=122)
+    state = nightly.run_epoch('2026-10-28', stage='log', project_root=root)
+    output = Path(state['output_dir'])
+    if legacy:
+        # A pre-fix observing log also included the processed files.
+        log = output/'observing-log.json'
+        log.write_text(json.dumps(nightly.inventory([raw.parent])))
+        state['inventory_sha256'] = sha256(log)
+    derivative.write_bytes(b'IRAF is rewriting this product')
+    (raw.parent/'oEFOSC.fits').write_bytes(b'another partial derivative')
+    nightly._verify_inputs(state, output)
+    with fits.open(raw, mode='update') as hdus:
+        hdus[0].header['OBJECT'] = 'changed raw'
+    with pytest.raises(ValueError, match='raw input missing or changed'):
+        nightly._verify_inputs(state, output)
+
+
+def test_download_manifest_changes_require_new_revision(epoch):
+    root, raw = epoch
+    manifest = raw.parent/'download-manifest.json'
+    record = dict(files=[dict(status='complete', path=raw.name, sha256=sha256(raw))])
+    manifest.write_text(json.dumps(record))
+    state = nightly.run_epoch('2026-10-28', stage='log', project_root=root)
+    record['changed'] = True
+    manifest.write_text(json.dumps(record))
+    with pytest.raises(ValueError, match='download manifest changed'):
+        nightly._verify_inputs(state, Path(state['output_dir']))
+
+
 @pytest.mark.parametrize('value',['2026-02-30','2026-1-2','../2026-10-28','2026-10-28,2026-10-29'])
 def test_only_one_valid_date_is_accepted(tmp_path,value):
     with pytest.raises(ValueError):nightly.run_epoch(value,project_root=tmp_path)
@@ -242,7 +335,7 @@ def test_worker_invocation_uses_current_python_and_a_dated_log(epoch,monkeypatch
     def run(command,**kwargs):
         calls.append((command,kwargs));kwargs['stdout'].write('worker evidence\n')
         return SimpleNamespace(returncode=1)
-    monkeypatch.setattr(nightly.subprocess,'run',run)
+    monkeypatch.setattr(nightly,'streaming_run',run)
     assert nightly._invoke(['inventory',state['input_dir']],output,'2026-10-28-check.log')==1
     assert calls[0][0][:3]==[nightly.sys.executable,'-m','efospec']
     assert calls[0][1]['env']['MPLBACKEND']=='Agg'
