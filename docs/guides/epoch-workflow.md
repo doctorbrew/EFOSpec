@@ -128,7 +128,7 @@ deliberately never masks a run touching the array end. Those samples remain
 plotted; only the viewport changes. Protected candidate and aperture columns are
 never dropped, and `profile-display.json` records the margin.
 
-Acquisition image displays use `RdBu`; spectral 2D and raw spectral detector
+Acquisition image displays use `RdBu_r` with an ADU colourbar; spectral 2D and raw spectral detector
 images use grayscale (`gray_r`). Redshift-evidence cut-outs use `RdBu_r` about
 the clipped median of each panel, so line emission above the local background
 reads red and absorption or over-subtraction reads blue. All retain the arcsinh
@@ -140,7 +140,7 @@ clipping (median/MAD, up to five iterations) estimates the
 colour scale only: all finite image samples remain in the display and numerical
 products are untouched. Residual scales are symmetric about zero; raw/acquisition
 scales about the clipped median, with limits at five robust sigma and a one-sigma
-arcsinh width. Acquisition full/zoom views share one normalization. A yellow
+arcsinh width. Acquisition full/zoom views share one normalization. A thin black
 outline on each full image marks the exact displayed bounds of the right-hand zoom.
 Implementation references: [Astropy sigma clipping](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html)
 and [Matplotlib invertible colour normalization](https://matplotlib.org/stable/api/_as_gen/matplotlib.colors.FuncNorm.html).
@@ -578,3 +578,5 @@ python scripts/reduce_epoch.py 2024-11-14
   saved `efospec/` folder back to the original location printed in `cleanup.json`.
   Do not open archived manifests against a replacement run at the old location.
 - Use `--project-root /path/to/EFOSpec` when invoking cleanup from elsewhere.
+
+See [Pipeline progress and spectral diagnostics](pipeline-diagnostics.md) for saved terminal logs, atmospheric wavelength checks, cosmic-ray evidence and manual downloads.

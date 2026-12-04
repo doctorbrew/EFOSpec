@@ -495,6 +495,8 @@ class EpochPage:
                     + '<div class="qc-plots">'+''.join(background_cards)+'</div></article>')
         from .catalogue_report import catalogue_qc
         sections.extend(catalogue_qc(self, run, retained))
+        from .spectral_checks_report import spectral_check_cards, cosmic_check_cards
+        host_notice += spectral_check_cards(self, run, retained) + cosmic_check_cards(self, run, retained)
         from .report_evidence import background_evidence
         return (host_notice+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
                 background_evidence(run)+''.join(backgrounds)+self.local_background_checks(revision,run))

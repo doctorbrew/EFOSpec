@@ -12,6 +12,9 @@ def main(argv=None):
         return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser('check-spectrum', help='Run a saved diagnostic recipe without changing spectra')
+    check.add_argument('recipe')
+    check.add_argument('--project-root', default='.')
     cleanup = commands.add_parser('cleanup-night', help='Preview or archive one night’s PypeIt outputs for a clean restart')
     from .cleanup import add_arguments as cleanup_arguments
     cleanup_arguments(cleanup)
@@ -205,6 +208,10 @@ def main(argv=None):
         command.add_argument("--arc", action="append", default=[], help="Explicit raw arc; repeatable")
     args = parser.parse_args(argv)
     try:
+        if args.command == 'check-spectrum':
+            from .spectrum_checks import run_check
+            print(json.dumps(run_check(args.recipe, args.project_root), indent=2))
+            return 0
         if args.command == 'telluric-off':
             from .telluric_products import disable_for_report,render_selected
             disable_for_report(args.run)

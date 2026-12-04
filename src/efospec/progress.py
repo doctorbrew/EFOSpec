@@ -29,7 +29,7 @@ class Tee:
 @contextmanager
 def diagnostic_tee(log):
     """Keep Python diagnostics in their original files and forward them upstream."""
-    with redirect_stdout(Tee(sys.stdout, log)), redirect_stderr(Tee(sys.stderr, log)):
+    with redirect_stdout(Tee(sys.stderr, log)), redirect_stderr(Tee(sys.stderr, log)):
         yield
 
 

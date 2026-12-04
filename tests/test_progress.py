@@ -21,7 +21,7 @@ def test_nested_tee_once(tmp_path,capsys):
     with (tmp_path/'nested.log').open('w') as log, diagnostic_tee(log):
         print('one');print('two',file=sys.stderr)
     captured=capsys.readouterr()
-    assert captured.out=='one\n' and captured.err=='two\n'
+    assert captured.out=='' and captured.err=='one\ntwo\n'
     assert (tmp_path/'nested.log').read_text()=='one\ntwo\n'
 
 
@@ -84,3 +84,14 @@ def test_unique_stage_logs_retain_previous_attempt(tmp_path):
         with unique_log(tmp_path, 'stage.log') as log:
             log.write(value)
     assert sorted(p.read_text() for p in tmp_path.glob('stage*.log')) == ['first', 'second']
+
+
+def test_diagnostic_output_does_not_pollute_machine_stdout(tmp_path):
+    code = ("import json; from efospec.progress import diagnostic_tee; "
+            "exec(\"with open('detail.log','w') as log, diagnostic_tee(log):\\n print('working on exposure')\"); "
+            "print(json.dumps({'complete': True}))")
+    result=subprocess.run([sys.executable,'-c',code],cwd=tmp_path,capture_output=True,text=True)
+    assert result.returncode==0,result.stderr
+    assert json.loads(result.stdout)=={'complete':True}
+    assert 'working on exposure' in result.stderr
+    assert (tmp_path/'detail.log').read_text()=='working on exposure\n'
