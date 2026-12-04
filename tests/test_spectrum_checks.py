@@ -64,3 +64,55 @@ def test_saved_recipe_replays_relative_inputs(tmp_path):
     second=run_check(saved,tmp_path)
     assert second['status']==first['status'] and first['result']!=second['result']
     assert saved.with_name('source-recipe.json').read_bytes()==path.read_bytes()
+
+
+@pytest.fixture
+def paired_recipe(tmp_path):
+    from types import SimpleNamespace
+    w = np.arange(6500., 7100., 2.)
+    packet = dict(wave=w, flux=np.ones_like(w), sigma=np.ones_like(w), valid=np.ones_like(w, bool))
+    for name in ('transient', 'host'):
+        np.savez(tmp_path/(name+'.npz'), **packet)
+    evidence = tmp_path/'apertures.json'; evidence.write_text('{"reviewed": true}')
+    entry = lambda name: dict(path=name, sha256=sha256(tmp_path/name))
+    recipe = dict(kind='halpha', night='2026-12-03', object='SNtest', reviewer='observer',
+        aperture_evidence=entry(evidence.name), transient=entry('transient.npz'), host=entry('host.npz'),
+        settings=dict(redshift=.03, medium='air', lsf_fwhm=30., independent_errors=True))
+    path = tmp_path/'paired.json'; path.write_text(json.dumps(recipe))
+    return SimpleNamespace(path=path, recipe=recipe, root=tmp_path, evidence=evidence)
+
+
+def test_paired_diagnostic_binds_reviewed_apertures_and_remains_inconclusive(paired_recipe, monkeypatch):
+    e = paired_recipe
+    def compare(transient, host, **settings):
+        np.testing.assert_array_equal(transient['wave'], host['wave'])
+        assert settings == e.recipe['settings']
+        return {'status': 'inconclusive_review_required'}, []
+    monkeypatch.setattr('efospec.halpha_compare.compare_profiles', compare)
+    result = run_check(e.path, e.root)
+    saved = json.loads(Path(result['result']).read_text())
+    assert saved['status'] == 'inconclusive_review_required'
+    assert saved['input_sha256'][str(e.evidence)] == sha256(e.evidence)
+    assert saved['parent_products_unchanged']
+    replay = json.loads(Path(result['result']).with_name('recipe.json').read_text())
+    assert replay['aperture_evidence']['path'] == str(e.evidence)
+
+
+@pytest.mark.parametrize('field', ['reviewer', 'aperture_evidence'])
+def test_paired_diagnostic_requires_reviewed_apertures(paired_recipe, field):
+    e = paired_recipe
+    del e.recipe[field]; e.path.write_text(json.dumps(e.recipe))
+    with pytest.raises(ValueError, match='reviewer and aperture evidence'):
+        run_check(e.path, e.root)
+    assert not (e.root/'runs').exists()
+
+
+def test_changed_input_during_fit_never_publishes_result(paired_recipe, monkeypatch):
+    e = paired_recipe
+    def compare(*a, **k):
+        e.evidence.write_text('changed')
+        return {'status': 'inconclusive_review_required'}, []
+    monkeypatch.setattr('efospec.halpha_compare.compare_profiles', compare)
+    with pytest.raises(ValueError, match='changed during diagnostic'):
+        run_check(e.path, e.root)
+    assert not (e.root/'runs').exists()
