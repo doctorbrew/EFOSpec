@@ -82,8 +82,9 @@ class ESOClient:
         headers = {'Authorization': 'Bearer '+self.token} if self.token else {}
         auth = self.auth if url.startswith(FILES) and not self.token else None
         try:
+            # ESO TLS handshakes can exceed 15 seconds even for small queries.
             response = self.session.get(url, params=params, headers=headers, auth=auth,
-                                        stream=stream, timeout=(15, 90), allow_redirects=False)
+                                        stream=stream, timeout=(45, 90), allow_redirects=False)
         except requests.RequestException:
             raise DownloadError('ESO connection failed; rerun to resume completed files.') from None
         if url == DATALINK and response.status_code == 303:
