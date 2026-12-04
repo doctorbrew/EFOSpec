@@ -59,3 +59,28 @@ def test_streaming_cancellation_stops_worker(tmp_path):
         with __import__('pytest').raises(ProcessLookupError):os.kill(worker_pid,0)
     finally:
         if process.poll() is None:process.kill();process.communicate()
+
+
+def test_cli_transcript_preserves_json_and_failed_exit(tmp_path):
+    from astropy.io import fits
+    import numpy as np
+    fits.writeto(tmp_path/'input.fits', np.zeros((2, 2)))
+    result = subprocess.run([sys.executable, '-m', 'efospec', 'inventory', str(tmp_path)],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert 'frames' in json.loads(result.stdout)
+    logs = list((tmp_path/'runs/development/logs').glob('*.log'))
+    assert len(logs) == 1 and result.stdout in logs[0].read_text()
+    failed = subprocess.run([sys.executable, '-m', 'efospec', 'invalid-command'],
+                            cwd=tmp_path, capture_output=True, text=True)
+    assert failed.returncode == 2
+    logs = list((tmp_path/'runs/development/logs').glob('*.log'))
+    assert len(logs) == 2 and any('invalid choice' in p.read_text() and 'Exit 2' in p.read_text() for p in logs)
+
+
+def test_unique_stage_logs_retain_previous_attempt(tmp_path):
+    from efospec.progress import unique_log
+    for value in ('first', 'second'):
+        with unique_log(tmp_path, 'stage.log') as log:
+            log.write(value)
+    assert sorted(p.read_text() for p in tmp_path.glob('stage*.log')) == ['first', 'second']

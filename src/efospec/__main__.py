@@ -6,6 +6,10 @@ from .inventory import inventory
 
 
 def main(argv=None):
+    import os
+    if argv is None and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+        from .progress import supervised
+        return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
     cleanup = commands.add_parser('cleanup-night', help='Preview or archive one night’s PypeIt outputs for a clean restart')
@@ -182,7 +186,7 @@ def main(argv=None):
     rapid.add_argument('--plot-python', help='Python with house-style dependencies (default: EFOSPEC_PLOT_PYTHON or current Python)')
     rapid.add_argument('--skip-report', action='store_true', help='Reduce without generating plots/HTML')
     rapid.add_argument('--reviewed-sources',help='Exposure-bound recipes and visual target-identification evidence')
-    report = commands.add_parser('report', help='Generate an offline Fieldnotes page and diagnostic plots')
+    report = commands.add_parser('report', help='Generate an offline nightly report and diagnostic plots')
     report.add_argument('path', help='Completed rapid run directory')
     report.add_argument('--plot-python', help='Python with SciencePlots, pypalettes, Matplotlib and LaTeX')
     report.add_argument('--existing-plots', action='store_true', help='Rebuild HTML using existing figures only')

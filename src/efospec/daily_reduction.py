@@ -1,5 +1,5 @@
 """One night's raw-calibrated spectra with contemporary, setup-matched responses."""
-from contextlib import redirect_stderr, redirect_stdout
+from .progress import diagnostic_tee
 from datetime import date
 from pathlib import Path
 import sys
@@ -159,6 +159,8 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
 
     review_root = output/'wavelength-review'
     for frame in sorted(selected.values(), key=lambda f:(f['role']!='standard_candidate',f['metadata']['MJD-OBS'])):
+        from .progress import progress
+        progress(f"Exposure {frame['metadata']['OBJECT']}: {frame['path']}")
         route, issue = nightly_route(frame['setup'])
         state = dict(raw=frame['path'], object=frame['metadata']['OBJECT'], setup=frame['setup'],
                      route=route, stage='native_calibration', status='pending', pending_checks=[])
@@ -173,7 +175,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         directory = review_root/'exposures'/Path(frame['path']).stem; directory.mkdir(parents=True)
         stage = 'native_extraction'
         counts = None
-        with (directory/'execution.log').open('w') as stream, redirect_stdout(stream), redirect_stderr(stream):
+        with (directory/'execution.log').open('w') as stream, diagnostic_tee(stream):
             try:
                 wavelength_error = None
                 try:

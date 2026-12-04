@@ -3,7 +3,7 @@
 No science/standard pair, legacy calibration, second-order correction or claim
 of independent flux validation is required to retain a standard's extraction.
 """
-from contextlib import redirect_stderr, redirect_stdout
+from .progress import diagnostic_tee
 from datetime import datetime
 import json
 from pathlib import Path
@@ -234,7 +234,7 @@ def _reduce_counts_night(input_dir, output, *, night, position=548., spatial_hal
     for frame in sorted(frames, key=lambda f: f['metadata']['MJD-OBS']):
         directory = output/'exposures'/Path(frame['path']).stem
         directory.mkdir(parents=True)
-        with (directory/'execution.log').open('w') as stream, redirect_stdout(stream), redirect_stderr(stream):
+        with (directory/'execution.log').open('w') as stream, diagnostic_tee(stream):
             try:
                 association = associations[frame['path']]
                 selected = association['raw_calibrations']
