@@ -15,3 +15,7 @@ Reproducible local validation artifacts are under `runs/development/integration-
 ## Final review corrections
 
 The branch review caught and corrected historical-revision report targeting, stale inherited cosmic count records, relative-path recipe replay and missing diagnostic cards for selected recovery products. Regression tests exercise each case. The first complete regression run passed 906 tests and exposed two failures: PypeIt import disabled Astropy's global IERS freshness limit, and the newly activated supervisor lost a browser-prototype worker's graceful SIGINT exit. Both have dedicated regression tests and fixes; the supervisor also drains final shutdown output. Browser-prototype checks are not desktop-app acceptance tests.
+
+## Final verification
+
+The final complete local suite passed **916 tests** (206 warnings, 423.80 seconds) using the existing `efospec` environment with this worktree's `src` on `PYTHONPATH` and `QT_QPA_PLATFORM=offscreen`. The wheel build succeeded. A separate checksum audit verified **100 retained FITS/ASCII products** against their recorded hashes for 2026-12-03. Full test output, build output and the checksum inventory are saved in the local validation directory above. These checks verify software behavior and preservation of the retained products; they do not remove the scientific limitations listed above.
