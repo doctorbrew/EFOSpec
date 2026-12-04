@@ -115,10 +115,10 @@ def target_position(raw, object_name, astrometry=None):
                 astrometry_rms_pixel=quality['rms_pixel'])
 
 
-def draw_target_position(axes, record):
-    """Open markers preserve the central source pixels; text identifies provenance."""
+def draw_target_position(axes, record, *, compact=False):
+    """Mark the target with a cross-hair; optionally retain coordinate provenance."""
     from matplotlib.offsetbox import AnchoredText
-    from .acquisition_display import ANNOTATION_COLORS, TEXT_COLORS, LABEL_BOX
+    from .acquisition_display import ANNOTATION_COLORS, crosshair_marker
     if 'ra_hms' not in record:
         return
     frame = f"FK5 J{record['equinox']:g}" if record['frame'] == 'fk5' else 'ICRS'
@@ -132,7 +132,8 @@ def draw_target_position(axes, record):
                        frameon=True, borderpad=.6, pad=.4)
     key.patch.set(facecolor='white', edgecolor='none', alpha=.9)
     key.set_gid('acquisition-target-coordinates'); key.set_zorder(10)
-    axes[0].add_artist(key)
+    if not compact:
+        axes[0].add_artist(key)
     if record['status'] != 'projected':
         return
     x, y = record['pixel_xy']
@@ -141,9 +142,6 @@ def draw_target_position(axes, record):
         if not (xlim[0] <= x <= xlim[1] and ylim[0] <= y <= ylim[1]):
             continue
         color=ANNOTATION_COLORS['target']
-        marker = ax.scatter([x], [y], s=1440, marker='o', facecolors='none',
-                   edgecolors=[color], linewidths=2.8, zorder=8,
+        marker = ax.scatter([x], [y], s=500, marker=crosshair_marker(), color=color,
+                   linewidths=2.8, zorder=8,
                    gid='acquisition-target-marker')
-        ax.annotate(record['object'], (x,y), xytext=(16,0), textcoords='offset points',
-                    va='center', fontsize=20, color=TEXT_COLORS['target'], clip_on=True,
-                    gid='acquisition-target-label', zorder=9, bbox=LABEL_BOX)

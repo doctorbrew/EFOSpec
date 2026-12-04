@@ -71,16 +71,15 @@ def image_normalization(data, *, residual=False, samples=None, cmap='gray_r',
 def mark_zoom_region(full_ax, zoom_ax, *, label="Zoom at right"):
     """Outline the exact displayed pixel bounds of the companion zoom axes."""
     from matplotlib.patches import Rectangle
-    from matplotlib import patheffects
     x0, x1 = sorted(zoom_ax.get_xlim())
     y0, y1 = sorted(zoom_ax.get_ylim())
     box = Rectangle((x0, y0), x1-x0, y1-y0, fill=False,
-                    edgecolor='xkcd:golden yellow', linewidth=2.5, zorder=8)
-    box.set_path_effects([patheffects.Stroke(linewidth=4.5, foreground='black'),
-                          patheffects.Normal()])
+                    edgecolor='black', linewidth=.8, zorder=8,
+                    gid='acquisition-zoom-outline')
     full_ax.add_patch(box)
-    full_ax.annotate(label, (x0, y1), xytext=(5, -6),
-                     textcoords='offset points', color='black', fontsize=18,
-                     va='top', zorder=9, bbox=dict(facecolor='white', alpha=.8,
-                                                 edgecolor='none', pad=2))
+    if label:
+        full_ax.annotate(label, (x0, y1), xytext=(5, -6),
+                         textcoords='offset points', color='black', fontsize=18,
+                         va='top', zorder=9, bbox=dict(facecolor='white', alpha=.8,
+                                                     edgecolor='none', pad=2))
     return [float(x0), float(x1), float(y0), float(y1)]

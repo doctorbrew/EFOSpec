@@ -2,7 +2,7 @@
 from hashlib import sha256
 from html import escape
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from .typing_metadata import load
 
 
@@ -109,6 +109,9 @@ def verification_details(page, record, *, show_candidates=False):
         content += ('. Association accepted by the operator.</p>' if record.get('host_status')=='accepted'
                     else '. The association is unconfirmed.</p>')
     links = [_link(v.get('url'),v.get('label','Reference')) for v in record.get('verification_links',[])]
+    host = record.get('host_name') or preferred.get('name')
+    if host:
+        links.insert(0, ned_search_link(host))
     if record.get('host_source'):
         links.insert(0,_link(record['host_source'],'Host catalogue record'))
     content += '<div class="host-links">'+''.join(dict.fromkeys(filter(None,links)))+'</div>'
@@ -120,9 +123,18 @@ def verification_details(page, record, *, show_candidates=False):
             rows.append([escape(candidate.get('name','')),escape(candidate.get('catalogue','')),
                          f'{sep:.2f}' if sep is not None else '—',
                          escape(catalogue_redshift(candidate)) if candidate.get('catalogue')=='NED' else '—',
-                         emission_cell(page,record,candidate.get('name'))])
-        content += _table(['Galaxy candidate','Catalogue','Offset (arcsec)','z (NED)','z (Host Emission)'],rows)
+                         emission_cell(page,record,candidate.get('name')),
+                         ned_search_link(candidate.get('name'))])
+        content += _table(['Galaxy candidate','Catalogue','Offset (arcsec)','z (NED)','z (Host Emission)','NED search'],rows)
     return content
+
+
+def ned_search_link(name):
+    """Search the named candidate without changing its association status."""
+    if not isinstance(name, str) or not name.strip():
+        return '—'
+    return _link('https://ned.ipac.caltech.edu/byname?'+urlencode({'objname':name.strip()}),
+                 'Search NED')
 
 
 def verification_section(page):

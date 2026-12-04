@@ -29,7 +29,7 @@ class Tee:
 @contextmanager
 def diagnostic_tee(log):
     """Keep Python diagnostics in their original files and forward them upstream."""
-    with redirect_stdout(Tee(sys.stdout, log)), redirect_stderr(Tee(sys.stderr, log)):
+    with redirect_stdout(Tee(sys.stderr, log)), redirect_stderr(Tee(sys.stderr, log)):
         yield
 
 
@@ -95,8 +95,10 @@ def supervised(command, arguments, *, project_root=None):
     from datetime import date
     args=list(arguments)
     project=Path(project_root or '.').resolve()
-    if '--project-root' in args:project=Path(args[args.index('--project-root')+1]).resolve()
-    if '--project-root' not in args:
+    explicit_project=next((v.split('=',1)[1] for v in args if v.startswith('--project-root=')),None)
+    if '--project-root' in args:explicit_project=args[args.index('--project-root')+1]
+    if explicit_project is not None:project=Path(explicit_project).resolve()
+    if explicit_project is None:
         for arg in args:
             parts=Path(arg).parts
             for anchor in ('data','runs'):
@@ -140,6 +142,22 @@ def supervised(command, arguments, *, project_root=None):
                         message(f'Invocation still running; elapsed {time.monotonic()-start:.0f} s')
                         last=time.monotonic()
             code=process.wait()
+        except KeyboardInterrupt:
+            # Interactive commands may handle SIGINT and shut down successfully.
+            # Drain their final output and preserve their exit status.
+            process.send_signal(signal.SIGINT)
+            try:
+                remaining=process.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill();remaining=process.communicate()
+            for descriptor,data in zip((1,2),remaining):
+                if data:
+                    log.write(data)
+                    view=memoryview(data)
+                    while view:
+                        n=os.write(descriptor,view);view=view[n:]
+            code=process.returncode
+            message('Interrupt forwarded to worker')
         except BaseException:
             process.send_signal(signal.SIGINT)
             try:process.wait(timeout=10)
@@ -149,11 +167,16 @@ def supervised(command, arguments, *, project_root=None):
         finally:
             process.stdout.close();process.stderr.close()
         message(f'Exit {code}; elapsed {time.monotonic()-start:.1f} s')
-    if night:
+    if night and code == 0:
         pointer=directory.parent/'nightly/current.json'
         if pointer.exists():
             current=json.loads(pointer.read_text())
             revision=(pointer.parent/current['revision']).resolve()
+            explicit_revision=next((v.split('=',1)[1] for v in args if v.startswith('--revision=')),None)
+            if '--revision' in args:
+                explicit_revision=args[args.index('--revision')+1]
+            if explicit_revision is not None:
+                revision=Path(explicit_revision).resolve()
             revision.relative_to(pointer.parent.resolve())
             if current.get('night')==night and (revision/'logs').is_dir():
                 os.link(path,revision/'logs'/path.name)
@@ -166,6 +189,6 @@ def supervised(command, arguments, *, project_root=None):
                     with assembly.open('x') as stream, diagnostic_tee(stream):
                         from .epoch_report import build_epoch_page
                         progress('Packaging finalized transcript into nightly report')
-                        build_epoch_page(night,project)
+                        build_epoch_page(night,project,**({'revision_dir':revision} if explicit_revision is not None else {}))
                         progress('Finalized transcript packaged')
     return code

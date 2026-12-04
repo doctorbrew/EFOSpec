@@ -6,14 +6,15 @@ from .inventory import inventory
 
 
 def main(argv=None):
+    import os
+    if argv is None and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+        from .progress import supervised
+        return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
-    coverage = commands.add_parser('coverage-review', help='Compare bounded spectral coverage in a separate provisional revision')
-    from .coverage_review import add_arguments as coverage_arguments
-    coverage_arguments(coverage)
-    lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context through local ARGUS')
-    from .lightcurves import add_arguments as lightcurve_arguments
-    lightcurve_arguments(lc)
+    check = commands.add_parser('check-spectrum', help='Run a saved diagnostic recipe without changing spectra')
+    check.add_argument('recipe')
+    check.add_argument('--project-root', default='.')
     cleanup = commands.add_parser('cleanup-night', help='Preview or archive one night’s PypeIt outputs for a clean restart')
     from .cleanup import add_arguments as cleanup_arguments
     cleanup_arguments(cleanup)
@@ -188,7 +189,7 @@ def main(argv=None):
     rapid.add_argument('--plot-python', help='Python with house-style dependencies (default: EFOSPEC_PLOT_PYTHON or current Python)')
     rapid.add_argument('--skip-report', action='store_true', help='Reduce without generating plots/HTML')
     rapid.add_argument('--reviewed-sources',help='Exposure-bound recipes and visual target-identification evidence')
-    report = commands.add_parser('report', help='Generate an offline Fieldnotes page and diagnostic plots')
+    report = commands.add_parser('report', help='Generate an offline nightly report and diagnostic plots')
     report.add_argument('path', help='Completed rapid run directory')
     report.add_argument('--plot-python', help='Python with SciencePlots, pypalettes, Matplotlib and LaTeX')
     report.add_argument('--existing-plots', action='store_true', help='Rebuild HTML using existing figures only')
@@ -207,12 +208,10 @@ def main(argv=None):
         command.add_argument("--arc", action="append", default=[], help="Explicit raw arc; repeatable")
     args = parser.parse_args(argv)
     try:
-        if args.command == 'coverage-review':
-            from .coverage_review import execute
-            return execute(args)
-        if args.command == 'lightcurves':
-            from .lightcurves import execute
-            return execute(args)
+        if args.command == 'check-spectrum':
+            from .spectrum_checks import run_check
+            print(json.dumps(run_check(args.recipe, args.project_root), indent=2))
+            return 0
         if args.command == 'telluric-off':
             from .telluric_products import disable_for_report,render_selected
             disable_for_report(args.run)

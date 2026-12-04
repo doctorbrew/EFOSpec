@@ -21,6 +21,13 @@ Edit `guide-content.html` and `guide.css` here. Figure hashes and provenance
 remain alongside the figures; `verification.json` records the original dated
 review, not a claim that every later revision was browser-tested.
 The original supplied PDFs are retained privately and identified by source hashes.
+They are `docs/references/pessto/PESSTO-Handbook-V1.39.pdf` and
+`docs/references/pessto/ePESSTO_NTT_pipeline_user_manual_draft.pdf`.
+Nightly reports link these individual PDFs and the root HTML manual under
+**Reduction Archive → Reduction manuals**. Report generation snapshots the
+available files into the dated revision's `documentation/` directory and
+includes them in both the sibling asset bundle and portable HTML downloads.
+Missing local manuals are labelled unavailable; older snapshots are preserved.
 IRAF preparation and list helpers live in `scripts/`.
 After editing, rebuild the root HTML, check internal anchors and embedded
 downloads, and verify command examples against the installed entry points.

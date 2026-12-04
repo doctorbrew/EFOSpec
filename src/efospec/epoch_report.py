@@ -58,7 +58,7 @@ class EpochPage:
         if not path.is_file():
             return ''
         mime = {'.json':'application/json', '.csv':'text/csv', '.asci':'text/plain',
-                '.log':'text/plain', '.pdf':'application/pdf'}.get(path.suffix, 'application/octet-stream')
+                '.log':'text/plain', '.pdf':'application/pdf', '.html':'text/html'}.get(path.suffix, 'application/octet-stream')
         return f'<a download="{_text(filename or path.name)}" href="{self.data(path, mime)}">{_text(label)}</a>'
 
     def figure(self, path, title, *, full_width=False, aspect_ratio=None):
@@ -499,6 +499,8 @@ class EpochPage:
                     + '<div class="qc-plots">'+''.join(background_cards)+'</div></article>')
         from .catalogue_report import catalogue_qc
         sections.extend(catalogue_qc(self, run, retained))
+        from .spectral_checks_report import cosmic_check_cards
+        host_notice += cosmic_check_cards(self, run, retained)
         from .report_evidence import background_evidence
         return (host_notice+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
                 background_evidence(run)+''.join(backgrounds)+self.local_background_checks(revision,run))
@@ -711,7 +713,11 @@ class EpochPage:
         content += '<details><summary>Download logs</summary>'
         content += ('<ul>'+''.join('<li>'+d+'</li>' for d in downloads if d)+'</ul>'
                     if any(downloads) else '<p>No saved logs.</p>')
-        return content+'</details>'
+        content += '</details>'
+        if getattr(self, 'documentation_root', None) is not None:
+            from .manual_report import reduction_manuals
+            content += reduction_manuals(self, revision, self.documentation_root)
+        return content
 
 
 SCRIPT = """
@@ -804,6 +810,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         elif selected.is_relative_to(legacy/'efosc'):
             root = legacy/'efosc'
     page = EpochPage(root)
+    page.documentation_root = Path(project_root).resolve()
     if revision_dir is None:
         pointer = page.read(root/'nightly/current.json')
         revision = (root/'nightly'/pointer.get('revision', '')).resolve()
@@ -855,6 +862,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     redshifts=apply_refinements(page,redshifts)
     page.redshift_records=redshifts
     qc, background = page.qc(revision, run, retained)
+    from .spectral_checks_report import spectral_check_cards
+    diagnostic_runs=retained+manuals+([(rescue_path,rescue)] if rescue else [])
+    qc += spectral_check_cards(page, run, diagnostic_runs)
     if rescue:
         audit=page.read(rescue_path/'verification.json')
         if audit and (audit.get('run_sha256')!=sha256(rescue_path/'run.json') or audit.get('status')!='passed'):

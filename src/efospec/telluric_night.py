@@ -100,7 +100,7 @@ def validate_transfer(atmosphere,train,data,*,airmass_scale,return_arrays=False)
 
 
 def run_night(run_path,output,*,night,config,apply_science=False,review_extrapolation=False):
-    from contextlib import redirect_stdout,redirect_stderr
+    from .progress import diagnostic_tee
     from .run_record import snapshot_sources
     from .daily_reduction import matches
     import pypeit,sys
@@ -124,7 +124,7 @@ def run_night(run_path,output,*,night,config,apply_science=False,review_extrapol
             'Corrected-pixel errors share atmospheric-model covariance; diagonal variances are not independent.',
             'No new slit-loss, second-order or absolute-flux correction.'])
     protected={str(run_path):sha256(run_path),str(config):sha256(config)};data_by_raw={};entries={}
-    with (output/'execution.log').open('w') as stream,redirect_stdout(stream),redirect_stderr(stream):
+    with (output/'execution.log').open('w') as stream,diagnostic_tee(stream):
         atmosphere=Atmosphere(par['telgridfile'],npca=par['tell_npca'],lower=par['fit_wv_min_max'][0],upper=par['fit_wv_min_max'][1])
         report['atmospheric_model']=dict(path=str(atmosphere.path),sha256=atmosphere.sha256)
         protected[str(atmosphere.path)]=atmosphere.sha256
