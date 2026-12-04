@@ -1,5 +1,6 @@
 """House-style catalogue positions on the unchanged acquisition pixels."""
 from pathlib import Path
+import numpy as np
 
 from .figure_style import house_style, save_qc, style
 from .field_catalogues import galaxy_labels, galaxy_legend_label
@@ -21,11 +22,12 @@ def place_labels(fig):
                         key=lambda label: label.get_gid() == 'catalogue-galaxy-label')
         markers = []
         for collection in ax.collections:
+            radius = max(8., np.sqrt(max(collection.get_sizes(), default=0))/2 + 3.)
             for xy in collection.get_offsets():
                 x, y = ax.transData.transform(xy)
                 if ax.bbox.contains(x, y):
-                    markers.append(Bbox.from_extents(x-8*point, y-8*point,
-                                                     x+8*point, y+8*point))
+                    markers.append(Bbox.from_extents(x-radius*point, y-radius*point,
+                                                     x+radius*point, y+radius*point))
         placed = [artist.get_window_extent(renderer).padded(3*point)
                   for artist in ax.artists if artist.get_gid() in
                   ('efosc2-slit-orientation', 'acquisition-target-coordinates')]
@@ -118,7 +120,7 @@ def plot_catalogue_field(data, field, output):
             rows = [r for r in field['sources'] if r['catalogue']==catalogue
                     and r['galaxy_candidate']]
             for r in rows:
-                ax.scatter([r['x']], [r['y']], s=100,
+                ax.scatter([r['x']], [r['y']], s=400,
                     marker=marker, facecolors='none', edgecolors=[GALAXY_COLOR], linewidths=1.8)
             for row in rows:
                 if row['galaxy_candidate'] and limits[0]<row['x']<limits[1] and limits[2]<row['y']<limits[3]:
@@ -142,7 +144,7 @@ def plot_catalogue_field(data, field, output):
     legend_title = ' / '.join(catalogues or ['NED']) + ' galaxy candidates'
     handles = [Line2D([], [], linestyle='none', marker='o' if s['catalogue']=='NED' else 's',
                       markerfacecolor='none', markeredgecolor=GALAXY_COLOR,
-                      markeredgewidth=1.8, markersize=10,
+                      markeredgewidth=1.8, markersize=20,
                       label=galaxy_legend_label(s, labels[s['id']])) for s in galaxies]
     if handles:
         style.styled_legend(fig, handles=handles, title=legend_title, title_fontsize=20,

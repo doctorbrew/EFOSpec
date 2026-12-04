@@ -45,7 +45,7 @@ def test_dense_host_overlay_caps_nearest_candidates_at_ten(tmp_path,monkeypatch)
             assert len(ax.texts)==10
             assert all(t.get_text().isdigit() for t in ax.texts)
         assert len(fig.legends[0].get_texts())==10
-        assert all(t.get_text().startswith('G') for t in fig.legends[0].get_texts())
+        assert all(t.get_text().split(':')[0].isdigit() for t in fig.legends[0].get_texts())
     monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
     monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
     raw=tmp_path/'dense.fits';fits.writeto(raw,np.ones((100,100)),header=fits.Header({'RA':10.,'DEC':0.}))

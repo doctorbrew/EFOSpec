@@ -40,7 +40,7 @@ def select_host_candidates(sources, target_icrs):
 def galaxy_labels(sources):
     """Number galaxy candidates consistently across both panels and the table."""
     galaxies = [s for s in sources if s['galaxy_candidate']]
-    return {s['id']: f'Galaxy {i}' for i, s in enumerate(galaxies, 1)}
+    return {s['id']: str(i) for i, s in enumerate(galaxies, 1)}
 
 
 def redshift_label(source):
