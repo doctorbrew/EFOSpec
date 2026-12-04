@@ -195,6 +195,29 @@ def test_stale_plot_hash_is_never_shown_as_current_spectrum(epoch_page):
     assert 'figure unavailable' in (root/'index.html').read_text()
 
 
+def test_spectrum_notes_are_collapsed_deduplicated_and_only_issues_stay_open(epoch_page):
+    import re
+    from efospec.epoch_report import EpochPage
+    _, root, _ = epoch_page
+    folder = root/'nightly/revision-1/reduction'
+    run = json.loads((folder/'run.json').read_text())
+    row = run['results'][0]
+    row['target'] = {'association': 'operator_selected'}
+    row['date_obs'] = '2026-10-29T01:02:03'
+    row['sky_flexure'] = {'warnings': [{'message': 'Diagnostic warning'}] * 2}
+    html = EpochPage(root).spectra(folder, run)
+    log = re.search(r'<details class="reduction-log">.*?</details>', html, re.S)[0]
+    assert '<summary>Reduction Log</summary><ul>' in log
+    assert log.count('<li>Wavelength warning: Diagnostic warning</li>') == 1
+    assert '<li>2026-10-29T01:02:03 UTC</li>' in log
+    visible = html.replace(log, '')
+    assert 'Wavelength warnings. See Reduction Log.' in visible
+    assert 'Diagnostic warning' not in visible and '2026-10-29T01:02:03' not in visible
+    row['sky_flexure']['warnings'] = []
+    clean = EpochPage(root).spectra(folder, run)
+    assert 'See Reduction Log' not in clean
+
+
 @pytest.mark.parametrize('mode', ['current','stale','accepted'])
 def test_rescue_report_keeps_failed_wavelength_status_and_parent_identity(epoch_page,mode):
     project,root,product=epoch_page

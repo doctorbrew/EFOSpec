@@ -52,7 +52,7 @@ def test_unchanged_spectrum_stays_visible_across_successive_reports(night):
     assert 'download="old.fits"' in html and 'download="old.asci"' in html
     assert report['embedded_figures'] == 3
     assert 'Outside selected targets' not in html
-    assert 'Unchanged spectra and status from nightly/'+old.name in html
+    assert 'Unchanged spectra and status from' not in html
     assert not report['warnings']
     third = root/'nightly/20261126T030000Z-next'
     for name in ('night.json', 'observing-log.json', 'reduction/run.json'):

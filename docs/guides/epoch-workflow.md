@@ -167,6 +167,9 @@ runs/2026-10-28/efospec/nightly/<processing-UTC>-<unique-id>/
 - Every new nightly HTML retains unchanged earlier spectra from the same observing night in the main observing log and Spectra section, with FITS/ASCII downloads, saved plots, original warnings and revision provenance. Target-only runs replace only attempted exposures; a newer failure is not hidden by an older success. Reuse checks raw identity and product checksums without modifying the saved products. `report-products.json` records the displayed selection, including adopted manual/provisional products, for subsequent reports.
 - Display flux-calibrated products in the regular source cards, sorted AT, SN, then other sources, including those stored under `rescue/`. Keep wavelength/provisional warnings in red beside each spectrum; do not create a separate “Provisional rescue spectra” section. Earlier counts and failed attempts remain available as superseded evidence.
 - Raw files and accepted products remain unchanged.
+- Spectrum notes appear as deduplicated bullets in a collapsed **Reduction Log**.
+  Only short issue/warning notices remain open beside the spectrum. Retained
+  products keep their provenance in saved records without a per-card revision caption.
 
 The enlarged figure viewer offers **Save figure**, downloading the original saved image.
 The browser controls the destination (normally Downloads). The science-download

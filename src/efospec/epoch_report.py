@@ -122,7 +122,7 @@ class EpochPage:
         except (ValueError, TypeError):return ''
         return f' · {seconds:g} s'
 
-    def spectra(self, run_dir, run, *, id_prefix='spectrum', entries=False, source_note=None, original_run=None):
+    def spectra(self, run_dir, run, *, id_prefix='spectrum', entries=False, original_run=None):
         def numbered(group):
             records = run.get(group, [])
             if original_run is None:
@@ -163,26 +163,40 @@ class EpochPage:
                     for key,label,suffix in [('uncorrected_product','Before telluric FITS','_before_telluric'),
                         ('uncorrected_ascii','Before telluric ASCII','_before_telluric'),
                         ('product','After telluric FITS','_after_telluric'),('ascii','After telluric ASCII','_after_telluric')])
-            association = result.get('target', {}).get('association')
-            identity = '' if association in {'historical_aperture', 'operator_selected'} else (
-                ' · <span title="The extracted detector trace has not been independently matched to the named target; extraction itself succeeded.">Target identity unverified</span>')
-            if result.get('target',{}).get('identity',{}).get('method') == 'operator_visual':
-                identity = ' · C'+str(result['target']['identity']['candidate'])+' identified visually by operator'
-            aperture_review=result.get('target',{}).get('aperture_review',{})
-            if aperture_review.get('status')=='operator_confirmed':
-                identity += ' · '+_text(aperture_review['candidate'])+' aperture confirmed by operator'
-            if result.get('status')=='PROVISIONAL':
-                identity += ' · <strong class="qc-status-bad">Provisional: wavelength unvalidated</strong>'
-                identity += ' · '+_text(result.get('interpretation',''))
-            for warning in result.get('sky_flexure',{}).get('warnings',[]):
-                identity += ' · Wavelength warning: '+_text(warning['message'])
-            if result.get('role')=='science':
-                for warning in result.get('sensitivity',{}).get('standard_wavelength_status',{}).get('warnings',[]):
-                    identity += ' · Response standard wavelength warning: '+_text(warning['message'])
+            notes, issues = [], []
+            if result.get('date_obs'):
+                notes.append(str(result['date_obs'])+' UTC')
+            target = result.get('target', {})
+            visual = target.get('identity', {}).get('method') == 'operator_visual'
+            if visual:
+                notes.append('C'+str(target['identity']['candidate'])+' identified visually by operator')
+            elif target.get('association') not in {'historical_aperture', 'operator_selected'}:
+                notes.append('Target identity unverified: the extracted trace has not been independently matched to the named target.')
+                issues.append('Target identity unverified')
+            aperture_review = target.get('aperture_review', {})
+            if aperture_review.get('status') == 'operator_confirmed':
+                notes.append(str(aperture_review['candidate'])+' aperture confirmed by operator')
+            if result.get('status') == 'PROVISIONAL':
+                issues.append('Provisional: wavelength unvalidated')
+                notes.append('Provisional: wavelength unvalidated')
+                if result.get('interpretation'):
+                    notes.append(result['interpretation'])
+            for prefix, warnings in [
+                    ('Wavelength warning', result.get('sky_flexure', {}).get('warnings', [])),
+                    ('Response standard wavelength warning', result.get('sensitivity', {}).get(
+                        'standard_wavelength_status', {}).get('warnings', []) if result.get('role') == 'science' else [])]:
+                if warnings:
+                    issues.append(prefix+'s')
+                notes.extend(prefix+': '+warning['message'] for warning in warnings)
+            log = ('<details class="reduction-log"><summary>Reduction Log</summary><ul>'
+                   + ''.join('<li>'+_text(note)+'</li>' for note in dict.fromkeys(notes))
+                   + '</ul></details>') if notes else ''
+            notice = ('<p class="qc-status-bad">'+_text('; '.join(issues))+
+                      '. See Reduction Log.</p>') if issues else ''
             section_order.append(source_order(result))
             sections.append(f'<article class="exposure" id="{_text(id_prefix)}-{i}"><h3>{_text(title)}</h3>'
-                f'<p class="caption">{_text(result.get("date_obs", ""))} UTC{identity} · {downloads}</p>'
-                +telluric_notice+
+                f'<p class="caption">{downloads}</p>'
+                +notice+log+telluric_notice+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
                 f'<div class="plots">{"".join(cards)}</div></article>')
         for i, result in numbered('review_counts'):
@@ -215,9 +229,6 @@ class EpochPage:
                     f'<h3>{_text(title)}</h3>'+self.failure_notice(run_dir, item)
                     +self.failure_cards(run_dir,item,title)
                     +'<p class="caption">'+_text(Path(item.get('path', '')).name)+'</p></article>')
-        if source_note:
-            note='<p class="caption">'+_text(source_note)+'</p>'
-            sections=[html.replace('</h3>','</h3>'+note,1) for html in sections]
         ordered=sorted(zip(section_order, sections), key=lambda pair: pair[0])
         if entries:return ordered
         return ''.join(html for _, html in ordered) or '<p>No spectra recorded in this revision.</p>'
@@ -890,8 +901,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
             spectra+='<details><summary>Earlier flux products</summary>'+''.join(html for _,html in rescue_entries)+'</details>'
         else:spectrum_entries+=rescue_entries
     for j,(saved_path,saved_run) in enumerate(retained):
-        spectrum_entries+=page.spectra(saved_path,saved_run,id_prefix=f'retained-{j}-spectrum',entries=True,
-            source_note='Unchanged spectra and status from '+str(saved_path.relative_to(root))+'.')
+        spectrum_entries+=page.spectra(saved_path,saved_run,id_prefix=f'retained-{j}-spectrum',entries=True)
     spectra=''.join(html for _,html in sorted(spectrum_entries,key=lambda item:item[0]))+spectra
     issues=page.problems(run,revision/'reduction')
     if manuals:
