@@ -8,6 +8,9 @@ from .inventory import inventory
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
+    lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context through local ARGUS')
+    from .lightcurves import add_arguments as lightcurve_arguments
+    lightcurve_arguments(lc)
     cleanup = commands.add_parser('cleanup-night', help='Preview or archive one night’s PypeIt outputs for a clean restart')
     from .cleanup import add_arguments as cleanup_arguments
     cleanup_arguments(cleanup)
@@ -201,6 +204,9 @@ def main(argv=None):
         command.add_argument("--arc", action="append", default=[], help="Explicit raw arc; repeatable")
     args = parser.parse_args(argv)
     try:
+        if args.command == 'lightcurves':
+            from .lightcurves import execute
+            return execute(args)
         if args.command == 'telluric-off':
             from .telluric_products import disable_for_report,render_selected
             disable_for_report(args.run)

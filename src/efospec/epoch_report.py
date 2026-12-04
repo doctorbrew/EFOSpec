@@ -87,6 +87,10 @@ class EpochPage:
         return ('<figure class="plot"><figcaption>'+_text(title)+'</figcaption>'
                 '<div class="placeholder">'+_text(reason)+'</div></figure>')
 
+    def lightcurve(self, target):
+        from .lightcurves import panel
+        return panel(self, target)
+
     def failure_cards(self, run_dir, item, title):
         from .failure_profiles import load_failure_profile
         saved=load_failure_profile(run_dir,item.get('path',''))
@@ -199,7 +203,7 @@ class EpochPage:
                 f'<p class="caption">{downloads}</p>'
                 +notice+log+telluric_notice+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
-                f'<div class="plots">{"".join(cards)}</div></article>')
+                f'<div class="plots">{"".join(cards)}</div>'+self.lightcurve(result.get("object", ""))+'</article>')
         for i, result in numbered('review_counts'):
             for path,digest in result['product_sha256'].items():
                 if sha256(Path(path))!=digest:raise ValueError('review counts changed')
@@ -215,7 +219,7 @@ class EpochPage:
                 '<p class="qc-status-bad">'+_text(counts_delivery_status(result,run))+'. '+_text(' '.join(pending))+'</p>'
                 +(self.failure_notice(run_dir,handoff) if handoff else '')
                 +'<p>'+links+'</p><div class="plots">'+''.join(self.figure(plots/(kind+'.png'),title+' / '+kind)
-                    for kind in ('counts','traces','profiles'))+'</div></article>')
+                    for kind in ('counts','traces','profiles'))+'</div>'+self.lightcurve(result.get('object',''))+'</article>')
         for group in ('errors', 'skipped'):
             for i, item in sorted(numbered(group), key=lambda pair: source_order(pair[1])):
                 if item.get('path') in {r.get('raw') for r in run.get('results',[])+run.get('review_counts',[])}:
@@ -228,7 +232,7 @@ class EpochPage:
                 section_order.append(source_order(item))
                 sections.append(f'<article class="exposure" id="{_text(id_prefix)}-{group}-{i}">'
                     f'<h3>{_text(title)}</h3>'+self.failure_notice(run_dir, item)
-                    +self.failure_cards(run_dir,item,title)
+                    +self.failure_cards(run_dir,item,title)+self.lightcurve(item.get('object',''))
                     +'<p class="caption">'+_text(Path(item.get('path', '')).name)+'</p></article>')
         ordered=sorted(zip(section_order, sections), key=lambda pair: pair[0])
         if entries:return ordered
