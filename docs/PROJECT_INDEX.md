@@ -27,6 +27,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Copy the Slack handover and selected SNID/NGSF plots | [Nightly sharing](guides/epoch-workflow.md#copy-a-slack-handover-and-match-images) |
 | Edit source/aperture/background in the desktop app | [Desktop guide](guides/desktop.md) |
 | Review host association and adopted redshift | [Typing metadata](guides/typing-metadata.md) |
+| Check 2D host emission, Hα/[N II] redshift and paired apertures | [Host emission checks](guides/host-emission-checks.md) |
 | Understand calibration and extraction responsibilities | [Pipeline stages](science/pipeline-stages.md) |
 | Understand raw masters and same-night flux responses | [Raw calibration](science/native-raw-run.md), [daily standards](science/daily-standard-calibration.md) |
 | Understand background geometry and its limitations | [Bounded backgrounds](science/local-pypeit-background.md) |

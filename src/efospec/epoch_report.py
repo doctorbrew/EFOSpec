@@ -847,6 +847,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     retained=retained_reductions(page,revision,run)
     redshifts=load_redshifts(page,revision/'reduction',rescue_path if rescue else None,manuals=[p for p,_ in manuals])
     redshifts=retained_redshifts(page,retained,redshifts)
+    from .redshift_refinement import apply_refinements
+    redshifts=apply_refinements(page,redshifts)
     page.redshift_records=redshifts
     qc, background = page.qc(revision, run, retained)
     if rescue:

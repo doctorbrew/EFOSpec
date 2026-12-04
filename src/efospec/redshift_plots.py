@@ -54,16 +54,18 @@ def plot_redshift(record, extracted, directory):
     if z is not None:
         detail=(f'Candidate heliocentric z = {z:.5f}'
                 +(rf' $\pm$ {z_error:.5f}' if z_error is not None else ''))
+        if spectral.get('method')=='halpha_nii_complex':
+            detail+=' / provisional Halpha+[N II] complex'
     ax.set_title(record['object']+' / '+detail)
     x=extracted['spatial_pixel'];trace=extracted['trace']+x[0]
     for i,group in enumerate(groups):
-        ax=fig.add_subplot(grid[1,i]);w=np.array(group['wave']);f=np.array(group['counts']);e=np.array(group['sigma'])
+        ax=fig.add_subplot(grid[1,:] if len(groups)==1 else grid[1,i]);w=np.array(group['wave']);f=np.array(group['counts']);e=np.array(group['sigma'])
         ax.plot(w,f,color=COLORS[0],lw=1.2);ax.fill_between(w,f-e,f+e,color=COLORS[0],alpha=.2)
         ax.plot(w,group['model'],color=COLORS[1],lw=2)
         ax.set_title(group['group']+f" / line SNR {group['snr']:.1f}")
         ax.set_xlim(w.min(),w.max());ax.set_ylabel('Counts (electrons)' if i==0 else '')
         ax.set_xlabel(r'Vacuum wavelength ($\mathrm{\AA}$)')
-        image_ax=fig.add_subplot(grid[2,i]);rows=(wave>=w.min())&(wave<=w.max())
+        image_ax=fig.add_subplot(grid[2,:] if len(groups)==1 else grid[2,i]);rows=(wave>=w.min())&(wave<=w.max())
         columns=abs(x-np.median(trace[rows]))<=30
         image=extracted['rectified_sky_subtracted'][np.ix_(rows,columns)].T
         image_ax.pcolormesh(wave[rows],x[columns],image,shading='nearest',cmap=EVIDENCE_CMAP,
@@ -72,6 +74,11 @@ def plot_redshift(record, extracted, directory):
         image_ax.set_ylabel('Spatial pixel (raw -99)' if i==0 else '')
         image_ax.set_xlabel(r'Vacuum wavelength ($\mathrm{\AA}$)')
         image_ax.set_title('2D emission / dashed trace')
+        if group['group']=='Halpha_NII':
+            from .host_comparison_plots import mark_halpha_blend
+            low,high=ax.get_ylim();ax.set_ylim(low,high+.45*(high-low))
+            for axis in (ax,image_ax):
+                mark_halpha_blend(axis,group['observed_vacuum_angstrom'])
     if not groups:
         ax=fig.add_subplot(grid[1,:]);columns=abs(x-np.median(trace))<=30
         image=extracted['rectified_sky_subtracted'][:,columns].T
