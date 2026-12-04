@@ -1,0 +1,171 @@
+"""Live worker output and local diagnostic tees; stdout stays machine readable."""
+from contextlib import contextmanager, redirect_stdout, redirect_stderr
+from datetime import datetime, timezone
+import os
+from pathlib import Path
+import selectors
+import signal
+import subprocess
+import sys
+import time
+
+
+def progress(message):
+    print(f'[{datetime.now(timezone.utc).isoformat()}] {message}', file=sys.stderr, flush=True)
+
+
+class Tee:
+    def __init__(self, terminal, log):
+        self.terminal, self.log = terminal, log
+    def write(self, text):
+        self.log.write(text); self.log.flush()
+        return self.terminal.write(text)
+    def flush(self):
+        self.log.flush(); self.terminal.flush()
+    def __getattr__(self, name):
+        return getattr(self.terminal, name)
+
+
+@contextmanager
+def diagnostic_tee(log):
+    """Keep Python diagnostics in their original files and forward them upstream."""
+    with redirect_stdout(Tee(sys.stdout, log)), redirect_stderr(Tee(sys.stderr, log)):
+        yield
+
+
+def streaming_run(command, *, stdout, stderr=None, env=None, check=False, heartbeat=30.):
+    """Drain native and Python child output promptly, retaining the stage log.
+
+    Internal worker messages go to stderr, preserving top-level JSON stdout.
+    Both descriptors are merged by the OS, including unterminated writes.
+    """
+    environment=dict(os.environ if env is None else env, PYTHONUNBUFFERED='1', EFOSPEC_TRANSCRIPT_ACTIVE='1')
+    start=time.monotonic(); last=start
+    progress('Starting '+ ' '.join(map(str, command)))
+    process=subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             env=environment, start_new_session=True)
+    import codecs
+    decoder=codecs.getincrementaldecoder('utf-8')(errors='replace')
+    def forward(data, final=False):
+        text=decoder.decode(data, final=final)
+        stdout.write(text); stdout.flush()
+        sys.stderr.write(text); sys.stderr.flush()
+    try:
+        with selectors.DefaultSelector() as selector:
+            selector.register(process.stdout, selectors.EVENT_READ)
+            while selector.get_map():
+                for key,_ in selector.select(timeout=min(heartbeat,1.)):
+                    data=os.read(key.fd,65536)
+                    if data:forward(data)
+                    else:selector.unregister(key.fileobj)
+                now=time.monotonic()
+                if now-last>=heartbeat:
+                    progress(f'Worker still running ({now-start:.0f} s): {command[-1]}');last=now
+        forward(b'',final=True)
+        code=process.wait()
+    except BaseException:
+        os.killpg(process.pid, signal.SIGINT)
+        try:process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL);process.wait()
+        raise
+    finally:
+        process.stdout.close()
+    progress(f'Worker exit {code}; elapsed {time.monotonic()-start:.1f} s')
+    result=subprocess.CompletedProcess(command,code)
+    if check:result.check_returncode()
+    return result
+
+
+def unique_log(directory, name):
+    """Never overwrite a prior stage transcript."""
+    import uuid
+    path=Path(directory)/name
+    if path.exists():
+        stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+        path=path.with_name(f'{path.stem}-{stamp}-{uuid.uuid4().hex[:6]}{path.suffix}')
+    return path.open('x')
+
+
+def supervised(command, arguments, *, project_root=None):
+    """CLI supervisor: capture both file descriptors, including native children."""
+    import re
+    import json
+    import uuid
+    from datetime import date
+    args=list(arguments)
+    project=Path(project_root or '.').resolve()
+    if '--project-root' in args:project=Path(args[args.index('--project-root')+1]).resolve()
+    if '--project-root' not in args:
+        for arg in args:
+            parts=Path(arg).parts
+            for anchor in ('data','runs'):
+                if anchor in parts and Path(arg).is_absolute():
+                    project=Path(*parts[:parts.index(anchor)])
+                    break
+    night=None
+    for arg in args:
+        match=re.search(r'(?<!\d)(\d{4}-\d{2}-\d{2})(?!\d)',arg)
+        if match:
+            try:night=date.fromisoformat(match[1]).isoformat()
+            except ValueError:pass
+            break
+    directory=project/'runs'/night/'efospec/logs' if night else project/'runs/development/logs'
+    directory.mkdir(parents=True,exist_ok=True)
+    stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
+    path=directory/f'{night or "development"}-terminal-{stamp}-{uuid.uuid4().hex[:6]}.log'
+    env=dict(os.environ,PYTHONUNBUFFERED='1',EFOSPEC_TRANSCRIPT_ACTIVE='1')
+    env['PYTHONPATH']=str(Path(__file__).resolve().parents[1])+os.pathsep+env.get('PYTHONPATH','')
+    with path.open('xb',buffering=0) as log:
+        def message(value):
+            value=(f'[{datetime.now(timezone.utc).isoformat()}] {value}\n').encode()
+            log.write(value);os.write(2,value)
+        message(f'Transcript {path}; command {json.dumps(command)}')
+        start=time.monotonic()
+        process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout,selectors.EVENT_READ,1)
+                selector.register(process.stderr,selectors.EVENT_READ,2)
+                last=start
+                while selector.get_map():
+                    for key,_ in selector.select(timeout=1):
+                        data=os.read(key.fd,65536)
+                        if not data:selector.unregister(key.fileobj);continue
+                        log.write(data)
+                        view=memoryview(data)
+                        while view:
+                            n=os.write(key.data,view);view=view[n:]
+                    if time.monotonic()-last>=30:
+                        message(f'Invocation still running; elapsed {time.monotonic()-start:.0f} s')
+                        last=time.monotonic()
+            code=process.wait()
+        except BaseException:
+            process.send_signal(signal.SIGINT)
+            try:process.wait(timeout=10)
+            except subprocess.TimeoutExpired:process.kill();process.wait()
+            message('Invocation interrupted or capture failed')
+            raise
+        finally:
+            process.stdout.close();process.stderr.close()
+        message(f'Exit {code}; elapsed {time.monotonic()-start:.1f} s')
+    if night:
+        pointer=directory.parent/'nightly/current.json'
+        if pointer.exists():
+            current=json.loads(pointer.read_text())
+            revision=(pointer.parent/current['revision']).resolve()
+            revision.relative_to(pointer.parent.resolve())
+            if current.get('night')==night and (revision/'logs').is_dir():
+                os.link(path,revision/'logs'/path.name)
+                nightly_command=('night' in args or Path(command[2]).name in
+                    {'reduce_epoch.py','03_report_epoch.py','build_epoch_fieldnotes.py'}) if len(command)>2 else False
+                if nightly_command and (revision/'reduction/run.json').is_file():
+                    # Package only after the scientific invocation transcript is final.
+                    # Report assembly has its own live log, not an incomplete download.
+                    assembly=revision/'logs'/(path.stem+'-report-assembly.txt')
+                    with assembly.open('x') as stream, diagnostic_tee(stream):
+                        from .epoch_report import build_epoch_page
+                        progress('Packaging finalized transcript into nightly report')
+                        build_epoch_page(night,project)
+                        progress('Finalized transcript packaged')
+    return code
