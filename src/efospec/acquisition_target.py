@@ -141,7 +141,7 @@ def draw_target_position(axes, record):
         if not (xlim[0] <= x <= xlim[1] and ylim[0] <= y <= ylim[1]):
             continue
         color=ANNOTATION_COLORS['target']
-        marker = ax.scatter([x], [y], s=360, marker='o', facecolors='none',
+        marker = ax.scatter([x], [y], s=1440, marker='o', facecolors='none',
                    edgecolors=[color], linewidths=2.8, zorder=8,
                    gid='acquisition-target-marker')
         ax.annotate(record['object'], (x,y), xytext=(16,0), textcoords='offset points',

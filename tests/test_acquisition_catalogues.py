@@ -43,9 +43,9 @@ def test_dense_host_overlay_caps_nearest_candidates_at_ten(tmp_path,monkeypatch)
     def inspect(fig,*args,**kwargs):
         for ax in fig.axes:
             assert len(ax.texts)==10
-            assert all(t.get_text().startswith('Galaxy ') for t in ax.texts)
+            assert all(t.get_text().isdigit() for t in ax.texts)
         assert len(fig.legends[0].get_texts())==10
-        assert all(t.get_text().startswith('G') for t in fig.legends[0].get_texts())
+        assert all(t.get_text().split(':')[0].isdigit() for t in fig.legends[0].get_texts())
     monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
     monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
     raw=tmp_path/'dense.fits';fits.writeto(raw,np.ones((100,100)),header=fits.Header({'RA':10.,'DEC':0.}))
@@ -78,12 +78,12 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
         legend=fig.legends[0]
         assert legend.get_title().get_text()=='NED galaxy candidates'
         assert [t.get_text() for t in legend.get_texts()]==[
-            'Galaxy 1: Name N1 [z=0.014023, SLS]','Galaxy 2: Name N2 [z=0.2, PUN]']
+            '1: Name N1 [z=0.014023, SLS]','2: Name N2 [z=0.2, PUN]']
         for ax in fig.axes:
             assert ax.images[0].get_cmap().name=='gray_r'
             assert sum(len(c.get_offsets()) for c in ax.collections)==2
             labels=[t.get_text() for t in ax.texts]
-            assert labels==['Galaxy 1','Galaxy 2']
+            assert labels==['1','2']
             assert all(t.get_bbox_patch().get_facecolor()==(1.,1.,1.,.8) for t in ax.texts)
             assert ax.get_legend() is None
             assert not ax.get_legend_handles_labels()[1]

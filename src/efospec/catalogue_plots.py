@@ -1,5 +1,6 @@
 """House-style catalogue positions on the unchanged acquisition pixels."""
 from pathlib import Path
+import numpy as np
 
 from .figure_style import house_style, save_qc, style
 from .field_catalogues import galaxy_labels, galaxy_legend_label
@@ -19,11 +20,12 @@ def place_labels(fig):
         labels = [label for label in ax.texts if isinstance(label, Annotation)]
         markers = []
         for collection in ax.collections:
+            radius = max(8., np.sqrt(max(collection.get_sizes(), default=0))/2 + 3.)
             for xy in collection.get_offsets():
                 x, y = ax.transData.transform(xy)
                 if ax.bbox.contains(x, y):
-                    markers.append(Bbox.from_extents(x-8*point, y-8*point,
-                                                     x+8*point, y+8*point))
+                    markers.append(Bbox.from_extents(x-radius*point, y-radius*point,
+                                                     x+radius*point, y+radius*point))
         placed = [artist.get_window_extent(renderer).padded(3*point)
                   for artist in ax.artists if artist.get_gid() in
                   ('efosc2-slit-orientation', 'acquisition-target-coordinates')]
@@ -104,7 +106,7 @@ def plot_catalogue_field(data, field, output):
             rows = [r for r in field['sources'] if r['catalogue']==catalogue
                     and r['galaxy_candidate']]
             for r in rows:
-                ax.scatter([r['x']], [r['y']], s=100,
+                ax.scatter([r['x']], [r['y']], s=400,
                     marker=marker, facecolors='none', edgecolors=[GALAXY_COLOR], linewidths=1.8)
             for row in rows:
                 if row['galaxy_candidate'] and limits[0]<row['x']<limits[1] and limits[2]<row['y']<limits[3]:
@@ -113,14 +115,14 @@ def plot_catalogue_field(data, field, output):
                     ax.annotate(label, (row['x'],row['y']), xytext=(-12 if near_right else 12,0), textcoords='offset points',
                         ha='right' if near_right else 'left',
                         va='center',
-                        color=TEXT_COLORS['galaxy'], fontsize=15, clip_on=True, bbox=LABEL_BOX)
+                        color=TEXT_COLORS['galaxy'], fontsize=24, clip_on=True, bbox=LABEL_BOX)
     field['slit_orientation'] = draw_slit_orientation(axes[1])
     draw_target_position(axes, field['target_position'])
     catalogues = list(dict.fromkeys(s['catalogue'] for s in galaxies))
     legend_title = ' / '.join(catalogues or ['NED']) + ' galaxy candidates'
     handles = [Line2D([], [], linestyle='none', marker='o' if s['catalogue']=='NED' else 's',
                       markerfacecolor='none', markeredgecolor=GALAXY_COLOR,
-                      markeredgewidth=1.8, markersize=10,
+                      markeredgewidth=1.8, markersize=20,
                       label=galaxy_legend_label(s, labels[s['id']])) for s in galaxies]
     style.styled_legend(fig, handles=handles, title=legend_title, title_fontsize=20,
                         ncol=ncol, loc='lower center', bbox_to_anchor=(.5,.5/height),
