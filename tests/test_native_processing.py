@@ -32,15 +32,16 @@ def test_raw_associations_cannot_accept_processed_or_changed_inputs(raw_group,tm
     missing=deepcopy(a);missing['bias']['files']=missing['bias']['files'][:2]
     with pytest.raises(ValueError,match='incomplete'):validate_associations(f,missing)
     invalid=deepcopy(f);invalid['setup']['grism']='Gr16'
-    with pytest.raises(ValueError,match='Gr11/Gr13'):validate_associations(invalid,a)
+    with pytest.raises(ValueError,match='not implemented for Gr16/Free'):validate_associations(invalid,a)
 
 
-def test_gr16_og530_associations_are_checked_against_raw_headers(raw_group, tmp_path):
+@pytest.mark.parametrize('grism,filter_name', [('Gr#16','OG530'), ('Gr#18','Free')])
+def test_native_associations_are_checked_against_raw_headers(raw_group, tmp_path, grism, filter_name):
     from efospec.native_calibrations import validate_associations
     for path in tmp_path.glob('*.fits'):
         with fits.open(path, mode='update') as hdus:
-            hdus[0].header['ESO INS GRIS1 NAME'] = 'Gr#16'
-            hdus[0].header['ESO INS FILT1 NAME'] = 'OG530'
+            hdus[0].header['ESO INS GRIS1 NAME'] = grism
+            hdus[0].header['ESO INS FILT1 NAME'] = filter_name
     frame = inspect_file(tmp_path/'science.fits')
     selected = assess_native_readiness(inventory([str(tmp_path)]))['exposures'][0]['raw_calibrations']
     assert len(validate_associations(frame, selected)) == 8

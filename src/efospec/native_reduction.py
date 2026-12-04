@@ -75,9 +75,9 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
     from .extraction import extract_spectra
     if red_counts_only and (frame['setup']['grism'], frame['setup']['filter']) != ('Gr16','OG530'):
         raise ValueError('red counts-only diagnostics require Gr16/OG530')
-    if arc_only_review and (frame['role']!='science' or frame['setup']['grism'] not in {'Gr11','Gr13'}
-                            or frame['setup']['filter'] not in {'Free','GG495'}):
-        raise ValueError('optical arc-only review requires a Gr11/Gr13 Free/GG495 science exposure')
+    from .setup_support import nightly_route
+    if arc_only_review and (frame['role']!='science' or nightly_route(frame['setup'])[0] != 'optical'):
+        raise ValueError('optical arc-only review requires a supported optical science exposure')
     if cached is None:
         bundle=build_calibrations(frame,associations,directory/'calibration')
     else:

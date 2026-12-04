@@ -179,7 +179,8 @@ def write_report(run_directory, *, generation_error=None):
                   if association not in {'historical_aperture', 'operator_selected'} else '')
         if pair:notice+='<p class="qc-status-bad">'+escape(status_text(pair))+'</p>'
         if result.get('status')=='PROVISIONAL':
-            notice+='<p class="qc-status-bad">Provisional flux; science wavelengths unvalidated. '+escape(result.get('interpretation',''))+'</p>'
+            notice+='<p class="qc-status-bad">'+escape(result.get('flux_warning') or
+                'Provisional flux; science wavelengths unvalidated. '+result.get('interpretation',''))+'</p>'
         if result.get('valid_flux_fraction',1.) < .8:
             notice += (f'<p class="note">Only {100*result["valid_flux_fraction"]:.0f}% '
                        'of output flux bins are valid. Unsupported bins remain masked; inspect extraction and response coverage.</p>')
