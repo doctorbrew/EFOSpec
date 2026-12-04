@@ -41,3 +41,5 @@ copying them into each guide; retain dated evidence separately from instructions
 The active package lives in `src/efospec/`. `trunk/` is an independent preserved
 legacy engine and a reference-data dependency, not a second active implementation.
 Scientific limitations belong in their existing validation documents; this index does not redefine them.
+
+- [Download spectra](guides/spectrum-downloads.md): offline single/multiple-target ZIP downloads from nightly HTML.

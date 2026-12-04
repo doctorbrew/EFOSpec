@@ -933,6 +933,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     content.append(render_delivery(page, revision, run, [*retained,*manuals])
                    + render_astronote(night, page.read(revision/'observing-log.json').get('frames', []), sharing_groups)
                    + render_slack(page, revision, sharing_groups, output_dir=destination.parent))
+    from .spectrum_download import render_spectrum_download
+    download_content = render_spectrum_download(page, revision, sharing_groups, ''.join(content))
+    titles.append(('download-spectra', 'Download spectra'))
+    content.append(download_content)
     sections = ''.join(f'<section class="target" id="{anchor}"><h2>{title}</h2>{body}</section>'
                        for (anchor, title), body in zip(titles, content))
     summary_run=dict(run, **{key: run.get(key,[])+[row for _,saved in retained for row in saved.get(key,[])]
