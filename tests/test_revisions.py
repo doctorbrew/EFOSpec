@@ -34,6 +34,9 @@ def saved_exposure(tmp_path):
         'CRPIX1':1., 'MJD-OBS':60000.})).writeto(sensitivity)
     with fits.open(raw) as hdus:
         detector = EFOSpecEFOSC2Spectrograph().get_detector_par(1, hdus)
+    # A preserved pre-fix product deliberately used the old numerical scale.
+    # Replay must retain it instead of silently rescaling these saved arrays.
+    detector['gain']=np.array([.91])
     run = tmp_path/'parent'
     for sub in ('products','native','qa','QA/PNGs'):
         (run/sub).mkdir(parents=True)

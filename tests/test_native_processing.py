@@ -61,7 +61,7 @@ def test_processing_preserves_flat_corrected_noise(raw_group,tmp_path):
     with fits.open(f['path'],mode='update') as h:h[0].data=np.full((1030,1030),1000.)
     f=inspect_file(Path(f['path']));inst=EFOSpecEFOSC2Spectrograph();par=native_parameters(inst)
     with fits.open(f['path']) as hdus:detector=inst.get_detector_par(1,hdus)
-    bias=BiasImage(np.full((1024,1024),100*.91),ivar=np.full((1024,1024),1/10),
+    bias=BiasImage(np.full((1024,1024),100*1.10),ivar=np.full((1024,1024),1/10),
                    detector=detector,PYP_SPEC=inst.name)
     slit=SlitTraceSet(np.full(1024,10.),np.full(1024,1010.),'MultiSlit',nspat=1024,detname='DET01',PYP_SPEC=inst.name)
     flat=FlatImages(pixelflat_norm=np.full((1024,1024),2.),PYP_SPEC=inst.name,spat_id=slit.spat_id)
@@ -69,11 +69,19 @@ def test_processing_preserves_flat_corrected_noise(raw_group,tmp_path):
     cal=SimpleNamespace(msbias=bias,msbpm=np.zeros((1024,1024),bool),flatimages=flat,slits=slit)
     b=dict(calibrations=cal,parameters=par,instrument=inst)
     image=process_exposure(f,b)
-    assert np.median(image.image)==pytest.approx((1000-100)*.91/2)
+    assert np.median(image.image)==pytest.approx((1000-100)*1.10/2)
     assert np.median(image.img_scale)==pytest.approx(.5)
     assert np.all(image.ivar>0)
     assert not par['calibrations']['biasframe']['process']['use_biasimage']
     assert par['calibrations']['wavelengths']['reid_arxiv'] is None
+    # Hash-consistent old masters still cannot be subtracted in different units.
+    bias.detector['gain']=np.array([.91])
+    with pytest.raises(ValueError,match='gain convention; rebuild'):
+        process_exposure(f,b)
+    bias.image[:]=100*.91
+    legacy=process_exposure(f,b,legacy_gain_replay=True)
+    assert np.median(legacy.image)==pytest.approx((1000-100)*.91/2)
+    assert float(legacy.detector['gain'][0])==.91
     f['sha256']='0'*64
     with pytest.raises(ValueError,match='changed'):process_exposure(f,b)
 
@@ -103,6 +111,16 @@ def test_native_response_cgs_air_units_and_no_extrapolation(tmp_path):
     f,m=response_factor(air,response,100.,1.)
     assert not m[300:320].any() and np.isnan(f[300:320]).all()
     assert m[250] and m[350]
+    # A response created in a detector-wide review must not silently broaden
+    # ordinary strict calibration when reused by another caller.
+    with fits.open(response,mode='update') as h:
+        h[0].header['ARCLO']=4501.3;h[0].header['ARCHI']=7502.1
+    _,strict=response_factor(air,response,100.,1.)
+    assert not strict[air<4500.].any() and not strict[air>7502.].any()
+    from efospec.spectral_coverage import CoveragePolicy,STANDARD_WAVE_EXTRAPOLATED
+    _,review,flags=response_factor(air,response,100.,1.,
+        coverage_policy=CoveragePolicy(wavelength='detector-review'),return_flags=True)
+    assert review[0] and flags[0] & STANDARD_WAVE_EXTRAPOLATED
 
 
 def test_standard_reference_may_not_be_extrapolated(tmp_path):

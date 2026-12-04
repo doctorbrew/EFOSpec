@@ -8,36 +8,37 @@ from .inventory import sha256
 def _comparison_summary(r):
     from .epoch_report import _table
     a, b = r['fits']; lo, _, hi = r['width_difference_noise_interval_kms']
-    rows = [('Status', 'Provisional; automatic regions, not user-reviewed. No validated broad component or classification.')]
+    def bullets(items):
+        return '<ul>'+''.join('<li>'+escape(item)+'</li>' for item in items)+'</ul>'
+    rows = []
     evidence = r.get('line_evidence')
     if evidence:
-        rows.append(('Conditional Hα', f'z = {evidence["z_halpha_hypothesis"]:.5f} topocentric; spectrum-only hypothesis, not an accepted host redshift. No catalogue prior.'))
+        rows.append(('Conditional Hα', f'z = {evidence["z_halpha_hypothesis"]:.5f} (topocentric); 2D spectrum-based.'))
         groups = []
-        for g in evidence['groups']:
-            name = g['group'].replace('Halpha_NII', 'Hα+[N II]').replace('SII', '[S II]')
+        labels = {'Halpha_NII': 'Hα + [N II]', 'OIII': '[O III] 4959, 5007',
+                  'Hbeta': 'Hβ', 'SII': '[S II] 6716, 6731',
+                  'Hgamma': 'Hγ', 'OII': '[O II] 3726, 3729'}
+        order = {name: i for i, name in enumerate(labels)}
+        for g in sorted(evidence['groups'], key=lambda g: order.get(g['group'], len(order))):
+            name = labels.get(g['group'], g['group'])
             fit = g.get('fit')
             snr = '—' if fit is None else f'{fit["snr"]:.1f}'
-            status = ('contaminated, supplemental only' if g['supplemental_only'] else
-                      'outside coverage' if fit is None else
-                      'passes line gate' if g.get('primary_detected') else 'below gate / fit-bound constrained')
-            groups.append(f'{name}: {snr} ({status})')
-        rows.append(('Line S/N', '; '.join(groups)))
-    if r.get('primary_redshift_status') == 'no_reliable_line_system':
-        rows.append(('Primary search', 'No accepted estimate: requires 3 independent unmasked groups; Hα+[N II] counts as one.'))
-    ranges = ' / '.join(f'[{a}, {b})' for a,b in r['apertures_raw_half_open'])
-    sky = ' / '.join(f'[{a}, {b})' for a,b in r['sky_bands_raw_half_open'])
-    rows.append(('Raw pixel regions', f'Transient / nearby: {ranges}; sky: {sky}. Half-open intervals.'))
-    rows.append(('Observed FWHM', f'{a["observed_fwhm_kms"]:.0f} ± {a["sigma_fwhm_kms"]:.0f} / '
-                 f'{b["observed_fwhm_kms"]:.0f} ± {b["sigma_fwhm_kms"]:.0f} km/s (transient / nearby).'))
-    conclusion = ('Includes zero; no convincing width excess.' if lo <= 0 <= hi else
-                  'Excludes zero under this noise model; systematics require review.')
-    rows.append(('Width difference', f'{r["width_difference_kms"]:.0f} km/s; noise-trial 16–84% interval [{lo:.0f}, {hi:.0f}] km/s. {conclusion}'))
-    shifts = [s['widths_kms'][0]-s['widths_kms'][1] for s in r['aperture_sensitivity'] if 'widths_kms' in s]
-    shift_text = ('Aperture shifts −2 / +2 pixels: '+', '.join(f'{v:.0f}' for v in shifts)+' km/s. ') if shifts else ''
-    rows.append(('Limitations', shift_text+'Full background covariance, seeing and instrumental systematics uncalibrated.'))
+            status = ('outside coverage' if fit is None else
+                      'sky/telluric contamination' if g['supplemental_only'] else
+                      '' if g.get('primary_detected') else 'weakly constrained')
+            groups.append(f'{name}: {snr}'+(f' ({status})' if status else ''))
+        rows.append(('Line SNR', bullets(groups)))
+    rows.append(('Observed FWHM', bullets([
+        f'{a["observed_fwhm_kms"]:.0f} ± {a["sigma_fwhm_kms"]:.0f} km/s (transient)',
+        f'{b["observed_fwhm_kms"]:.0f} ± {b["sigma_fwhm_kms"]:.0f} km/s (nearby)'])))
+    # The saved percentiles support a roughly 1-sigma comparison, not a
+    # calibrated 3-sigma tail probability or a Gaussian significance estimate.
+    conclusion = ('Consistent within ≈1σ.' if lo <= 0 <= hi else
+                  'Zero is outside the 68% interval; significance is not quantified.')
+    rows.append(('Width difference', f'{r["width_difference_kms"]:.0f} km/s; 68% interval [{lo:.0f}, {hi:.0f}] km/s. {conclusion}'))
     if not r.get('wavelength_validated', True):
-        rows.append(('Wavelength warning', 'Unvalidated calibration; line identity and widths have additional uncertainty.'))
-    return _table(['Evidence', 'Summary'], [[escape(k), escape(v)] for k,v in rows])
+        rows.append(('Wavelength warning', 'The wavelength calibration still needs checking.'))
+    return _table(['Measurement', 'Result'], [[escape(k), v if k in ('Line SNR', 'Observed FWHM') else escape(v)] for k,v in rows])
 
 
 def trace_comparison_cards(page, *, source=None):
@@ -83,10 +84,10 @@ def trace_comparison_cards(page, *, source=None):
         figures = display_figures(page, 'comparison', path, original)
         preview = next((Path(p) for p in figures if p.endswith('.png')), path.parent/'paired-trace.png')
         card='<article class="exposure"><h3>'+escape(name)+' / Trace and nearby-region comparison</h3>'
-        card+='<p class="qc-status-bad">Provisional comparison; automatic regions require review.</p>'
+        card+='<p class="qc-status-bad"><strong>No concrete broad Hα component inferred.</strong></p>'
         card+=page.figure(preview,name+' / Trace and nearby-region comparison',full_width=True)
-        card+='<p class="caption">2D apertures and sky bands; paired spectra and saved fits. '
-        card+='Blue: transient position plus local host; red: nearby region. Dotted markers show conditional [N II]–Hα–[N II] positions, not three independent detections.</p>'
+        card+='<p class="caption">Blue: transient position; red: nearby region. '
+        card+='Dotted lines mark [N II] and Hα.</p>'
         card+=_comparison_summary(r)
         links=[link]
         links.extend(page.download(Path(p),'Figure PDF') for p in figures if p.endswith('.pdf'))

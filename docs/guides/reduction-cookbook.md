@@ -14,6 +14,7 @@ after midnight can belong to the preceding observing night.
 | Counts exist but the sky-line validation failed | Review the wavelength evidence. An explicitly chosen provisional flux product can use the saved arc grid and matched response; it does not pass the failed wavelength check. |
 | An older spectrum disappeared after a target-only run | Rebuild the report with this version. Unchanged earlier products stay in the main nightly log. |
 | No extracted spectrum | Resolve source/background/calibration errors before attempting flux calibration. |
+| Flux becomes NaN at the edges but extracted counts extend farther | Use the [coverage review](../science/spectral-coverage.md) to distinguish response limits from science/standard wavelength limits. |
 
 ## Normal reduction
 
@@ -67,6 +68,44 @@ the existing C1 aperture only when it matches the single saved source; it cannot
 switch sources or change geometry. A standard calibrated with its own response
 is a fit check, not independent flux validation. Keep the warning on its normal
 nightly spectrum card and retain the original counts in the archive.
+
+## Review wider spectral coverage
+
+The normal pipeline now uses the corrected [electrons/ADU conversion](../science/detector-gain.md).
+Fresh reductions rebuild their raw masters and standard responses. Explicitly
+reused old masters or responses with a different gain convention are rejected;
+existing products remain unchanged. Reading an old spectrum does not correct its
+noise model. Replay retains and labels its original numerical convention.
+
+For a separate coverage experiment, choose an existing same-night native run
+with one saved science exposure for the named target. This example processes
+**2026-12-03 only**; replace `REVISION` with its actual saved revision:
+
+```sh
+efospec coverage-review 2026-12-03 \
+  --run runs/2026-12-03/efospec/nightly/REVISION/reduction \
+  --target AT2026akcg --rebuild-calibrations \
+  --wavelength-coverage detector-review --extrap-blu 0.05 --extrap-red 0.05
+```
+
+The command reuses verified raw associations and reviewed source geometry,
+rebuilds the masters and responses, and compares each exact-setup standard
+separately. It creates a new UTC-stamped revision under
+`runs/2026-12-03/efospec/coverage/`. For response extension alone, omit
+`--wavelength-coverage detector-review` to retain the science/standard arc brackets.
+Both extrapolation fractions default to zero; 0.05 is a requested bound, not an
+accuracy estimate. Current scope: Gr11/Gr13 Free, one target exposure per invocation.
+
+Inspect `run.json`: `review_products` contains the provisional exports;
+`results` remains empty. Exit 0 means the review completed, not that calibration
+is validated; partial or failed processing exits 2. FITS `CALIBRATION_FLAGS` and
+the `.quality.asci` companion distinguish response, science-wavelength and
+standard-wavelength extrapolation. Keep the companion with the two-column ASCII.
+The command does not select a new nightly report, change standard associations,
+splice standards or promote products for delivery. See the
+[coverage policy](../science/spectral-coverage.md) for flag definitions and
+[3 December evidence](../history/standard-calibration-audit-2026-12-04.md) for the
+remaining absolute-flux and blue-wavelength limitations.
 
 ## Apply provisional flux to saved wavelength-review counts
 

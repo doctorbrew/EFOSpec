@@ -78,6 +78,7 @@ read-only. New reductions capture the selection directly in their images NPZ.
         h = hdus[0].header.copy()
         detector = inst.get_detector_par(1, hdus)
     settings = result['processing']
+    detector['gain']=np.array([settings['gain_e_per_adu']])
     par = inst.profile_parameters('rapid')
     par['flexure']['spec_method'] = 'skip'
     # Trace order is an extraction override, not an instrument default. Older
@@ -93,7 +94,7 @@ read-only. New reductions capture the selection directly in their images NPZ.
     sci = PypeItImage(data, ivar=1/(np.maximum(data, 0)+rn), rn2img=rn, base_var=rn,
                      detector=detector, exptime=h['EXPTIME'], noise_floor=0.,
                      shot_noise=True, bpm=~np.isfinite(data))
-    sci.build_mask(saturation=detector['saturation']*h['ESO DET OUT1 GAIN'], mincounts=-1e10)
+    sci.build_mask(saturation=detector['saturation']*float(detector['gain'][0]), mincounts=-1e10)
     ny, nx = data.shape
     slits = SlitTraceSet(np.zeros(ny), np.full(ny, nx-1.), 'MultiSlit',
                         detname='DET01', nspat=nx, PYP_SPEC=inst.name, binspec=2, binspat=2,

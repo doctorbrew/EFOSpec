@@ -76,7 +76,7 @@ def test_reduce_night_recovers_injected_sky_shift_and_preserves_inputs(tmp_path)
     rng=np.random.default_rng(127)
     electrons=rng.poisson(sky+signal)+rng.normal(0,7.8,wave.shape)
     with fits.open(raw,mode='update') as hdus:
-        full=hdus[0].data.astype(float);full[:1015,99:950]=electrons/.91;hdus[0].data=full
+        full=hdus[0].data.astype(float);full[:1015,99:950]=electrons/1.10;hdus[0].data=full
     digest=sha256(raw)
     # A second frame fails association without erasing the successful exposure.
     write_raw(inputs,'missing-slit.fits',**{'OBJECT':'bad-slit','ESO INS SLIT1 NAME':'slit9.9'})
@@ -85,6 +85,7 @@ def test_reduce_night_recovers_injected_sky_shift_and_preserves_inputs(tmp_path)
     result=reduce_night(inputs,output,REFERENCE,skip_report=True)
     assert len(result['results'])==1 and len(result['errors'])==1 and len(result['skipped'])==1
     science=result['results'][0]
+    assert science['processing']['gain_e_per_adu']==1.10
     assert science['sky_flexure']['shift_angstrom']==pytest.approx(shift,abs=.15)
     assert science['sky_flexure']['held_out_6363_pass']
     assert science['raw_unchanged'] and sha256(raw)==digest

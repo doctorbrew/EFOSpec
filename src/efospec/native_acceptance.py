@@ -24,7 +24,7 @@ def wavelength_coverage(wave, valid, *, lower=4000., upper=8500., width=500.):
     return rows
 
 
-def standard_recovery(frame, spectrum, response, reference):
+def standard_recovery(frame, spectrum, response, reference, *, coverage_policy=None):
     """Evaluate a separately recorded standard; distinguish training from holdout.
 
     Ratios are diagnostic: different slit losses/transparency and unresolved
@@ -35,7 +35,12 @@ def standard_recovery(frame, spectrum, response, reference):
     wavevac=np.asarray(spectrum.OPT_WAVE,float)
     air=vactoair(wavevac*u.AA).value
     h=frame['metadata']
-    factor,support=response_factor(air,response,h['EXPTIME'],h['ESO TEL AIRM START'])
+    detector=getattr(spectrum,'DETECTOR',None)
+    if detector is not None:
+        from .detector_units import require_matching_response_gain
+        require_matching_response_gain(response,float(detector['gain'][0]))
+    factor,support,flags=response_factor(air,response,h['EXPTIME'],h['ESO TEL AIRM START'],
+        coverage_policy=coverage_policy,return_flags=True)
     refvac=np.asarray(reference['wave'],float)
     refair=vactoair(refvac*u.AA).value
     # Reference flux is PypeIt's 1e-17 cgs per vacuum-A convention.
@@ -73,7 +78,8 @@ def standard_recovery(frame, spectrum, response, reference):
                 continuum_transfer=transfer,
                 independent_reference_star=(reference['name']!=record.get('standard_name'))
                     if record.get('standard_name') else None,
-                science_validated=False), dict(waveair=air,ratio=ratio,valid=valid,continuum=continuum)
+                science_validated=False), dict(waveair=air,ratio=ratio,valid=valid,continuum=continuum,
+                                               calibration_flags=flags)
 
 
 def assess_run(run):

@@ -21,7 +21,7 @@ def synthetic_raw_night(tmp_path_factory):
     air=vactoair(wave*u.AA).value
     def save(name,signal,**header):
         path=write_raw(root,name,**header)
-        values=1000.+(rng.poisson(np.maximum(signal,0))+rng.normal(0,7.8,signal.shape))/.91
+        values=1000.+(rng.poisson(np.maximum(signal,0))+rng.normal(0,7.8,signal.shape))/1.10
         with fits.open(path,mode='update') as h:h[0].data=values.astype(np.float32)
         return path
     for n in range(3):
@@ -89,6 +89,30 @@ def test_full_raw_reduction_without_legacy_access(synthetic_raw_night,tmp_path,m
     replay=reextract(out,Path(row['product']).name,exposure.default_recipe(),tmp_path/'replay',
                      reference_root=tmp_path/'absent-IRAF',render_report=False)
     np.testing.assert_array_equal(fits.getdata(row['product']),fits.getdata(replay['results'][0]['product']))
+    # Explicit coverage review retains the calibrated counts and exports flags
+    # without changing the historical two-column primary ASCII contract.
+    review_manifest=json.loads((out/'run.json').read_text())
+    review_manifest['results'][0]['calibration']['coverage_policy']={
+        'wavelength':'detector-review','extrap_blu':.05,'extrap_red':.05}
+    (out/'run.json').write_text(json.dumps(review_manifest))
+    review=reextract(out,Path(row['product']).name,Exposure(out,Path(row['product']).name).default_recipe(),
+                     tmp_path/'coverage-review',render_report=False)
+    review_row=review['results'][0]
+    with fits.open(review_row['product']) as h:
+        assert h[0].header['EPSTATUS']=='PROVISIONAL' and not h[0].header['WAVEVAL']
+        flags=h['CALIBRATION_FLAGS'].data
+        valid=h['VALID'].data.astype(bool)
+        assert flags.shape==valid.shape==(4,h[0].data.shape[-1])
+        assert np.all((flags[~valid]&1)!=0)
+        a=np.loadtxt(Path(review_row['product']).with_suffix('.asci'))
+        np.testing.assert_allclose(a[:,1],h[0].data[0,0],rtol=1e-8,atol=0,equal_nan=True)
+        q=np.loadtxt(review_row['calibration_coverage']['quality_ascii'])
+        np.testing.assert_array_equal(q[:,1:].T,flags)
+        assert np.any((flags[0]&4)!=0)  # detector wavelengths outside fitted line bracket
+        assert np.isfinite(h[0].data[3,0,valid[0]]).all()
+        # Independent photon truth remains correct after wider export; this is
+        # a flux-unit/variance workflow test, not a real-data accuracy claim.
+        assert np.median(h[0].data[0,0,valid[0]])/1.25e-16==pytest.approx(1.,rel=.08)
     bundle=load_calibrations(out/'science-calibration/calibration')
     assert bundle['wavevac'].shape==(1024,1024)
     from efospec.native_acceptance import assess_run,plot_acceptance

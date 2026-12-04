@@ -1,5 +1,10 @@
 # EFOSpec daily standard calibration
 
+Detector units and saved-calibration compatibility follow the
+[gain policy](detector-gain.md). The [3 December standard audit](../history/standard-calibration-audit-2026-12-04.md)
+documents a corrected gain-convention error and evidence of changing throughput;
+correcting gain alone does not resolve that night's absolute scale.
+
 New processing outputs belong in `runs/DATE/efospec/`; IRAF attempts belong in
 `runs/DATE/pyraf/`. Concrete historical paths below are retained evidence,
 not relocated products. See [current output layout](../guides/epoch-workflow.md#output-layout).
@@ -30,6 +35,11 @@ plots and downloads include both, with explicit review status. Use
 for a new dated correction revision; see the [workflow and critique](telluric-correction.md).
 
 ## Implemented
+
+For explicit response extrapolation or detector-wide experiments, use the
+[isolated spectral-coverage review](spectral-coverage.md). It retains strict
+nightly defaults, writes separate provisional products with pixel flags, and
+does not select a replacement standard or update the nightly log.
 
 New `efospec night DATE` revisions default to **same-night** responses. The
 `reduce-daily` worker builds native raw bias/flat/arc calibrations, extracts the

@@ -23,7 +23,10 @@ def test_native_saved_window_verification_and_raw_tampering(tmp_path,monkeypatch
     manifest={'errors':[{'path':str(raw),'diagnostics':{'diagnostic_file':str(path)}}]};save(run/'run.json',manifest)
     bundle={'wavevac':wave,'record':{'wavelength':{'reference_lines_vacuum':[4000.,8000.]}}}
     image=SimpleNamespace(image=data,ivar=np.ones_like(data),rn2img=1.,base_var=1.,img_scale=1.,detector={},fullmask=SimpleNamespace(flagged=lambda:np.zeros_like(data,dtype=bool)))
-    monkeypatch.setattr(cal,'load_calibrations',lambda p:bundle);monkeypatch.setattr(cal,'process_exposure',lambda f,b:image)
+    def replay(f,b,*,legacy_gain_replay=False):
+        assert legacy_gain_replay  # This path verifies an existing saved crop.
+        return image
+    monkeypatch.setattr(cal,'load_calibrations',lambda p:bundle);monkeypatch.setattr(cal,'process_exposure',replay)
     e=SimpleNamespace(run=run,manifest=manifest);load_failed(e,raw.name)
     assert e.window.origin==(5,10)
     assert e.candidates==[{'raw_spatial_pixel':35.}]

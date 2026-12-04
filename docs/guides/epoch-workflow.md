@@ -28,6 +28,11 @@ python scripts/03_report_epoch.py 2026-10-28
 - `--project-root PATH` selects another project containing `data/` and `runs/`.
 - The engine and reference files always come from the code checkout.
 - Downloads remain explicit: `efospec download DATE --with-calibrations`.
+- New reductions use the corrected [detector gain](../science/detector-gain.md);
+  old masters/responses must be rebuilt before mixing with newly processed counts.
+  Wider spectral coverage uses the separate `efospec coverage-review` command,
+  never an implicit nightly extrapolation. See the
+  [coverage workflow](reduction-cookbook.md#review-wider-spectral-coverage).
 - Downloads print the archive URL before querying and show timeout details and
   per-file failures in the terminal. Connection/TLS and read-inactivity limits
   default to 45 and 90 seconds respectively. For a slow connection, use
