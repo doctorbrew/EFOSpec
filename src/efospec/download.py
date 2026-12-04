@@ -3,16 +3,19 @@ from datetime import date, timedelta
 import gzip
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from urllib.parse import parse_qs, urlsplit
 
 import requests
+from urllib3.exceptions import ReadTimeoutError
 from astropy.io import fits
 from astropy.io.votable import parse_single_table
 from astropy.time import Time
@@ -27,6 +30,18 @@ FILES = 'https://dataportal.eso.org/dataPortal/file/'
 
 class DownloadError(ValueError):
     """Safe-to-display error; never includes server bodies or credentials."""
+
+
+def positive_timeout(value):
+    value = float(value)
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError('Timeout must be a finite positive number of seconds.')
+    return value
+
+
+def _is_timeout(exc):
+    # requests can wrap response-body read timeouts as ConnectionError.
+    return isinstance(exc, requests.Timeout) or any(isinstance(arg, ReadTimeoutError) for arg in exc.args)
 
 
 def night_bounds(night):
@@ -59,7 +74,9 @@ def table_rows(payload):
 
 
 class ESOClient:
-    def __init__(self, *, public_only=False, environ=None):
+    def __init__(self, *, public_only=False, environ=None, connect_timeout=45, read_timeout=90):
+        self.connect_timeout = positive_timeout(connect_timeout)
+        self.read_timeout = positive_timeout(read_timeout)
         env = os.environ if environ is None else environ
         self.session = requests.Session()
         # Do not pick up unrelated .netrc credentials or implicitly authenticate queries.
@@ -81,12 +98,25 @@ class ESOClient:
                 raise DownloadError('Refusing an unrecognized download destination.')
         headers = {'Authorization': 'Bearer '+self.token} if self.token else {}
         auth = self.auth if url.startswith(FILES) and not self.token else None
+        service = 'ESO Data Portal' if url.startswith(FILES) else 'ESO Archive'
+        started = time.monotonic()
         try:
             # ESO TLS handshakes can exceed 15 seconds even for small queries.
             response = self.session.get(url, params=params, headers=headers, auth=auth,
-                                        stream=stream, timeout=(45, 90), allow_redirects=False)
-        except requests.RequestException:
-            raise DownloadError('ESO connection failed; rerun to resume completed files.') from None
+                                        stream=stream, timeout=(self.connect_timeout, self.read_timeout),
+                                        allow_redirects=False)
+        except requests.RequestException as exc:
+            if _is_timeout(exc):
+                # TLS handshake timeouts can also arrive as ReadTimeout.
+                elapsed = time.monotonic() - started
+                raise DownloadError(
+                    f'{service} request timed out after {elapsed:.0f}s. '
+                    f'Current limits: --connect-timeout {self.connect_timeout:g}, '
+                    f'--read-timeout {self.read_timeout:g} (seconds). '
+                    'Try increasing these limits; rerun to resume completed files.') from None
+            if isinstance(exc, requests.exceptions.SSLError):
+                raise DownloadError(f'{service} TLS connection failed; check certificates and network access.') from None
+            raise DownloadError(f'{service} connection failed; check network/DNS access and rerun to resume completed files.') from None
         if url == DATALINK and response.status_code == 303:
             # DataLink's documented raw-association redirect stays on archive.eso.org.
             location = urlsplit(response.headers.get('Location', ''))
@@ -187,7 +217,10 @@ def fetch_file(client, entry, root, previous=None, night=None):
                 os.chmod(transport, 0o600)
                 for block in response.iter_content(1024*1024):
                     output.write(block)
-        except requests.RequestException:
+        except requests.RequestException as exc:
+            if _is_timeout(exc):
+                raise DownloadError('ESO Data Portal download stalled waiting for data. '
+                                    'Try increasing --read-timeout; rerun to resume completed files.') from None
             raise DownloadError('Download interrupted; rerun to resume completed files.') from None
         with transport.open('rb') as source:
             magic = source.read(8)
@@ -227,10 +260,12 @@ def save_manifest(path, value):
 
 
 def download_night(night, *, output_root='data', programme=None, spectra_only=False,
-                   with_calibrations=False, dry_run=False, public_only=False, client=None, progress=None):
+                   with_calibrations=False, dry_run=False, public_only=False, client=None, progress=None,
+                   connect_timeout=45, read_timeout=90):
     start, end = night_bounds(night)
     owned = client is None
-    client = client or ESOClient(public_only=public_only)
+    client = client or ESOClient(public_only=public_only, connect_timeout=connect_timeout,
+                                read_timeout=read_timeout)
     root = Path(output_root).resolve()/night
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     lock = root/'.download.lock'
@@ -245,7 +280,11 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
         manifest_path = root/('download-plan.json' if dry_run else 'download-manifest.json')
         prior = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
         previous = {row['dp_id']: row for row in prior.get('files', [])}
+        if progress:
+            progress(f'Connecting to ESO Archive: {TAP}')
         rows = client.query(night, programme, spectra_only)
+        if progress:
+            progress(f'ESO Archive query complete: {len(rows)} exposures for {night}.')
         entries = {r['dp_id']: dict(r, relation='night', status='pending') for r in rows}
         association_status, errors = [], []
         if with_calibrations:
@@ -273,6 +312,8 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                                            'eso_category': item.get('eso_category'), 'status': 'pending'})
                 except DownloadError as exc:
                     errors.append({'dp_id': row['dp_id'], 'error': str(exc)})
+                    if progress:
+                        progress(f"Calibration associations for {row['dp_id']}: {exc}")
         # Keep integrity evidence even if this invocation is interrupted before reuse checks.
         for identifier, entry in entries.items():
             if previous.get(identifier, {}).get('sha256'):
@@ -292,7 +333,8 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                                  else 'Local file operation failed; check space and permissions.')
                 save_manifest(manifest_path, report)
                 if progress and (index % 10 == 0 or index == len(entries) or entry['status'] == 'failed'):
-                    progress(f"{index}/{len(entries)}: {entry['dp_id']} — {entry['status']}")
+                    detail = f" — {entry['error']}" if entry['status'] == 'failed' else ''
+                    progress(f"{index}/{len(entries)}: {entry['dp_id']} — {entry['status']}{detail}")
         report['status'] = ('empty' if not entries else 'incomplete' if errors or any(
             e['status'] == 'failed' for e in report['files']) else 'planned' if dry_run else 'complete')
         save_manifest(manifest_path, report)

@@ -1,5 +1,5 @@
 """Downloader contracts; no real credentials or external downloads in CI."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 import gzip
 import io
 import json
@@ -131,6 +131,69 @@ class DownloaderTests(unittest.TestCase):
             with self.assertRaises(DownloadError) as caught:client.get(file_url(ID))
             self.assertNotIn('pretend-secret', str(caught.exception))
 
+    def test_timeout_reports_elapsed_time_limits_and_retry_without_secrets(self):
+        from urllib3.exceptions import ReadTimeoutError
+        for error in (requests.ConnectTimeout('pretend-secret'), requests.ReadTimeout('pretend-secret'),
+                      requests.ConnectionError(ReadTimeoutError(None, 'private-url', 'pretend-secret'))):
+            with self.subTest(error=error), ESOClientForTest() as client:
+                client.connect_timeout, client.read_timeout = 60, 120
+                client.session.get.side_effect = error
+                with patch('efospec.download.time.monotonic', side_effect=[100, 145]), self.assertRaises(DownloadError) as caught:
+                    client.get(TAP)
+                message = str(caught.exception)
+                self.assertIn('ESO Archive request timed out after 45s', message)
+                self.assertIn('--connect-timeout 60', message)
+                self.assertIn('--read-timeout 120', message)
+                self.assertNotIn('pretend-secret', message)
+                self.assertEqual(client.session.get.call_args.kwargs['timeout'], (60, 120))
+
+    def test_tls_failure_is_distinct_from_timeout_and_redacted(self):
+        with ESOClientForTest() as client:
+            client.session.get.side_effect = requests.exceptions.SSLError('pretend-secret')
+            with self.assertRaisesRegex(DownloadError, 'TLS connection failed') as caught:
+                client.get(TAP)
+            self.assertNotIn('pretend-secret', str(caught.exception))
+
+    def test_stream_timeout_is_actionable_and_does_not_accept_partial_fits(self):
+        from urllib3.exceptions import ReadTimeoutError
+        self.client.get.return_value.iter_content.side_effect = requests.ConnectionError(
+            ReadTimeoutError(None, 'private-url', 'pretend-secret'))
+        messages = []
+        result = download_night('2026-10-29', output_root=self.root, client=self.client, progress=messages.append)
+        self.assertEqual(result['failed'], 1)
+        self.assertIn('Connecting to ESO Archive: '+TAP, messages[0])
+        self.assertTrue(any('--read-timeout' in message for message in messages))
+        self.assertFalse(any('pretend-secret' in message or 'private-url' in message for message in messages))
+        self.assertFalse(list(self.root.rglob('*.fits')))
+
+    def test_cli_rejects_nonpositive_or_nonfinite_timeouts_before_network(self):
+        from efospec.__main__ import main
+        for option in ('--connect-timeout', '--read-timeout'):
+            for value in ('0', '-1', 'nan', 'inf'):
+                with self.subTest(option=option, value=value), patch('efospec.download.download_night') as download:
+                    with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                        main(['download', '2026-10-29', option, value])
+                    self.assertEqual(caught.exception.code, 2)
+                    download.assert_not_called()
+
+    def test_cli_timeout_prints_connection_then_actionable_error_and_releases_lock(self):
+        from efospec.__main__ import main
+        stderr = io.StringIO()
+        with patch('efospec.download.requests.Session') as session:
+            session.return_value.get.side_effect = requests.ConnectTimeout('pretend-secret')
+            with redirect_stderr(stderr), patch('efospec.download.time.monotonic', side_effect=[100, 160]), self.assertRaises(SystemExit) as caught:
+                main(['download', '2026-10-29', '--public-only', '--dry-run',
+                      '--output-root', str(self.root), '--connect-timeout', '60', '--read-timeout', '120'])
+        self.assertEqual(caught.exception.code, 2)
+        lines = stderr.getvalue().splitlines()
+        self.assertEqual(lines[0], 'Connecting to ESO Archive: '+TAP)
+        self.assertIn('download: ESO Archive request timed out after 60s', lines[1])
+        self.assertIn('--connect-timeout 60', lines[1])
+        self.assertIn('--read-timeout 120', lines[1])
+        self.assertNotIn('pretend-secret', stderr.getvalue())
+        self.assertEqual(session.return_value.get.call_args.kwargs['timeout'], (60, 120))
+        self.assertFalse((self.root/'2026-10-29'/'.download.lock').exists())
+
     def test_truncated_query_and_invalid_table_fail(self):
         for value in ('ERROR', 'OVERFLOW'):
             with self.assertRaisesRegex(DownloadError, 'truncated'):
@@ -217,10 +280,13 @@ class DownloaderTests(unittest.TestCase):
     def test_cli_passes_flags_and_returns_failure_for_incomplete_download(self):
         from efospec.__main__ import main
         with patch('efospec.download.download_night', return_value={'status': 'incomplete'}) as download, redirect_stdout(io.StringIO()):
-            status = main(['download', '2026-10-29', '--programme', '117.29T8.002', '--with-calibrations'])
+            status = main(['download', '2026-10-29', '--programme', '117.29T8.002', '--with-calibrations',
+                           '--connect-timeout', '60', '--read-timeout', '120'])
         self.assertEqual(status, 1)
         self.assertTrue(download.call_args.kwargs['with_calibrations'])
         self.assertEqual(download.call_args.kwargs['programme'], '117.29T8.002')
+        self.assertEqual(download.call_args.kwargs['connect_timeout'], 60)
+        self.assertEqual(download.call_args.kwargs['read_timeout'], 120)
 
 
 class ESOClientForTest:

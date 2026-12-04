@@ -28,6 +28,12 @@ python scripts/03_report_epoch.py 2026-10-28
 - `--project-root PATH` selects another project containing `data/` and `runs/`.
 - The engine and reference files always come from the code checkout.
 - Downloads remain explicit: `efospec download DATE --with-calibrations`.
+- Downloads print the archive URL before querying and show timeout details and
+  per-file failures in the terminal. Connection/TLS and read-inactivity limits
+  default to 45 and 90 seconds respectively. For a slow connection, use
+  `efospec download 2026-12-03 --with-calibrations --connect-timeout 60 --read-timeout 120`.
+  These limits apply per request, not to the total download. Rerunning verifies
+  and reuses completed files.
 - Telluric correction is **off by default** and is not a nightly stage. Experimental
   fits and corrected copies require the separate [telluric command](../science/telluric-correction.md).
   `efospec telluric-off RUN` returns an attached report to its original spectra,

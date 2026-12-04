@@ -155,6 +155,11 @@ def main(argv=None):
     download.add_argument('--with-calibrations', action='store_true', help='Also retrieve associated raw calibrations, including other dates')
     download.add_argument('--dry-run', action='store_true', help='Save the selection without downloading FITS')
     download.add_argument('--public-only', action='store_true', help='Ignore ESO credentials and attempt anonymous downloads')
+    from .download import positive_timeout
+    download.add_argument('--connect-timeout', type=positive_timeout, default=45, metavar='SECONDS',
+                          help='Connection/TLS timeout per request (default: 45 seconds)')
+    download.add_argument('--read-timeout', type=positive_timeout, default=90, metavar='SECONDS',
+                          help='Read inactivity timeout per request (default: 90 seconds)')
     scan = commands.add_parser("inventory", help="Inventory FITS inputs as JSON on stdout")
     scan.add_argument("paths", nargs="+")
     native = commands.add_parser('native-readiness', help='Check raw calibration availability without IRAF references or fallback')
@@ -354,6 +359,7 @@ def main(argv=None):
             result = download_night(args.night, output_root=args.output_root, programme=args.programme,
                                     spectra_only=args.spectra_only, with_calibrations=args.with_calibrations,
                                     dry_run=args.dry_run, public_only=args.public_only,
+                                    connect_timeout=args.connect_timeout, read_timeout=args.read_timeout,
                                     progress=lambda message: print(message, file=sys.stderr, flush=True))
             print(json.dumps(result, indent=2))
             return 0 if result['status'] in {'complete', 'planned'} else 1
