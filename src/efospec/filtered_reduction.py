@@ -115,6 +115,9 @@ def export_counts(prepared, directory):
         trace=spectrum.TRACE_SPAT, raw_x_origin=prepared['xlo'], raw_y_origin=prepared['ylo'],
         **engine['selection'])
     files = [native, table, ascii_path, Path(two_d), image]
+    if prepared.get('cosmic_evidence'):
+        mask=Path(prepared['cosmic_evidence']['mask_file'])
+        files.extend([mask, mask.with_suffix('.json')])
     record = {'raw': frame['path'], 'raw_sha256': frame['sha256'], 'object': h['OBJECT'],
         'date_obs': h['DATE-OBS'], 'setup': setup, 'status': 'counts_extracted',
         'native_spec1d': str(native), 'native_spec2d': two_d, 'product': str(table),
@@ -125,6 +128,7 @@ def export_counts(prepared, directory):
         'science_validated': False, 'sky_flexure': prepared['sky'],
         'selection': engine['source_selection'], 'background': engine['background_fit'],
         'trace_geometry': trace_qa,
+        'cosmic_evidence': prepared.get('cosmic_evidence'),
         'valid_samples': int(spectrum.OPT_MASK.sum()),
         'calibration_directory': str(prepared['bundle']['directory']),
         'calibration_manifest_sha256': sha256(prepared['bundle']['directory']/'calibration.json'),
