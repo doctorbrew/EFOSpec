@@ -47,3 +47,20 @@ def test_recipe_cli_is_available(tmp_path):
     with pytest.raises(SystemExit) as exc:
         main(['check-spectrum','--help'])
     assert exc.value.code == 0
+
+
+def test_saved_recipe_replays_relative_inputs(tmp_path):
+    w=np.arange(6700.,7900.,2.)
+    np.savez(tmp_path/'s.npz',wave=w,flux=np.ones_like(w),sigma=np.ones_like(w)*.01,valid=np.ones_like(w,bool))
+    np.savez(tmp_path/'t.npz',wave=w,transmission=np.ones_like(w))
+    recipe=dict(kind='telluric',night='2026-12-03',object='SNtest',
+        spectrum=dict(path='s.npz',sha256=sha256(tmp_path/'s.npz')),
+        template=dict(path='t.npz',sha256=sha256(tmp_path/'t.npz')),
+        settings=dict(medium='air',template_medium='air',frame='topocentric',template_frame='topocentric',
+                      absorption_corrected=False,resolution_matched=True))
+    path=tmp_path/'input.json';path.write_text(json.dumps(recipe))
+    first=run_check(path,tmp_path)
+    saved=Path(first['result']).with_name('recipe.json')
+    second=run_check(saved,tmp_path)
+    assert second['status']==first['status'] and first['result']!=second['result']
+    assert saved.with_name('source-recipe.json').read_bytes()==path.read_bytes()

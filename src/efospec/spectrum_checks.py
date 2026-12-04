@@ -62,9 +62,17 @@ def run_check(recipe_path, project_root):
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     output=root/'diagnostics'/f'{kind}-{stamp}-{uuid.uuid4().hex[:6]}'
     output.mkdir(parents=True,exist_ok=False)
+    from copy import deepcopy
+    replay=deepcopy(recipe)
+    for key in ('spectrum','template','transient','host','aperture_evidence'):
+        if key in replay:
+            replay[key]['path']=str(checked_path(recipe[key]))
+    replay_payload=(json.dumps(replay,indent=2,allow_nan=False)+'\n').encode()
     result.update(night=night,object=recipe['object'],kind=kind,input_sha256=inputs,
-                  recipe_sha256=hash_bytes(payload).hexdigest(),parent_products_unchanged=True)
-    (output/'recipe.json').write_bytes(payload)
+                  recipe_sha256=hash_bytes(replay_payload).hexdigest(),
+                  source_recipe_sha256=hash_bytes(payload).hexdigest(),parent_products_unchanged=True)
+    (output/'source-recipe.json').write_bytes(payload)
+    (output/'recipe.json').write_bytes(replay_payload)
     (output/'result.json').write_text(json.dumps(result,indent=2,allow_nan=False)+'\n')
     (output/'result.sha256').write_text(sha256(output/'result.json')+'\n')
     progress(f'{night} {recipe["object"]} {kind}: {result["status"]}; {output}')

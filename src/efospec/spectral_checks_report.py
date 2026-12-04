@@ -13,6 +13,9 @@ def spectral_check_cards(page, run, retained=()):
                 products[str(Path(row['product']).resolve())]=row.get('object')
     selected={}
     for path in sorted((page.root/'diagnostics').glob('telluric-*/result.json')):
+        # Incomplete writes and older unregistered experiments are not published.
+        if not path.with_suffix('.sha256').is_file():
+            continue
         result=json.loads(path.read_text())
         if result.get('night')!=page.night or result.get('kind')!='telluric':
             continue
@@ -49,10 +52,12 @@ def spectral_check_cards(page, run, retained=()):
 
 def cosmic_check_cards(page, run, retained=()):
     cards=[];seen=set()
-    for saved in [run, *(r for _,r in retained)]:
+    for index,saved in enumerate([run, *(r for _,r in retained)]):
+        retained_raws={r.get('raw',r.get('path')) for group in ('results','review_counts','errors','skipped')
+                       for r in saved.get(group,[])}
         for row in saved.get('counts', [])+saved.get('review_counts', []):
             record=row.get('cosmic_evidence')
-            if not record or record['raw'] in seen:
+            if not record or record['raw'] in seen or (index and record['raw'] not in retained_raws):
                 continue
             seen.add(record['raw'])
             mask=Path(record['mask_file']).resolve();mask.relative_to(page.root.resolve())

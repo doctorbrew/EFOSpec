@@ -34,12 +34,16 @@ def ned_candidate(header,directory):
 
 def heliocentric(z,header,error=None):
     from astropy.utils import iers
-    iers.conf.auto_download=False
+    # PypeIt's wave module disables this global age guard on import.
+    # Keep EFOSpec's correction bounded without changing the caller's config.
+    max_age=iers.conf.auto_max_age
+    if max_age is None:
+        max_age=iers.conf.__class__.auto_max_age.defaultvalue
     coord=SkyCoord(header['RA']*u.deg,header['DEC']*u.deg,frame='fk5',equinox='J2000').icrs
     location=EarthLocation.from_geodetic(header['ESO TEL GEOLON']*u.deg,header['ESO TEL GEOLAT']*u.deg,
                                         header['ESO TEL GEOELEV']*u.m)
     time=Time(header['MJD-OBS']+header['EXPTIME']/2/86400,format='mjd',scale='utc')
-    with warnings.catch_warnings(record=True) as captured:
+    with iers.conf.set_temp('auto_max_age',max_age), iers.conf.set_temp('auto_download',False), warnings.catch_warnings(record=True) as captured:
         refreshed=False
         try:
             correction=coord.radial_velocity_correction(kind='heliocentric',obstime=time,location=location).to_value(u.km/u.s)

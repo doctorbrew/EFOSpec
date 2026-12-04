@@ -14,7 +14,7 @@ Run an explicit recipe against the final **uncorrected**, topocentric spectrum:
 python -m efospec check-spectrum runs/2026-12-03/efospec/check-recipe.json --project-root .
 ```
 
-`scripts/check_spectrum.py` is the equivalent standalone entry point. The diagnostic writes a new `runs/DATE/efospec/diagnostics/telluric-TIMESTAMP/` directory, containing the recipe and result. It never rewrites the parent spectrum or applies a shift. Rebuilding the nightly report displays diagnostics whose inputs match its displayed products.
+`scripts/check_spectrum.py` is the equivalent standalone entry point. The diagnostic writes a new `runs/DATE/efospec/diagnostics/telluric-TIMESTAMP/` directory, containing a replay-safe recipe, the original recipe bytes and a checksummed result. It never rewrites the parent spectrum or applies a shift. Rebuilding the nightly report displays diagnostics whose inputs match its displayed products.
 
 Example recipe (replace paths and hashes with the actual files):
 
@@ -43,7 +43,7 @@ Example recipe (replace paths and hashes with the actual files):
 }
 ```
 
-- Relative paths are resolved beside the recipe. A template NPZ contains increasing `wave` in Angstrom and finite `transmission` in `(0,1]`; supply a resolution-matched, independently referenced atmospheric template. Record its origin and resolution evidence in `template_provenance`.
+- Relative paths are resolved beside the submitted recipe; the saved replay recipe binds absolute input paths. A template NPZ contains increasing `wave` in Angstrom and finite `transmission` in `(0,1]`; supply a resolution-matched, independently referenced atmospheric template. Record its origin and resolution evidence in `template_provenance`.
 - `efospec-fits` reads flux, statistical sigma and VALID from the original four-band EFOSpec product. Its object, observing date, wavelength medium, reference frame and uncorrected status must agree with the recipe. For explicit array experiments, omit `format` and supply an NPZ with `wave`, `flux`, `sigma`, `valid` instead; their conventions are the caller's responsibility.
 - O2 B and A bands are fitted independently, with offset, absorption depth and a local linear continuum. Missing coverage, too many masked samples, featureless templates, poorly constrained fits and boundary solutions are withheld. Disagreeing bands remain flagged.
 - Positive offset means `lambda_corrected = lambda_saved + delta_angstrom`. The applied offset is always zero. Formal covariance errors exclude template, line-spread-function and rebinned-noise systematics. Even agreeing bands require review; thresholds have only limited real-data testing.

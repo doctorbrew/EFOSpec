@@ -256,6 +256,12 @@ def test_rescue_report_keeps_failed_wavelength_status_and_parent_identity(epoch_
             wavelength_validated=False,interpretation='Selected trace; identity unverified.')])
     save(rescue/'run.json',run)
     save(root/'rescue/current.json',dict(night='2026-10-28',path='rescue/trial',run_sha256=sha256(rescue/'run.json')))
+    diagnostic=root/'diagnostics/telluric-recovery';diagnostic.mkdir(parents=True)
+    save(diagnostic/'recipe.json',{})
+    save(diagnostic/'result.json',dict(kind='telluric',night='2026-10-28',object='AT2026afvu',
+        status='single_band_review_required',bands=[],applied_shift_angstrom=0.,
+        input_sha256={str(spectrum):sha256(spectrum)},recipe_sha256=sha256(diagnostic/'recipe.json')))
+    (diagnostic/'result.sha256').write_text(sha256(diagnostic/'result.json'))
     before=sha256(parent)
     if mode=='accepted':
         with pytest.raises(ValueError,match='cannot replace an accepted product'):
@@ -264,6 +270,7 @@ def test_rescue_report_keeps_failed_wavelength_status_and_parent_identity(epoch_
         result=build_epoch_page('2026-10-28',project)
         html=(root/'index.html').read_text()
         if mode=='current':
+            assert 'AT2026afvu / Telluric wavelength check' in html
             assert 'id="rescue-spectrum-0"' in html
             assert 'Provisional: wavelength unvalidated' in html
             assert 'Provisional rescue spectra' not in html

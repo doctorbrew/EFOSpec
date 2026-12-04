@@ -495,8 +495,8 @@ class EpochPage:
                     + '<div class="qc-plots">'+''.join(background_cards)+'</div></article>')
         from .catalogue_report import catalogue_qc
         sections.extend(catalogue_qc(self, run, retained))
-        from .spectral_checks_report import spectral_check_cards, cosmic_check_cards
-        host_notice += spectral_check_cards(self, run, retained) + cosmic_check_cards(self, run, retained)
+        from .spectral_checks_report import cosmic_check_cards
+        host_notice += cosmic_check_cards(self, run, retained)
         from .report_evidence import background_evidence
         return (host_notice+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
                 background_evidence(run)+''.join(backgrounds)+self.local_background_checks(revision,run))
@@ -858,6 +858,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     redshifts=apply_refinements(page,redshifts)
     page.redshift_records=redshifts
     qc, background = page.qc(revision, run, retained)
+    from .spectral_checks_report import spectral_check_cards
+    diagnostic_runs=retained+manuals+([(rescue_path,rescue)] if rescue else [])
+    qc += spectral_check_cards(page, run, diagnostic_runs)
     if rescue:
         audit=page.read(rescue_path/'verification.json')
         if audit and (audit.get('run_sha256')!=sha256(rescue_path/'run.json') or audit.get('status')!='passed'):

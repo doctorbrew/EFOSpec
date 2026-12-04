@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
+import os
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
 from efospec.inventory import sha256
@@ -73,6 +74,10 @@ def refresh(night, project_root):
 
 
 if __name__=='__main__':
+    if not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+        from efospec.progress import supervised
+        raise SystemExit(supervised([sys.executable,'-u',str(Path(__file__).resolve()),*sys.argv[1:]],
+                                   sys.argv[1:],project_root=Path(__file__).resolve().parents[1]))
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('night')
     parser.add_argument('--project-root',default=str(Path(__file__).resolve().parents[1]))

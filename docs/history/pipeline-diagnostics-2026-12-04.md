@@ -11,3 +11,7 @@ Observing date: **2026-12-03**. Work performed in an isolated branch from `b9c8f
 Reproducible local validation artifacts are under `runs/development/integration-validation/` in the PR worktree: test logs, acquisition PDF/JPG, cosmic arrays/provenance, real-spectrum telluric recipes and results. These generated files are intentionally outside Git. The real telluric results also occupy new dated diagnostic directories in that worktree; the original night's published report was not overwritten.
 
 [Current workflow](../guides/pipeline-diagnostics.md).
+
+## Final review corrections
+
+The branch review caught and corrected historical-revision report targeting, stale inherited cosmic count records, relative-path recipe replay and missing diagnostic cards for selected recovery products. Regression tests exercise each case. The first complete regression run passed 906 tests and exposed two failures: PypeIt import disabled Astropy's global IERS freshness limit, and the newly activated supervisor lost a browser-prototype worker's graceful SIGINT exit. Both have dedicated regression tests and fixes; the supervisor also drains final shutdown output. Browser-prototype checks are not desktop-app acceptance tests.

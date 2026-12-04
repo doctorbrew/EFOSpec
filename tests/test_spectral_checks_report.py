@@ -53,3 +53,12 @@ def test_report_rejects_modified_result(tmp_path):
     page=SimpleNamespace(root=tmp_path,night='2026-12-03',download=lambda p,label:'')
     with pytest.raises(ValueError,match='result changed'):
         spectral_check_cards(page,dict(results=[dict(object='SNtest',product=str(product))]))
+
+
+def test_retained_cosmic_counts_cannot_revive_superseded_exposure(tmp_path):
+    from efospec.spectral_checks_report import cosmic_check_cards
+    # Retention copies the old run, including counts for exposures it did not retain.
+    old=dict(counts=[dict(object='SNold',cosmic_evidence=dict(raw='superseded.fits',mask_file='/missing'))],
+             results=[],review_counts=[],errors=[],skipped=[])
+    page=SimpleNamespace(root=tmp_path,download=lambda p,label:'')
+    assert cosmic_check_cards(page,dict(counts=[]),[(tmp_path,old)])==''
