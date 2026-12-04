@@ -111,9 +111,8 @@ def plot_redshift(record, extracted, directory):
         ax.plot(w,group['model'],color=COLORS[1],lw=2)
         title=LINE_LABELS.get(group['group'],group['group'])+f" - SNR {group['snr']:.1f}"
         if group['display_contaminated']:title+='\nSky/telluric overlap'
-        elif not group['display_identified']:
-            title+='\n'+('Below S/N 5' if group['snr']<=5 else 'Diagnostic only')
-        if group.get('width_bound') or group.get('at_bound'):title+='; fit-bound constrained'
+        elif not group['display_identified'] or group.get('width_bound') or group.get('at_bound'):
+            title+='\nWeakly constrained'
         ax.set_title(title)
         ax.set_xlim(w.min(),w.max());ax.set_ylabel('Counts (electrons)' if i==0 else '')
         ticks=MaxNLocator(nbins=3).tick_values(w.min(),w.max())
