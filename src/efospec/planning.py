@@ -43,6 +43,9 @@ def validate_frame(frame):
     """Reject unusable raw metadata before comparing or ranking candidates."""
     errors = list(frame["issues"])
     h, s = frame["metadata"], frame["setup"]
+    from .detector_units import gain_e_per_adu
+    try:gain_e_per_adu(h)
+    except (KeyError, TypeError, ValueError) as exc:errors.append(str(exc))
     for key in ("MJD-OBS", "EXPTIME", "ESO DET OUT1 GAIN", "ESO DET OUT1 RON"):
         try:
             value = float(h[key])

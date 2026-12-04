@@ -55,6 +55,12 @@ and `ESO_PASSWORD`, or `ESO_TOKEN`. Inspect the inventory before reducing.
 Run the report after a partial reduction (exit 1); resolve input/operational errors
 (exit 2). New reductions use same-night raw calibrations and standards.
 
+For bounded response extrapolation and wider wavelength experiments, use
+[`efospec coverage-review`](docs/guides/reduction-cookbook.md#review-wider-spectral-coverage).
+These are separate, flagged provisional revisions; nightly coverage remains
+strict. The [detector-gain correction](docs/science/detector-gain.md) applies to
+fresh processing and requires rebuilding incompatible old masters/responses.
+
 Open `runs/2024-11-14/efospec/index.html`; share `index-portable.html` from the same
 folder as a standalone report. GUI edits create new revisions; publishing them
 to the nightly report requires the [reviewed-geometry workflow](docs/guides/epoch-workflow.md#gui-revisions-and-nightly-publication).

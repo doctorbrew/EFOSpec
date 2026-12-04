@@ -65,12 +65,17 @@ class Exposure:
         self.window = DetectorWindow(tuple(data.shape), (ymin, 99+xlo))
         if data.shape != wave.shape:
             raise ValueError('saved science and wavelength geometry disagree')
+        self.native = SpecObjs.from_fitsfile(self.result['native_spec1d'])[0]
         with fits.open(raw) as hdus:
             detector = EFOSpecEFOSC2Spectrograph().get_detector_par(1, hdus)
             expected = hdus[0].data[ymin:ymin+data.shape[0],99+xlo:99+xlo+data.shape[1]].astype(float)
-        if not calibration and not np.array_equal(data, expected*self.frame['metadata']['ESO DET OUT1 GAIN'], equal_nan=True):
+        # Replay the saved numerical convention; never relabel old arrays using
+        # the corrected raw-header conversion without rebuilding their masters.
+        saved_detector=self.native.DETECTOR
+        if saved_detector is None:raise ValueError('saved extraction lacks detector gain provenance')
+        detector['gain']=np.asarray(saved_detector['gain']).copy()
+        if not calibration and not np.array_equal(data, expected*float(detector['gain'][0]), equal_nan=True):
             raise ValueError('saved electrons do not match the recorded raw detector window')
-        self.native = SpecObjs.from_fitsfile(self.result['native_spec1d'])[0]
         target = self.result['target']
         self.context = PreparedExposure(self.frame, root, detector, data, wave, xlo, ymin,
             target['hint_trimmed_pixel'], target, self.result['arc'], sens,
@@ -113,7 +118,7 @@ def expand_archive_window(exposure, padding):
     old=c.spatial_origin;nx=c.data.shape[1]
     lo=max(0,old-padding);hi=min(wave.shape[1],old+nx+padding)
     with fits.open(c.frame['path']) as hdus:
-        data=hdus[0].data[c.raw_y_origin:c.raw_y_origin+c.data.shape[0],99+lo:99+hi].astype(float)*c.frame['metadata']['ESO DET OUT1 GAIN']
+        data=hdus[0].data[c.raw_y_origin:c.raw_y_origin+c.data.shape[0],99+lo:99+hi].astype(float)*float(c.detector['gain'][0])
     wave=wave[:,lo:hi]+c.shift
     sl=slice(old-lo,old-lo+nx)
     if not np.array_equal(data[:,sl],c.data,equal_nan=True) or not np.array_equal(wave[:,sl],c.waveair):
@@ -254,7 +259,8 @@ class FailedExposure(Exposure):
         self.window = DetectorWindow(tuple(data.shape),(y0,x0))
         with fits.open(raw) as hdus:
             detector = EFOSpecEFOSC2Spectrograph().get_detector_par(1,hdus)
-            expected = hdus[0].data[y0:y0+data.shape[0],x0:x0+data.shape[1]].astype(float)*self.frame['metadata']['ESO DET OUT1 GAIN']
+            detector['gain']=np.array([info.get('gain_e_per_adu',self.frame['metadata']['ESO DET OUT1 GAIN'])])
+            expected = hdus[0].data[y0:y0+data.shape[0],x0:x0+data.shape[1]].astype(float)*float(detector['gain'][0])
         if not np.array_equal(data,expected,equal_nan=True):
             raise ValueError('failed diagnostic pixels do not match raw exposure')
         root = Path(reference_root or reference_directory()).resolve()

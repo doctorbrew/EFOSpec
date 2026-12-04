@@ -102,7 +102,7 @@ def extract_frame(frame, reference_root, output, hint, hint_info, waveair, arc_q
     xlo, xhi = max(0,int(hint)-spatial_half_width), min(nx,int(hint)+spatial_half_width+1)
     with fits.open(path) as hdus:
         det = inst.get_detector_par(1,hdus)
-        data = hdus[0].data[ymin:1015,99+xlo:99+xhi].astype(float)*h['ESO DET OUT1 GAIN']
+        data = hdus[0].data[ymin:1015,99+xlo:99+xhi].astype(float)*float(det['gain'][0])
     w = waveair[:,xlo:xhi]+shift
     from .extraction import extract_spectra
     from .products import PreparedExposure, export_spectrum
@@ -123,6 +123,7 @@ def extract_frame(frame, reference_root, output, hint, hint_info, waveair, arc_q
                                 basename=basename, target_position=hint-xlo, **arguments)
     except (SourceSelectionError,BackgroundSupportError) as exc:
         exc.diagnostics.update(spatial_origin_in_trimmed_image=xlo,
+                               gain_e_per_adu=float(det['gain'][0]),
                                spatial_origin_in_raw_image=99+xlo,
                                spectral_origin_in_raw_image=ymin,
                                target_association=hint_info, sky_flexure=sky_qa,

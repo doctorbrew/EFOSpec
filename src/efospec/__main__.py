@@ -8,6 +8,9 @@ from .inventory import inventory
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
+    coverage = commands.add_parser('coverage-review', help='Compare bounded spectral coverage in a separate provisional revision')
+    from .coverage_review import add_arguments as coverage_arguments
+    coverage_arguments(coverage)
     lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context through local ARGUS')
     from .lightcurves import add_arguments as lightcurve_arguments
     lightcurve_arguments(lc)
@@ -204,6 +207,9 @@ def main(argv=None):
         command.add_argument("--arc", action="append", default=[], help="Explicit raw arc; repeatable")
     args = parser.parse_args(argv)
     try:
+        if args.command == 'coverage-review':
+            from .coverage_review import execute
+            return execute(args)
         if args.command == 'lightcurves':
             from .lightcurves import execute
             return execute(args)

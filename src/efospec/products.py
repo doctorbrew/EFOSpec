@@ -45,6 +45,10 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     if (output/'products'/filename).exists():
         raise FileExistsError('product already exists; choose a fresh revision directory')
     native_calibration = context.calibration is not None
+    from .spectral_coverage import (CoveragePolicy, INVALID,
+        SCIENCE_WAVE_EXTRAPOLATED, FLAG_DEFINITIONS, project_flags)
+    coverage_record=context.calibration.get('coverage_policy') if native_calibration else None
+    coverage=CoveragePolicy(**coverage_record) if coverage_record is not None else CoveragePolicy()
     backup_label = (context.calibration.get('backup_label') if native_calibration
                     and context.calibration.get('flux_policy') == 'provisional_offnight_standard' else None)
     if primary_extraction not in {'optimal','boxcar'}:
@@ -62,6 +66,10 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
         h['OBJECT'] = label
     reference_root, sensitivity = Path(context.reference_root), Path(context.sensitivity)
     det, data, w = context.detector, context.data, context.waveair
+    from .detector_units import gain_e_per_adu, require_matching_response_gain
+    count_gain=float(det['gain'][0])
+    legacy_gain=not np.isclose(count_gain,gain_e_per_adu(h),rtol=1e-8,atol=0)
+    if native_calibration:require_matching_response_gain(sensitivity,count_gain)
     xlo, ymin = context.spatial_origin, context.raw_y_origin
     xhi = xlo+data.shape[1]
     hint, hint_info = context.hint, context.hint_info
@@ -78,13 +86,20 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     subheader = {k:h[k] for k in ('RA','DEC','EXPTIME','DATE-OBS','INSTRUME','MJD-OBS')}
     subheader.update({'TARGET':h['OBJECT'],'PYP_SPEC':inst.name,'PYPELINE':'MultiSlit',
                      'WAVEMED':'vacuum','SPECSYS':'TOPOCENT','EPSTATUS':'EXPERIMENTAL',
-                     'EXTRACT':'JOINTFIX' if joint else 'PYPEIT'})
+                     'EXTRACT':'JOINTFIX' if joint else 'PYPEIT',
+                     'GAINEPAD':count_gain,'GAINLEG':bool(legacy_gain)})
     trace_qa=engine.get('trace_geometry',{})
     trace_header={}
     if trace_qa.get('departure_policy')=='warning_only':
         trace_header=dict(TRCDEV=trace_qa['maximum_nonpolynomial_departure_pixels'],
                           TRCWARN=bool(trace_qa['warnings']),TRCPOL='WARNING')
     subheader.update(trace_header)
+    if legacy_gain:
+        subheader.update(EPSTATUS='PROVISIONAL',FLXVALID=False)
+        subheader['HISTORY']='Legacy saved gain convention replayed; electron count scale and noise model need raw reprocessing.'
+    if coverage_record is not None:
+        subheader.update(EPSTATUS='PROVISIONAL',COVPOL=coverage.wavelength,FLXVALID=False,
+                         EXTRBLUE=coverage.extrap_blu,EXTRRED=coverage.extrap_red)
     if sky_qa.get('validation_policy') in {'two-anchor','full-spectrum'}:
         from .native_sky import wavelength_accepted
         subheader.update(WAVEPOL=sky_qa['validation_policy'], WAVEVAL=wavelength_accepted(sky_qa),
@@ -99,6 +114,8 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                          STDNAME=response['standard_name'], STDNIGHT=response['night'],
                          STDGAP=response['separation_days'],
                          STDWVAL=wavelength_accepted(response['standard_wavelength_status']), COMMENT=backup_label)
+    if coverage_record is not None and coverage.wavelength=='detector-review':
+        subheader['WAVEVAL']=False
     objects.write_to_fits(subheader,str(native),overwrite=False)
     check = SpecObjs.from_fitsfile(str(native))
     if len(check)!=1 or not np.array_equal(check[0].OPT_COUNTS,s.OPT_COUNTS,equal_nan=True):
@@ -124,20 +141,31 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     low, high = np.min(arc_qa['reference_lines'])+shift, np.max(arc_qa['reference_lines'])+shift
     step = 5.5 if setup['grism']=='Gr13' else 4.0
     grid = np.arange(np.ceil(low/step)*step,high-step,step)
-    bands, variances, masks = [],[],[]
+    if coverage.wavelength=='detector-review':
+        if not np.isfinite(wave).all() or np.any(np.diff(wave)<=0):
+            raise ValueError('detector coverage review requires finite increasing native wavelengths')
+        grid=np.arange(np.ceil(wave.min()/step)*step,np.floor(wave.max()/step)*step+step/2,step)
+    bands, variances, masks, calibration_flags = [],[],[],[]
     for kind in ('OPT','BOX'):
         kw = vactoair(s[kind+'_WAVE']*u.AA).value
         if native_calibration:
             from .native_flux import response_factor
-            factor, valid = response_factor(kw,sensitivity,h['EXPTIME'],h['ESO TEL AIRM START'])
+            factor, valid, flags = response_factor(kw,sensitivity,h['EXPTIME'],h['ESO TEL AIRM START'],
+                                                   coverage_policy=coverage,return_flags=True)
         else:
             factor, valid = sensitivity_factor(kw,sensitivity,extinction,h['EXPTIME'],
-                                              h['ESO TEL AIRM START'],h['ESO DET OUT1 GAIN'])
+                                              h['ESO TEL AIRM START'],count_gain)
+            flags=np.zeros(kw.shape,np.uint16)
         ivar = s[kind+'_COUNTS_IVAR']
         var = np.divide(1,ivar,out=np.full_like(ivar,np.nan),where=ivar>0)
-        good = valid & s[kind+'_MASK'] & (ivar>0) & (kw>=low) & (kw<=high)
+        outside=(kw<low)|(kw>high)
+        flags[outside] |= SCIENCE_WAVE_EXTRAPOLATED
+        good = valid & s[kind+'_MASK'] & (ivar>0)
+        if coverage.wavelength=='arc-bracket':good &= ~outside
+        flags[~good] |= INVALID
         flux, variance, mask = rebin_density(kw,s[kind+'_COUNTS']*factor,var*factor**2,good,grid)
         bands.append(flux); variances.append(variance); masks.append(mask)
+        calibration_flags.append(project_flags(kw,flags,grid,mask))
         if kind==('OPT' if primary==0 else 'BOX'):
             sky_flux,_,sky_mask = rebin_density(kw,s[kind+'_COUNTS_SKY']*factor,var*factor**2,good,grid)
     products = np.array([bands[primary],bands[secondary],sky_flux,np.sqrt(variances[primary])])[:,None,:]
@@ -165,6 +193,11 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
         header['QUALITY']='Provisional';header['FLXVALID']=False
         header['HISTORY']='Science wavelength validation incomplete or failed. Arc-only wavelengths; no flexure applied.'
         header['HISTORY']='Flux calibration applied provisionally; wavelength systematic error unquantified.'
+    if coverage_record is not None:
+        header['QUALITY']='Provisional'
+        header['HISTORY']='Calibration coverage review; inspect CALIBRATION_FLAGS and companion quality ASCII.'
+        header['HISTORY']='Finite flux is not calibration validation; response and wavelength systematics omitted.'
+        if coverage.wavelength=='detector-review':header['WAVEVAL']=False
     center = float(np.nanmedian(s.TRACE_SPAT)+xlo)+1  # IRAF one-based aperture coordinates
     header['APNUM1']=f'1 1 {center-float(s.BOX_R_PIX):.3f} {center+float(s.BOX_R_PIX):.3f}'
     if native_calibration:
@@ -177,11 +210,24 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                        else 'PypeIt sky, trace, optimal and boxcar extraction.')
     header['HISTORY']='Bin-overlap resampling; inter-wavelength covariance not stored.'
     final = output/'products'/filename
-    fits.HDUList([fits.PrimaryHDU(products,header),
+    hdus=[fits.PrimaryHDU(products,header),
                   fits.ImageHDU(np.array([masks[primary],masks[secondary],sky_mask,masks[primary]],dtype=np.uint8),name='VALID')]
-                 ).writeto(final,checksum=True)
+    quality_file=None
+    if coverage_record is not None:
+        projected=np.array([calibration_flags[primary],calibration_flags[secondary],
+                            calibration_flags[primary].copy(),calibration_flags[primary]])
+        projected[2,~sky_mask] |= INVALID
+        flag_header=fits.Header({f'BIT{bit}':text for bit,text in FLAG_DEFINITIONS.items()})
+        hdus.append(fits.ImageHDU(projected,header=flag_header,name='CALIBRATION_FLAGS'))
+        quality_file=final.with_name(final.stem+'.quality.asci')
+        np.savetxt(quality_file,np.column_stack([grid,projected.T]),fmt=['%.8e','%d','%d','%d','%d'],
+            header='air_wavelength_A primary_flags secondary_flags sky_flags sigma_flags\n'+
+                   '; '.join(f'{bit}={text}' for bit,text in FLAG_DEFINITIONS.items()))
+    fits.HDUList(hdus).writeto(final,checksum=True)
     np.savetxt(final.with_suffix('.asci'),np.column_stack([grid,bands[primary]]),fmt='%.8e',
-        **({'header':backup_label+'\nair_wavelength_A flux_erg_s-1_cm-2_A-1; statistical errors exclude off-night response systematics.'} if backup_label else
+        **({'header':'PROVISIONAL calibration coverage review; pixel flags: '+quality_file.name+
+                    '\nair_wavelength_A flux_erg_s-1_cm-2_A-1; calibration systematics not included.'} if quality_file else
+           {'header':backup_label+'\nair_wavelength_A flux_erg_s-1_cm-2_A-1; statistical errors exclude off-night response systematics.'} if backup_label else
            {'header':'PROVISIONAL: unshifted arc wavelengths; science wavelength validation incomplete or failed.\nair_wavelength_A flux_erg_s-1_cm-2_A-1; statistical errors exclude wavelength and response systematics.'} if provisional else
            {'header':'Wavelength acceptance: 5577/6300 anchors; 6363 diagnostic only. Absolute flux unvalidated.\nair_wavelength_A flux_erg_s-1_cm-2_A-1'} if sky_qa.get('validation_policy')=='two-anchor' else
            {'header':f"Wavelength acceptance: {sky_qa.get('quality_policy','full-sky-v1')} correlation quality and regional residual checks; {len(sky_qa.get('warnings',[]))} localized warnings. Absolute flux unvalidated.\nair_wavelength_A flux_erg_s-1_cm-2_A-1"} if sky_qa.get('validation_policy')=='full-spectrum' else {}))
@@ -200,7 +246,8 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
           'native_spec1d':str(native),'product':str(final),
           'images':str(images_path),'images_sha256':sha256(images_path),
           'processing':{'trim_numpy_yx':[ymin,ymin+data.shape[0],99,950],
-                        'spatial_crop_in_trim':[xlo,xhi], 'gain_e_per_adu':h['ESO DET OUT1 GAIN'],
+                        'spatial_crop_in_trim':[xlo,xhi], 'gain_e_per_adu':count_gain,
+                        'gain_convention':'legacy saved count scale' if legacy_gain else 'ESO CONAD or reciprocal GAIN',
                         'read_noise_e':h['ESO DET OUT1 RON'], 'airmass':h['ESO TEL AIRM START'],
                         'bias':False,'flat':False,'overscan':False,'dark':False,'cosmic_ray_premask':False,
                         'spectral_flexure':'two-line sky offset before native extraction',
@@ -232,6 +279,14 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
             trim_numpy_yx=[ymin,ymin+data.shape[0],99+xlo,99+xhi],
             variance='PypeIt raw processing propagated variance',
             spectral_flexure=sky_qa.get('policy','unmeasured'))
+    if coverage_record is not None:
+        qa.update(status='PROVISIONAL',independent_flux_validation=False,
+                  calibration_coverage=dict(policy=coverage.record(),quality_ascii=str(quality_file),
+                    flag_definitions=FLAG_DEFINITIONS,finite_primary_bins=int(masks[primary].sum()),
+                    flagged_primary_bins={text:int(np.sum(masks[primary] & ((projected[0]&bit)!=0)))
+                                          for bit,text in FLAG_DEFINITIONS.items()},
+                    science_arc_support_air_angstrom=[float(low),float(high)],
+                    limitations='Extrapolation systematics are not included in statistical errors.'))
     qa['processing']['sky_policy'] = engine['sky_policy']
     if 'source_selection' in engine:
         qa['target']['selection_policy'] = engine['source_selection']
