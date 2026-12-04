@@ -22,11 +22,44 @@ def celestial():
     return w
 
 
+def test_host_selection_excludes_sdss_and_ranks_nearest_across_ra_wrap():
+    from copy import deepcopy
+    from efospec.field_catalogues import select_host_candidates
+    rows=[dict(id=str(i),name=str(i),catalogue='NED',galaxy_candidate=True,
+               ra=(359.999+i*.001)%360,dec=0.) for i in reversed(range(12))]
+    rows += [dict(id='sdss',name='closest',catalogue='SDSS',galaxy_candidate=True,ra=359.999,dec=0.),
+             dict(id='wise',name='counterpart',catalogue='AllWISE',galaxy_candidate=False,ra=359.999,dec=0.)]
+    original=deepcopy(rows)
+    selected=select_host_candidates(rows,[359.999,0.])
+    assert [r['id'] for r in selected if r['galaxy_candidate']]==[str(i) for i in range(10)]
+    assert all(r['catalogue']!='SDSS' for r in selected)
+    assert selected[-1]['id']=='wise' and rows==original
+
+
+def test_dense_host_overlay_caps_nearest_candidates_at_ten(tmp_path,monkeypatch):
+    from efospec.catalogue_plots import plot_catalogue_field
+    rows=[dict(id=f'N{i}',name=f'Candidate {i}',catalogue='NED',galaxy_candidate=True,
+               ra=10.+i*.0001,dec=0.,x=10.+10.*(i%9),y=10.+10.*(i//9),metadata={'z':.01,'zflag':'SLS'}) for i in range(81)]
+    def inspect(fig,*args,**kwargs):
+        for ax in fig.axes:
+            assert len(ax.texts)==10
+            assert all(t.get_text().startswith('Galaxy ') for t in ax.texts)
+        assert len(fig.legends[0].get_texts())==10
+        assert all(t.get_text().startswith('G') for t in fig.legends[0].get_texts())
+    monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
+    monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
+    raw=tmp_path/'dense.fits';fits.writeto(raw,np.ones((100,100)),header=fits.Header({'RA':10.,'DEC':0.}))
+    field={'object':'SN test','raw':str(raw),'sources':rows,'astrometry':{'matched_stars':10,'rms_pixel':.5}}
+    plot_catalogue_field(np.ones((100,100)),field,tmp_path)
+    assert len(field['display_geometry']['galaxy_labels'])==10
+    assert [s['id'] for s in field['sources']]==[f'N{i}' for i in range(10)]
+
+
 def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_methods(tmp_path,monkeypatch):
     from efospec.catalogue_plots import plot_catalogue_field
     from efospec.field_catalogues import redshift_label
     def source(label,galaxy,z,flag,cat='NED'):
-        return {'id':label,'name':'Name '+label,'catalogue':cat,'galaxy_candidate':galaxy,'x':40.,'y':45.,
+        return {'id':label,'name':'Name '+label,'catalogue':cat,'galaxy_candidate':galaxy,'x':40.,'y':45.,'ra':10.,'dec':0.,
                 'metadata':{'z':z,'zflag':flag}}
     rows=[source('N1',True,.0140230004,'SLS'),source('N2',True,.2,'PUN'),
           source('A3',False,None,'','AllWISE'),source('N4',False,None,'')]
@@ -69,8 +102,9 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
                 from efospec.acquisition_display import TEXT_COLORS
                 assert label.get_color() == TEXT_COLORS['galaxy'] and not label.get_path_effects()
     monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
+    monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
     raw=tmp_path/'test.fits'
-    fits.writeto(raw,np.ones((100,100)))
+    fits.writeto(raw,np.ones((100,100)),header=fits.Header({'RA':10.,'DEC':0.}))
     plot_catalogue_field(np.ones((100,100)),{'object':'SN test','raw':str(raw),'sources':rows,
         'astrometry':{'matched_stars':10,'rms_pixel':.5}},tmp_path)
 
@@ -179,6 +213,12 @@ def test_acquisition_qc_to_offline_report_preserves_raw_data_and_rejects_tamperi
     save(revision/'night.json',{'night':night,'status':'partial'})
     header=fits.Header({'RA':359.999,'DEC':-30.,'OBJECT':'SN2026test','EXPTIME':30.,'DATE-OBS':'2026-10-30T01:00:00'})
     header['HIERARCH ESO OBS ID']=42
+    header['HIERARCH ESO OBS TARG NAME']='SN2026test'
+    header['HIERARCH ESO TEL TARG ALPHA']=235959.76
+    header['HIERARCH ESO TEL TARG DELTA']=-300000.
+    header['HIERARCH ESO TEL TARG EQUINOX']=2000.
+    header['HIERARCH ESO TEL TARG COORDTYPE']='M'
+    header['RADESYS']='ICRS'
     header['HIERARCH ESO DET WIN1 BINX']=2;header['HIERARCH ESO DET WIN1 BINY']=2
     science=rawdir/'science.fits';fits.PrimaryHDU(np.zeros((100,100)),header=header).writeto(science)
     header['HIERARCH ESO TPL ID']='EFOSC_img_acq_MoveToSlit'
@@ -221,9 +261,10 @@ def test_acquisition_qc_to_offline_report_preserves_raw_data_and_rejects_tamperi
     monkeypatch.setattr('efospec.acquisition_catalogues.solve_acquisition',scoped_solver)
     monkeypatch.setattr('efospec.field_catalogues.requests.get',get)
     out=root/'QC/catalogues-test'
-    assert main(['acquisition-catalogues',night,'--project-root',str(tmp_path),'--output',str(out)])==1
+    assert main(['acquisition-catalogues',night,'--project-root',str(tmp_path),'--output',str(out)])==0
     record=json.loads((out/'catalogues.json').read_text());field=record['fields'][0]
-    assert field['status']=='partial' and field['queries'][1]['status']=='unavailable'
+    assert field['status']=='complete'
+    assert [q['catalogue'] for q in field['queries']]==['NED','AllWISE']
     assert field['astrometry']['rms_pixel']<1e-6
     assert len(field['sources'])==2 and len(field['sources'][0]['positional_neighbours'])==1
     assert all(sha256(p)==digest for p,digest in before.items())
@@ -235,12 +276,20 @@ def test_acquisition_qc_to_offline_report_preserves_raw_data_and_rejects_tamperi
     assert 'Test galaxy' in html
     assert 'Galaxy markers show catalogue-classified candidates' not in html
     assert 'The named open circle marks' not in html
-    assert 'unavailable</span>' in html and 'Reduction Archive' in html
+    assert 'Reduction Archive' in html and 'maximum 10' in html
     assert '#records' not in html and 'data:image/webp;base64,' in html
     # The viewer-safe page embeds only a compact preview; the full-resolution
     # figure stays a sibling download and is embedded in the portable export.
     assert 'data:image/jpeg;base64,' not in html
     portable=(root/'index-portable.html').read_text()
     assert 'data:image/jpeg;base64,' in portable and 'data:application/pdf;base64,' in portable
+    # A later target-only revision retains the earlier exposure and its host QC.
+    later=root/'nightly/revision2';(later/'reduction').mkdir(parents=True)
+    save(root/'nightly/current.json',{'night':night,'revision':'revision2'})
+    save(later/'night.json',{'night':night,'status':'partial','targets':['Another target']})
+    save(later/'observing-log.json',{'frames':[frame]})
+    save(later/'reduction/run.json',{'results':[], 'errors':[], 'skipped':[]})
+    build_epoch_page(night,tmp_path)
+    assert 'Test galaxy' in (root/'index.html').read_text()
     Path(field['astrometry']['wcs']).write_bytes(b'changed')
     with pytest.raises(ValueError,match='WCS changed'):build_epoch_page(night,tmp_path)

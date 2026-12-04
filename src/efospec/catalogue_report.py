@@ -36,14 +36,16 @@ def host_line_evidence(page, records):
     return redshift_section(page,selected,include_intro=False)
 
 
-def catalogue_qc(page, run):
+def catalogue_qc(page, run, retained=()):
     from .epoch_report import _text, _table
     from .field_catalogues import galaxy_labels, redshift_label
     from .typing_report import acquisition_metadata, emission_cell
     current = page.read(page.root/'QC/catalogue-current.json')
     if not current: current = {'night':page.night,'fields':{}}
     if current.get('night') != page.night: raise ValueError('catalogue report night mismatch')
-    science = {Path(r.get('raw',r.get('path',''))).name for key in ('results','errors','skipped') for r in run.get(key,[])}
+    science = {Path(r.get('raw',r.get('path',''))).name
+               for saved in [run]+[record for _,record in retained]
+               for key in ('results','errors','skipped') for r in saved.get(key,[])}
     fields = []
     for item in current['fields'].values():
         path = page.root/item['path']; path.resolve().relative_to(page.root)
@@ -70,6 +72,9 @@ def catalogue_qc(page, run):
                            f'{groups} matching groups',redshift_cells(record)[1]])
         content += _table(['Source','Query status','Sources in search cone','Best-match redshift'],status)
         content += '<p class="caption">Catalogue match: nearest galaxy within 30 arcsec of the registered target. 2D emission is measured independently; host association is unconfirmed.</p>'
+        selection=field.get('candidate_selection')
+        if selection:
+            content += '<p class="caption">Showing '+str(selection['selected'])+' of '+str(selection['available'])+' NED galaxy candidates: nearest to the target, maximum 10. SDSS matching is disabled.</p>'
         if field['status'] == 'failed':
             log = Path(field.get('display_parent_record',{}).get('path',page.root/current['fields'][field['raw']]['path']))
             download = page.download(log.parent/'astrometry/solve.log', 'Astrometry log')
@@ -96,7 +101,7 @@ def catalogue_qc(page, run):
         content += '<div class="qc-plots">'+page.figure(image,field['object']+' / Potential host galaxies',full_width=True)+'</div>'
         content += acquisition_metadata(page,field['object'])
         rows=[]
-        labels=galaxy_labels(field['sources'])
+        labels=field.get('display_geometry',{}).get('galaxy_labels') or galaxy_labels(field['sources'])
         for source in field['sources']:
             if not source['galaxy_candidate']:continue
             neighbours='; '.join(n['catalogue']+' '+n['name']+f' ({n["separation_arcsec"]:.2f} arcsec)' for n in source['positional_neighbours']) or 'None within 2 arcsec'

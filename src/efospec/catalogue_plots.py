@@ -33,25 +33,34 @@ def place_labels(fig):
             steps = int(ax.bbox.height / (line_step*point)) + 1
             offsets = [0] + [sign*i*line_step for i in range(1, steps+1) for sign in (1,-1)]
             found = False
-            for dy in offsets:
-                for side in (preferred, -preferred):
-                    label.set_position((side*16, dy))
-                    label.set_ha('right' if side < 0 else 'left')
-                    label.set_va('center')
-                    label.update_positions(renderer)
-                    label.update_bbox_position_size(renderer)
-                    patch = label.get_bbox_patch()
-                    box = (patch.get_window_extent(renderer) if patch is not None else
-                           Text.get_window_extent(label, renderer)).padded(2*point)
-                    inside = ax.bbox.contains(box.x0,box.y0) and ax.bbox.contains(box.x1,box.y1)
-                    if inside and not any(box.overlaps(other) for other in markers+placed):
-                        placed.append(box)
-                        found = True
-                        break
-                if found:
+            positions = ((side*distance, dy) for distance in
+                         [16] + list(range(32, int(ax.bbox.width/point)+1, 16))
+                         for dy in offsets for side in (preferred, -preferred))
+            for dx, dy in positions:
+                label.set_position((dx, dy))
+                side = -1 if dx < 0 else 1
+                label.set_ha('right' if side < 0 else 'left')
+                label.set_va('center')
+                label.update_positions(renderer)
+                label.update_bbox_position_size(renderer)
+                patch = label.get_bbox_patch()
+                box = (patch.get_window_extent(renderer) if patch is not None else
+                       Text.get_window_extent(label, renderer)).padded(2*point)
+                inside = ax.bbox.contains(box.x0,box.y0) and ax.bbox.contains(box.x1,box.y1)
+                if inside and not any(box.overlaps(other) for other in markers+placed):
+                    placed.append(box)
+                    found = True
                     break
             if not found:
                 raise ValueError('No non-overlapping side placement for '+label.get_text())
+            if abs(dx)>16 or abs(dy)>line_step:
+                # Axes coordinates keep the connector aligned at PDF/JPG DPI.
+                from matplotlib.lines import Line2D
+                x, y = ax.transData.transform(label.xy)
+                end = (min(max(x, box.x0), box.x1), min(max(y, box.y0), box.y1))
+                points = ax.transAxes.inverted().transform([(x, y), end])
+                ax.add_artist(Line2D(points[:,0], points[:,1], transform=ax.transAxes,
+                                    color=label.get_color(), linewidth=.6, alpha=.5, zorder=2))
 
 
 
@@ -62,7 +71,16 @@ def plot_catalogue_field(data, field, output):
     from .recovery_qc import _image
     from .acquisition_slit import draw_slit_orientation
     from .acquisition_target import target_position, draw_target_position
+    from .field_catalogues import select_host_candidates, MAX_HOST_GALAXIES
     ny, nx = data.shape
+    field['target_position'] = target_position(field['raw'], field['object'], field['astrometry'])
+    if 'icrs_deg' not in field['target_position']:
+        raise ValueError('Registered target coordinates are required to rank host galaxies')
+    available = sum(s['galaxy_candidate'] and s['catalogue'] != 'SDSS' for s in field['sources'])
+    field['sources'] = select_host_candidates(field['sources'], field['target_position']['icrs_deg'])
+    field['candidate_selection'] = dict(limit=MAX_HOST_GALAXIES, available=available,
+        selected=sum(s['galaxy_candidate'] for s in field['sources']),
+        policy='Nearest NED galaxies to the registered target by angular separation; SDSS excluded.')
     galaxies = [s for s in field['sources'] if s['galaxy_candidate']]
     labels = galaxy_labels(field['sources'])
     ncol = 1
@@ -72,17 +90,17 @@ def plot_catalogue_field(data, field, output):
     fig, axes = plt.subplots(1, 2, figsize=(20, height))
     fig.subplots_adjust(left=.075, right=.98, bottom=legend_height/height,
                         top=1-1.1/height, wspace=.28)
-    field['target_position'] = target_position(field['raw'], field['object'], field['astrometry'])
     detail,title=candidate_bounds(data.shape,galaxies,field['target_position'])
     bounds = [(-.5,nx-.5,-.5,ny-.5), detail]
     field['display_geometry']={'panels':['Acquisition field',title],'bounds_xy':bounds,
-                               'framing':'all in-frame galaxy candidates and registered OB target; 80 pixel margins where possible'}
+                               'framing':'up to ten nearest NED galaxy candidates and registered OB target; 80 pixel margins where possible'}
+    field['display_geometry']['galaxy_labels'] = labels
     field['annotation_contrast']={'policy':'fixed source colours with translucent white label boxes',
                                   'colors':ANNOTATION_COLORS,'text_colors':TEXT_COLORS,'label_box':LABEL_BOX,'halos':False}
     for ax, limits, title in zip(axes, bounds, ['Acquisition field', title]):
         _image(ax, data).set_cmap('gray_r')
         ax.set(xlim=limits[:2], ylim=limits[2:], xlabel='Acquisition x pixel', ylabel='Acquisition y pixel', title=title)
-        for catalogue, marker in [('NED','o'),('SDSS','s')]:
+        for catalogue, marker in [('NED','o')]:
             rows = [r for r in field['sources'] if r['catalogue']==catalogue
                     and r['galaxy_candidate']]
             for r in rows:

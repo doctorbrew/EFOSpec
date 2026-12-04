@@ -15,7 +15,26 @@ from astropy import units as u
 from .inventory import sha256
 
 CATALOGUES = ('NED', 'SDSS', 'AllWISE')
+HOST_CATALOGUES = ('NED', 'AllWISE')
+MAX_HOST_GALAXIES = 10
 MAX_ROWS = 2000
+
+
+def select_host_candidates(sources, target_icrs):
+    """Keep the nearest ten NED galaxies; preserve non-SDSS counterpart rows."""
+    sources = [dict(s) for s in sources if s['catalogue'] != 'SDSS']
+    galaxies = [s for s in sources if s['galaxy_candidate']]
+    target = SkyCoord(*target_icrs, unit='deg', frame='icrs')
+    for row in galaxies:
+        row['target_separation_arcsec'] = float(target.separation(
+            SkyCoord(row['ra'], row['dec'], unit='deg', frame='icrs')).arcsec)
+    galaxies.sort(key=lambda s:(s['target_separation_arcsec'], s['catalogue'], s['name']))
+    selected = galaxies[:MAX_HOST_GALAXIES]
+    result = selected + [s for s in sources if not s['galaxy_candidate']]
+    for row in result:
+        row['positional_neighbours'] = [n for n in row.get('positional_neighbours', [])
+                                        if n['catalogue'] != 'SDSS']
+    return result
 
 
 def galaxy_labels(sources):

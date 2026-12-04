@@ -151,8 +151,12 @@ def sharing_data(page, revision, groups, *, output_dir=None):
     images, warnings, reports = {}, [], []
     campaigns = {p.parent.resolve() for p in (page.root/'classifications').glob('*/summary.json')
                  if p.parent.resolve().is_relative_to((page.root/'classifications').resolve())}
+    combined = page.root/'classifications'
+    if (combined/'summary.json').is_file():
+        # A combined nightly campaign supersedes the earlier split campaigns.
+        campaigns = {combined.resolve()}
     config = page.root/'classifications/sources.json'
-    if config.exists():
+    if config.exists() and not (combined/'summary.json').is_file():
         try:
             campaigns.update(Path(p).resolve() for p in _read(config)['campaigns'])
         except (OSError, ValueError, KeyError, TypeError) as exc:

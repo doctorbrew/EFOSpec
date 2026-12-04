@@ -207,3 +207,89 @@ def test_browser_single_access_class_and_corrupt_payload(delivery_page):
     product['fits_base64'] = base64.b64encode(damaged).decode()
     result = node_export(root, config, settings, selected)
     assert result.returncode == 2 and 'checksum failed' in result.stderr
+
+
+def test_reviewed_name_changes_export_identity_without_changing_science(delivery_page):
+    from efospec.delivery_report import product_payload
+    root, config, _, rows = delivery_page
+    target = next(g for g in config['groups'] if g['object'] == 'AT2026public')
+    source = root / rows[0]['product']
+    # Existing historical identity and alternate target keywords must survive coherently.
+    with fits.open(source, mode='update') as hdus:
+        hdus[0].header['ORIGOBJ'] = 'Discovery alias'
+        hdus[0].header['TARGET'] = target['object']
+        hdus[0].header['HIERARCH ESO OBS TARG NAME'] = target['object']
+        hdus[0].add_checksum()
+    target['products'] = [product_payload(source, {'object': target['object']}, config['night'])]
+    before = digest(source)
+    settings = attribution()
+    settings.update(names={target['id']: 'SN2026public'}, identityReviewer='Reviewer',
+                    identityEvidence='Reviewed classification reference')
+    result = node_export(root, config, settings, {target['id']: 'public'})
+    assert result.returncode == 0, result.stderr
+    archive = next(root.glob('*.tgz'))
+    assert validate_tar(archive, strict=True)['spectra'] == 1
+    with tarfile.open(archive) as tar:
+        table = next(member for member in tar if member.name.endswith('.txt'))
+        row = tar.extractfile(table).read().decode().splitlines()[2].split('\t')
+        assert row[0] == row[22] == 'SN2026public'
+        assert row[2] == source.name.replace('AT2026public', 'SN2026public')
+        assert row[1] == Path(row[2]).with_suffix('.asci').name
+        assert tar.extractfile(row[1]).read().decode() == target['products'][0]['ascii']
+        with fits.open(io.BytesIO(tar.extractfile(row[2]).read()), checksum=True) as hdus:
+            h = hdus[0].header
+            assert h['OBJECT'] == h['TARGET'] == h['ESO OBS TARG NAME'] == 'SN2026public'
+            assert h['ORIGOBJ'] == 'Discovery alias'
+            assert h['EFOSPEC PREVIOUS OBJECT'] == 'AT2026public'
+            assert h['EFOSPEC IDENTITY REVIEWER'] == 'Reviewer'
+            assert h['EFOSPEC IDENTITY EVIDENCE'] == settings['identityEvidence']
+            assert hdus[0].verify_checksum() == hdus[0].verify_datasum() == 1
+            np.testing.assert_array_equal(hdus[0].data, fits.getdata(source))
+    assert digest(source) == before
+
+
+@pytest.mark.parametrize('changes,message', [
+    ({'identityReviewer': ''}, 'name reviewer'),
+    ({'identityEvidence': ''}, 'classification reference'),
+    ({'names': {'0': 'SN2026different'}}, 'allowed AT/SN'),
+])
+def test_renamed_export_requires_review_and_same_designation(delivery_page, changes, message):
+    root, config, _, _ = delivery_page
+    target = config['groups'][0]
+    settings = attribution()
+    settings.update(names={target['id']: 'SN' + target['object'][2:]},
+                    identityReviewer='Reviewer', identityEvidence='Classification review')
+    settings.update(changes)
+    result = node_export(root, config, settings, {target['id']: 'public'})
+    assert result.returncode == 2 and message in result.stderr
+    assert not list(root.glob('*.tgz'))
+
+
+def test_offline_name_selection_persists_and_resets(delivery_page):
+    from playwright.sync_api import sync_playwright
+    root, config, html, _ = delivery_page
+    standalone = root / 'names.html'
+    standalone.write_text('<!doctype html><meta charset="utf-8">' + html)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(offline=True)
+        page = context.new_page()
+        page.goto(standalone.as_uri())
+        control = page.get_by_label('Source name for AT2026public', exact=True)
+        assert control.input_value() == 'AT2026public'
+        assert not page.get_by_label('Name reviewer', exact=True).is_visible()
+        control.select_option('SN2026public')
+        assert page.get_by_text('Reduced as AT2026public', exact=True).is_visible()
+        page.get_by_label('Name reviewer', exact=True).fill('Reviewer')
+        page.get_by_label('Classification reference or review note', exact=True).fill('Classification review')
+        page.reload()
+        assert control.input_value() == 'SN2026public'
+        assert page.get_by_label('Name reviewer', exact=True).input_value() == 'Reviewer'
+        assert page.get_by_label('Classification reference or review note', exact=True).input_value() == 'Classification review'
+        assert page.get_by_label('Access for AT2026public', exact=True).input_value() == ''
+        page.get_by_role('button', name='Reset delivery defaults').click()
+        page.reload()
+        assert control.input_value() == 'AT2026public'
+        assert not page.get_by_label('Name reviewer', exact=True).is_visible()
+        context.close()
+        browser.close()

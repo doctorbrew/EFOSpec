@@ -142,18 +142,34 @@
       if (!['public', 'private'].includes(access) || !target.products.length) throw new Error('Target has no eligible products or invalid access.');
       const spectrumType = attribution.types?.[target.id] || 'Object';
       if (!['Object', 'Host'].includes(spectrumType)) throw new Error('Choose Object or Host for the spectrum type.');
+      const name = attribution.names?.[target.id] || target.object;
+      if (!(target.names || [target.object]).includes(name)) throw new Error('Choose an allowed AT/SN source name.');
+      const renamed = name !== target.object;
+      const reviewer = renamed ? clean(attribution.identityReviewer, 'the name reviewer') : '';
+      const evidence = renamed ? clean(attribution.identityEvidence, 'a classification reference or review note') : '';
       for (const product of target.products) {
-        if (filenames.has(product.filename)) throw new Error('A spectrum was selected more than once.');
-        filenames.add(product.filename);
+        const filename = renamed ? product.name_variants?.[name] : product.filename;
+        if (!filename || (renamed && product.original_object !== target.object)) throw new Error('Source name does not match the saved spectrum.');
+        const asciiName = filename.slice(0, -5) + '.asci';
+        if (filenames.has(filename)) throw new Error('A spectrum was selected more than once.');
+        filenames.add(filename);
         const batch = batches[access] ||= {files: [], rows: [], quality: product.quality};
         if (batch.quality !== product.quality) throw new Error('Export one quality per access class at a time.');
         const metadata = {OBSERVER: observers, REDUCER: reducers, 'DATE-RED': date, TELESCOP: 'ESO-NTT',
           'PESSTO ACCESS': access, 'EFOSPEC NIGHT': config.night, 'WISEREP SOURCE GROUP': group,
           'WISEREP SPECTRUM TYPE': spectrumType, 'WISEREP QUALITY': product.quality};
         if (access === 'private') Object.assign(metadata, {'WISEREP ASSOCIATED GROUPS': privateGroups, 'WISEREP PROPRIETARY UNTIL': embargo});
-        batch.files.push({name: product.filename, bytes: updateFits(decode64(product.fits_base64), metadata)},
-          {name: product.ascii_name, bytes: enc.encode(product.ascii)});
+        if (renamed) {
+          Object.assign(metadata, {OBJECT: name, ORIGOBJ: product.original_origin || target.object,
+            'EFOSPEC PREVIOUS OBJECT': target.object, 'EFOSPEC IDENTITY REVIEWER': reviewer,
+            'EFOSPEC IDENTITY EVIDENCE': evidence});
+          for (const key of product.target_keys || []) metadata[key] = name;
+        }
+        batch.files.push({name: filename, bytes: updateFits(decode64(product.fits_base64), metadata)},
+          {name: asciiName, bytes: enc.encode(product.ascii)});
         const row = product.row.slice(); row[6] = observers; row[9] = reducers; row[10] = date; row[12] = spectrumType;
+        row[0] = name; row[1] = asciiName; row[2] = filename;
+        if (renamed) row[22] = name;
         batch.rows.push(row.join('\t'));
       }
     }
@@ -170,6 +186,44 @@
   const config = JSON.parse(document.getElementById('delivery-payload').textContent);
   const status = document.getElementById('delivery-status'), downloads = document.getElementById('delivery-downloads');
   const controls = [...root.querySelectorAll('[data-delivery-target]')], urls = [];
+  const nameControls = [...root.querySelectorAll('[data-delivery-name]')];
+  const nameStatus = document.getElementById('delivery-name-status');
+  const reviewer = root.querySelector('[name="delivery-identity-reviewer"]');
+  const evidence = root.querySelector('[name="delivery-identity-evidence"]');
+  const storageKey = 'efospec-delivery-names/1:' + config.night;
+  const targetFor = el => config.groups.find(group => group.id === el.dataset.deliveryName);
+  let storageAvailable = true;
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    for (const el of nameControls) {
+      const target = targetFor(el), name = saved.names?.[target.object];
+      if (target.names.includes(name)) el.value = name;
+    }
+    reviewer.value = typeof saved.reviewer === 'string' ? saved.reviewer : '';
+    evidence.value = typeof saved.evidence === 'string' ? saved.evidence : '';
+  } catch (_) { storageAvailable = false; }
+  function updateNames(save = false) {
+    let changed = false;
+    for (const el of nameControls) {
+      const target = targetFor(el), renamed = el.value !== target.object;
+      changed ||= renamed;
+      root.querySelector('[data-original-name="' + target.id + '"]').hidden = !renamed;
+    }
+    document.getElementById('delivery-identity').hidden = !changed;
+    if (save) {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({
+          names: Object.fromEntries(nameControls.map(el => [targetFor(el).object, el.value])),
+          reviewer: reviewer.value, evidence: evidence.value}));
+        storageAvailable = true;
+      } catch (_) { storageAvailable = false; }
+    }
+    nameStatus.textContent = storageAvailable
+      ? 'Name choices and review notes are saved in this browser for this observing night.'
+      : 'Browser storage is unavailable. Name choices last only until this page is closed or reloaded.';
+  }
+  updateNames();
+  for (const el of [...nameControls, reviewer, evidence]) el.addEventListener('input', () => updateNames(true));
   function invalidate() {
     urls.splice(0).forEach(url => URL.revokeObjectURL(url)); downloads.replaceChildren(); status.className = '';
     const selected = controls.filter(el => el.value);
@@ -180,8 +234,9 @@
     root.querySelectorAll('input,select').forEach(el => {
       if (el.type === 'checkbox') el.checked = false;
       else if (el.tagName === 'INPUT') el.value = el.defaultValue;
+      else if (el.hasAttribute('data-delivery-name')) el.value = targetFor(el).object;
       else el.value = el.hasAttribute('data-delivery-type') ? 'Object' : '';
-    }); invalidate();
+    }); updateNames(true); invalidate();
   });
   document.getElementById('delivery-build').addEventListener('click', () => {
     invalidate();
@@ -191,6 +246,8 @@
       const archives = build(config, choices, {observers: value('observers'), reducers: value('reducers'), date: value('date'),
         group: value('group'), privateGroups: value('private-groups'), embargo: value('embargo'),
         types: Object.fromEntries([...root.querySelectorAll('[data-delivery-type]')].map(el => [el.dataset.deliveryType, el.value])),
+        names: Object.fromEntries(nameControls.map(el => [el.dataset.deliveryName, el.value])),
+        identityReviewer: reviewer.value, identityEvidence: evidence.value,
         reviewed: root.querySelector('[name="delivery-reviewed"]').checked});
       for (const archive of archives) {
         const link = document.createElement('a'), url = URL.createObjectURL(new Blob([archive.bytes], {type: 'application/gzip'}));

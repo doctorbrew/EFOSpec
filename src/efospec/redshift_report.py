@@ -32,8 +32,14 @@ def load_redshifts(page, parent, rescue=None, *, manuals=()):
         page.previous_redshift_raws={Path(item['raw']).name for item in manifest.get('results',[]) if item.get('raw')}
         return {}
     page.redshift_status='current'
+    return _read_redshift_records(page, manifest_path, manifest)
+
+
+def _read_redshift_records(page, manifest_path, manifest, selected_raws=None):
     records={}
     for item in manifest['results']:
+        if selected_raws is not None and item.get('raw') not in selected_raws:
+            continue
         path=Path(item['path'])
         if not path.resolve().is_relative_to(manifest_path.parent):raise ValueError('redshift record outside its evidence revision')
         if sha256(path)!=item['sha256']:raise ValueError('redshift record changed')
@@ -48,6 +54,38 @@ def load_redshifts(page, parent, rescue=None, *, manuals=()):
         if sha256(Path(record['ned']['query_file']))!=record['ned']['query_sha256']:raise ValueError('NED query record changed')
         record['record_path']=str(path)
         records[Path(record['raw']).name]=record
+    return records
+
+
+def retained_redshifts(page, retained, current):
+    """Restore evidence only for the exact unchanged products retained in the log."""
+    records = dict(current)
+    for folder, run in retained:
+        selected = {row.get('raw', row.get('path')): row
+                    for group in ('results', 'review_counts', 'errors', 'skipped')
+                    for row in run.get(group, [])
+                    if Path(row.get('raw', row.get('path', ''))).name not in records}
+        if not selected:
+            continue
+        expected = {str(folder/'run.json'): sha256(folder/'run.json')}
+        candidates = sorted((folder.parent/'QC').glob('redshifts-*/redshifts.json'), reverse=True)
+        for path in candidates:
+            manifest = page.read(path)
+            if (manifest.get('night') != page.night or manifest.get('status') != 'complete'
+                    or not file_hashes_match(manifest.get('parent_run_sha256', {}), expected)):
+                continue
+            saved = _read_redshift_records(page, path, manifest, selected)
+            for key, record in saved.items():
+                row = selected[record['raw']]
+                if record.get('evidence_kind') == 'catalogue_only':
+                    if row.get('product'):
+                        continue
+                elif any(Path(record[k]).resolve() != Path(row.get(k, '')).resolve()
+                         for k in ('product', 'images')):
+                    continue
+                record['retained_from'] = str(folder)
+                records[key] = record
+            break
     return records
 
 
@@ -91,6 +129,8 @@ def redshift_section(page, records, *, include_intro=True):
         links=[page.download(Path(record['record_path']),'Measurements and provenance')]
         links.extend(page.download(Path(p),'Figure PDF') for p in record['figures'] if p.endswith('.pdf'))
         content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
+        if record.get('retained_from'):
+            content+='<p class="caption">Saved 2D evidence retained with its unchanged spectrum from '+escape(str(Path(record['retained_from']).relative_to(page.root)))+'. No new line fit was performed.</p>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
         if spectral['status']=='reduction_unavailable':
             content+='<p class="qc-status-bad">Spectral search blocked: '+escape(spectral['reason'])+'.</p>'

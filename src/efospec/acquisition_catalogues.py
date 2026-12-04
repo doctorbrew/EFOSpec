@@ -8,7 +8,7 @@ from .paths import efospec_root
 from astropy.io import fits
 
 from .acquisition_astrometry import solve_acquisition
-from .field_catalogues import CATALOGUES, fetch_catalogue, project_sources
+from .field_catalogues import HOST_CATALOGUES, fetch_catalogue, project_sources
 from .inventory import sha256
 from .native_calibration import save_json
 
@@ -45,11 +45,11 @@ def acquisition_fields(night, project_root, targets=()):
 
 
 def check_acquisition_catalogues(night, output, *, project_root='.', targets=(),
-                                catalogues=CATALOGUES, timeout=20, solver='solve-field'):
+                                catalogues=HOST_CATALOGUES, timeout=20, solver='solve-field'):
     from .catalogue_plots import plot_catalogue_field
     root, fields = acquisition_fields(night, project_root, targets)
     output = Path(output).resolve(); output.relative_to(root/'QC')
-    if not catalogues or set(catalogues)-set(CATALOGUES): raise ValueError('choose NED, SDSS and/or AllWISE')
+    if not catalogues or set(catalogues)-set(HOST_CATALOGUES): raise ValueError('choose NED and/or AllWISE')
     if timeout <= 0: raise ValueError('timeout must be positive')
     output.mkdir(parents=True, exist_ok=False)
     record = {'schema_version':1, 'night':night, 'method':'acquisition_catalogue_qc',
@@ -63,7 +63,7 @@ def check_acquisition_catalogues(night, output, *, project_root='.', targets=(),
         try:
             wcs, astrometry = solve_acquisition(field['raw'], directory/'astrometry', executable=solver)
             field['astrometry'] = astrometry
-            # Three independent, bounded public queries; report rendering is offline.
+            # Independent, bounded public queries; report rendering is offline.
             with ThreadPoolExecutor(max_workers=len(catalogues)) as pool:
                 queries = list(pool.map(lambda c: fetch_catalogue(c, astrometry['centre_icrs_deg'],
                     astrometry['radius_arcmin'], directory/'catalogues', timeout=timeout), catalogues))

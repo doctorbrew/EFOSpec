@@ -170,7 +170,21 @@ runs/2026-10-28/efospec/nightly/<processing-UTC>-<unique-id>/
 
 The enlarged figure viewer offers **Save figure**, downloading the original saved image.
 The browser controls the destination (normally Downloads). The science-download
-section is labelled **Science Products (for TNS uploads)**.
+section is labelled **Science Products (for TNS uploads)** and appears at the
+bottom of the nightly log, after **Reduction Archive**.
+
+- The **Target** column offers an AT/SN name selector for recognised transient
+  designations. Choose the prefix after reviewing the classification; the numeric
+  year and letter designation stay unchanged. No TNS registration is performed.
+- Changed delivery names require a **Name reviewer** and **Classification reference
+  or review note** when preparing tarballs. FITS/ASCII filenames, FITS target
+  headers and upload-table names use the selection. Exported FITS retain the
+  original name and review provenance; saved reduction products and plot labels
+  remain unchanged.
+- Name choices and review notes persist in browser storage for that observing
+  night. Storage failure is reported visibly; then choices last only for the open
+  page. **Reset delivery defaults** restores the original names. Public/private
+  selections and the review checkbox are not restored automatically.
 
 ### Copy a TNS AstroNote draft
 
@@ -187,10 +201,12 @@ Ctrl+C. Copy edits before closing or reloading; they are not saved to disk.
   These are reduced-sample totals, not a spectral-subtype classification breakdown.
 - Recorded science grisms, filters, slit widths and binning are filled in; attempted
   setups without a selected reduced spectrum are labelled. Standard-only setups are omitted.
-- ATLAS, ZTF, GOTO, Lasair and ALeRCE credits, plus SNID-SAGE and NGSF, are editable
-  defaults. Remove unused providers/methods before submission.
-- Data availability points to the accompanying EFOSpec log. Replace it with verified
-  public WISeREP/TNS links when available. Related Objects and scientific classes still
+- Survey/broker credits and the SNID, SNID-SAGE, GELATO, Superfit and NGSF clauses
+  are reference options from the collaboration template, with explicit pruning markers.
+  Keep only providers and methods used for the reported classifications.
+- Data availability remains a marked review field. The standard PESSTO/WISeREP/TNS
+  sentence is supplied in the drafting notes for use after public access is verified.
+  Related Objects and scientific classes still
   require review; extraction does not establish a class.
 - Expand **Drafting notes and reference clauses** for citations and guidance on
   author order, redshifts, phases and uncertain results. The table text is a local
@@ -210,7 +226,12 @@ saved match for each tool, then click **Copy Slack summary**. The introduction
 and fields remain editable; the summary preview updates from them.
 
 - Results come from saved Spectypus reports below the same night's
-  `efospec/classifications/` or explicitly connected external campaigns. Source and reduction hashes must match the spectra
+  `efospec/classifications/` or explicitly connected external campaigns. A combined
+  campaign directly in `classifications/` supersedes earlier split campaigns in
+  the log; their files remain preserved. Use
+  `spectypus night runs/2026-12-03/efospec --output runs/2026-12-03/efospec/classifications`
+  for the whole displayed selection.
+  Source and reduction hashes must match the spectra
   currently displayed; current-attempt records and saved image hashes are checked.
   Missing, stale or changed evidence remains unavailable with a visible reason.
 - Connect an existing campaign while rebuilding one night's report:
@@ -316,10 +337,18 @@ save their geometry checks, candidate recipes and new extraction revisions insid
 the date's `QC/` folder. These trials do not replace `nightly/current.json`.
 
 [Acquisition catalogue QC](../science/acquisition-catalogues.md) runs by default in the nightly report stage and solves acquisition
-images locally and adds NED/SDSS/AllWISE overlays to Source QC. Its dated command
+images locally and adds NED/AllWISE overlays to Source QC. SDSS matching is disabled;
+galaxy markers and tables contain at most the 10 NED candidates nearest the
+registered target by angular separation. Full query responses remain saved.
+Its dated command
 is separate from reduction; rebuilding the report uses only saved results.
 
 ## Retained results
+
+- Target-only reruns retain saved 2D host-line diagnostics for unchanged earlier
+  spectra. Parent reduction, input, diagnostic and figure hashes are verified;
+  the current target's evidence takes precedence. An unsuccessful line search
+  still displays its 2D diagnostic without claiming a redshift.
 
 Latest-only cleanup, 16 November 2026:
 

@@ -38,13 +38,15 @@ are retained and checked; spectral extraction and accepted products are unchange
 - **NED:** the current ConeSearchByPosition API; explicitly specified degree
   longitude, equatorial J2000 coordinates transformed from FK5 to ICRS. Mark
   physical type `G` as a galaxy candidate and retain redshifts and their flags.
-- **SDSS DR17:** primary PhotoObj sources; type 3 is a photometric galaxy
-  candidate. The catalogue classification does not establish a host association.
+- **SDSS:** excluded from nightly host matching and candidate displays.
 - **AllWISE:** IRSA's `allwise_p3as_psd` catalogue. Retain infrared positions, W1/W2 measurements, extension and contamination
   flags as counterpart information; do not draw separate infrared markers. An AllWISE source
   or an extension flag alone is not a galaxy classification.
 - Search the solved image's enclosing cone, then retain projected positions
   inside the detector. Preserve image orientation and FITS/pixel conventions.
+- Rank NED galaxy candidates by angular separation from the registered OB target;
+  retain at most 10 for matching displays, legends and tables. Keep full query
+  responses for provenance. Proximity does not establish host identity.
 - Record **all** other-catalogue neighbours within 2 arcsec. These are provisional
   positional associations; ambiguous matches are not forced into one identity.
   Extended galaxies can have different catalogue centroids outside that radius.

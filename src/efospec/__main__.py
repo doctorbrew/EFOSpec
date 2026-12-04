@@ -92,12 +92,12 @@ def main(argv=None):
     red.add_argument('--spatial-half-width', type=int, default=100)
     red.add_argument('--target', action='append', help='Exact target name; repeatable')
     red.add_argument('--calibration-group', action='append', default=[])
-    catalogues = commands.add_parser('acquisition-catalogues', help='Solve acquisition images locally and overlay NED/SDSS/AllWISE catalogues')
+    catalogues = commands.add_parser('acquisition-catalogues', help='Solve acquisition images locally and overlay NED/AllWISE catalogues')
     catalogues.add_argument('night', help='One observing date YYYY-MM-DD')
     catalogues.add_argument('--output', required=True, help='Fresh directory inside runs/DATE/efospec/QC/')
     catalogues.add_argument('--project-root', default='.')
     catalogues.add_argument('--target', action='append', default=[], help='Exact transient name; repeatable')
-    catalogues.add_argument('--catalogue', action='append', choices=['NED','SDSS','AllWISE'], help='Default: all three')
+    catalogues.add_argument('--catalogue', action='append', choices=['NED','AllWISE'], help='Default: NED and AllWISE; at most 10 nearest galaxies')
     catalogues.add_argument('--timeout', type=float, default=20, help='Per-service read timeout in seconds')
     catalogues.add_argument('--solver', default='solve-field', help='Local Astrometry.net executable')
     revision = commands.add_parser('reextract', help='Replay a saved manual or automatic recipe')
@@ -298,9 +298,9 @@ def main(argv=None):
             return 0 if result['conditional_tests_passed'] else 1
         if args.command == 'acquisition-catalogues':
             from .acquisition_catalogues import check_acquisition_catalogues
-            from .field_catalogues import CATALOGUES
+            from .field_catalogues import HOST_CATALOGUES
             result = check_acquisition_catalogues(args.night, args.output, project_root=args.project_root,
-                targets=args.target, catalogues=args.catalogue or CATALOGUES, timeout=args.timeout, solver=args.solver)
+                targets=args.target, catalogues=args.catalogue or HOST_CATALOGUES, timeout=args.timeout, solver=args.solver)
             print(json.dumps({'night':args.night,'status':result['status'],'fields':len(result['fields']),
                               'output':args.output,'host_identification':'not_assigned'}))
             return int(result['status'] != 'complete')

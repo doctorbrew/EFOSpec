@@ -36,10 +36,15 @@ def test_manual_recovery_and_retained_spectra_populate_editable_defaults(tmp_pat
     html=render_astronote('2026-10-28',frames,groups)
     assert '2 distinct transients' in html and 'Grism 11' in html and 'Grism 16 / OG530' in html
     assert 'no reduced transient spectrum' not in html
-    for name in ['ATLAS','ZTF','GOTO','Lasair','ALeRCE','SNID-SAGE','NGSF']:
+    for name in ['Pan-STARRS','ATLAS','ZTF','GOTO','Lasair','ALeRCE','ASAS-SN','PTSS',
+                 'Gaia','SNID-SAGE','NGSF','GELATO','Superfit','2007ApJ...666.1024B']:
         assert name in html
     for placeholder in ['CLASSIFICATION_COUNTS','GRISM_AND_VERIFIED_SETUP',
                         'CLASSIFICATION_METHOD_AND_REFERENCES','DATA_AVAILABILITY_SENTENCE']:
         assert '{{'+placeholder+'}}' not in html
-    assert 'available in the accompanying EFOSpec nightly reduction log' in html
+    assert '{{SPECTRA_AVAILABILITY_STATEMENT_AFTER_VERIFYING_WISEREP_AND_TNS_ACCESS}}' in html
+    assert '{{KEEP_ONLY_THE_FEEDING_SURVEYS_AND_BROKERS_RELEVANT_TO_THE_REPORTED_OBJECTS}}' in html
+    assert '{{KEEP_ONLY_THE_SETUPS_AND_CLASSIFICATION_PROGRAMS_USED_FOR_THE_REPORTED_OBJECTS}}' in html
+    assert 'night of 2026 October 28' in html and '2019 May 13' not in html
+    assert '3985-9315' not in html and '18A resolution' not in html
     assert '{{REVIEWED_TYPE}}' in html

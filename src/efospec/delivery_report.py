@@ -5,6 +5,7 @@ from html import escape
 from io import BytesIO, StringIO
 import json
 from pathlib import Path
+import re
 
 import numpy as np
 
@@ -14,6 +15,12 @@ from .delivery_identity import delivery_filename
 from .wiserep import (_legacy_row, _safe_name, DEFAULT_SOURCE_GROUP, DEFAULT_PRIVATE_GROUPS,
                       DEFAULT_OBSERVERS, DEFAULT_REDUCERS)
 from .wiserep_tar import HEADER, DEFAULTS, primary_copy
+
+
+def designation_choices(name):
+    """Permit a reviewed AT/SN prefix change, retaining the target designation."""
+    match = re.fullmatch(r'(AT|SN)(\d{4}[a-z]+)', name)
+    return [name, ('SN' if match[1] == 'AT' else 'AT') + match[2]] if match else [name]
 
 
 def product_payload(path, result, night):
@@ -45,7 +52,11 @@ def product_payload(path, result, night):
                 fits_base64=base64.b64encode(binary.getvalue()).decode('ascii'),
                 ascii=text.getvalue(), row=row, quality=header['QUALITY'],
                 setup=' / '.join(str(header[k]) for k in ('GRISM', 'FILTER', 'SLIT')),
-                samples=int(good.sum()), omitted=int((~good).sum()))
+                samples=int(good.sum()), omitted=int((~good).sum()),
+                original_object=header['OBJECT'], original_origin=header.get('ORIGOBJ', header['OBJECT']),
+                target_keys=[key for key in ('TARGET', 'ESO OBS TARG NAME') if key in header],
+                name_variants={name: delivery_filename(path, header, name)
+                               for name in designation_choices(header['OBJECT'])})
 
 
 def render_delivery(page, revision, run, manuals=()):
@@ -73,6 +84,7 @@ def render_delivery(page, revision, run, manuals=()):
     ordered = sorted(groups.values(), key=source_order)
     for i, group in enumerate(ordered):
         group['id'] = str(i)
+        group['names'] = designation_choices(group['object'])
     config = dict(night=page.night, revision=revision.name, header=HEADER, defaults=DEFAULTS,
                   groups=ordered)
     rows = []
@@ -85,7 +97,14 @@ def render_delivery(page, revision, run, manuals=()):
         options = ('<option value="">Do not export</option><option value="public">Public</option>'
                    '<option value="private">Private</option>')
         disabled = '' if products else ' disabled'
-        rows.append(f'<tr><th scope="row">{escape(group["object"])}</th><td>{len(products)}</td>'
+        name_control = escape(group['object'])
+        if len(group['names']) > 1:
+            name_control = (f'<select data-delivery-name="{group["id"]}"'
+                f' aria-label="Source name for {escape(group["object"], quote=True)}">' +
+                ''.join(f'<option value="{escape(name, quote=True)}">{escape(name)}</option>'
+                        for name in group['names']) + '</select>' +
+                f'<small data-original-name="{group["id"]}" hidden>Reduced as {escape(group["object"])}</small>')
+        rows.append(f'<tr><th scope="row">{name_control}</th><td>{len(products)}</td>'
                     f'<td>{escape(description)}</td><td><select data-delivery-type="{group["id"]}"'
                     f' aria-label="Spectrum type for {escape(group["object"], quote=True)}"{disabled}>'
                     '<option value="Object">Object</option><option value="Host">Host</option></select></td>'
@@ -99,6 +118,13 @@ def render_delivery(page, revision, run, manuals=()):
         'count-only and failed products are excluded.</p>'
         '<div class="table-wrap"><table><thead><tr><th>Target</th><th>Spectra</th><th>Available setups</th>'
         '<th>Spectrum type</th><th>Delivery</th></tr></thead><tbody>' + ''.join(rows) + '</tbody></table></div>'
+        '<p class="caption">After reviewing a classification, choose the AT or SN source name above. '
+        'The chosen name is used in delivery filenames, FITS headers and the upload table. '
+        'Reduction records and plot labels retain their original names. This does not register a name with TNS.</p>'
+        '<div id="delivery-identity" class="delivery-fields" hidden>'
+        '<label>Name reviewer<input name="delivery-identity-reviewer" autocomplete="off"></label>'
+        '<label>Classification reference or review note<input name="delivery-identity-evidence" autocomplete="off"></label>'
+        '</div><p id="delivery-name-status" class="caption" role="status" aria-live="polite"></p>'
         '<details class="delivery-attribution" open><summary>Observer / reducer names and delivery details</summary>'
         '<div class="delivery-fields">'
         '<label>Observer names<input name="delivery-observers" autocomplete="off"'
@@ -115,7 +141,7 @@ def render_delivery(page, revision, run, manuals=()):
         'Both groups default to ePESSTO+ for this programme. '
         'Change them only for a different collaboration; private groups apply only to private exports.</p></details>'
         '<label class="delivery-confirm"><input name="delivery-reviewed" type="checkbox"> '
-        'I have reviewed the selected spectra and their public/private settings.</label>'
+        'I have reviewed the selected spectra, source names and public/private settings.</label>'
         '<div class="delivery-actions"><button type="button" id="delivery-build">Prepare public / private tarballs</button>'
         '<button type="button" id="delivery-clear">Reset delivery defaults</button></div>'
         '<p id="delivery-status" role="status" aria-live="polite">No spectra selected.</p>'

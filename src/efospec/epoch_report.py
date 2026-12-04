@@ -364,7 +364,7 @@ class EpochPage:
             content+='<p>'+self.download(path,'Fit measurements and provenance')+'</p></details>'
         return content
 
-    def qc(self, revision, run):
+    def qc(self, revision, run, retained=()):
         packets = {}
         # Current QC wins; retained original packets supply reviewed experiments.
         for folder in [self.root/'QC', revision/'QC']:
@@ -478,7 +478,7 @@ class EpochPage:
                     + _table(['Candidate', 'Raw x', 'Degree', 'Background x bands', 'Valid spectrum'], rows)
                     + '<div class="qc-plots">'+''.join(background_cards)+'</div></article>')
         from .catalogue_report import catalogue_qc
-        sections.extend(catalogue_qc(self, run))
+        sections.extend(catalogue_qc(self, run, retained))
         from .report_evidence import background_evidence
         return (host_notice+self.trace_geometry_review(revision)+''.join(html for _, html in sorted(sections, key=lambda item:item[0])) or '<p>No potential-host or redshift evidence is available for this revision.</p>',
                 background_evidence(run)+''.join(backgrounds)+self.local_background_checks(revision,run))
@@ -824,14 +824,15 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     from .typing_report import records_for_run, HOST_CSS
     page.typing_run = revision/'reduction'
     page.typing_annotations = records_for_run(page.typing_run) if (page.typing_run/'typing-metadata.json').exists() else {}
-    from .redshift_report import load_redshifts,redshift_section
+    from .redshift_report import load_redshifts,retained_redshifts,redshift_section
     from .manual_recovery_report import selected_manual_recoveries
     manuals=selected_manual_recoveries(revision/'reduction')
     from .retained_reductions import retained_reductions, save_report_products
     retained=retained_reductions(page,revision,run)
     redshifts=load_redshifts(page,revision/'reduction',rescue_path if rescue else None,manuals=[p for p,_ in manuals])
+    redshifts=retained_redshifts(page,retained,redshifts)
     page.redshift_records=redshifts
-    qc, background = page.qc(revision, run)
+    qc, background = page.qc(revision, run, retained)
     if rescue:
         audit=page.read(rescue_path/'verification.json')
         if audit and (audit.get('run_sha256')!=sha256(rescue_path/'run.json') or audit.get('status')!='passed'):
@@ -918,8 +919,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     from .slack_report import render_slack
     sharing_groups = [*reversed(manuals), *([(rescue_path, rescue)] if rescue else []),
                       (revision/'reduction', run), *retained]
-    titles.insert(1, ('delivery', 'Science Products (for TNS uploads)'))
-    content.insert(1, render_delivery(page, revision, run, [*retained,*manuals])
+    titles.append(('delivery', 'Science Products (for TNS uploads)'))
+    content.append(render_delivery(page, revision, run, [*retained,*manuals])
                    + render_astronote(night, page.read(revision/'observing-log.json').get('frames', []), sharing_groups)
                    + render_slack(page, revision, sharing_groups, output_dir=destination.parent))
     sections = ''.join(f'<section class="target" id="{anchor}"><h2>{title}</h2>{body}</section>'

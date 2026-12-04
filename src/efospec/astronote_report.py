@@ -34,15 +34,19 @@ Abstract:
 {{REDUCED_SAMPLE_SUMMARY}} {{OPTIONAL_NOTABLE_RESULT_OR_UNRESOLVED_OBJECTS}}
 
 Body:
-ePESSTO+, the advanced Public ESO Spectroscopic Survey for Transient Objects (Smartt et al. 2015, 2015A&A...579A..40S), reports the following transient classifications.
+ePESSTO+, the advanced Public ESO Spectroscopic Survey for Transient Objects (Smartt et al. 2015, 2015A&A...579A..40S), reports the following supernova classifications.
 
-Targets were supplied by ATLAS (Smith et al. 2020, 2020PASP..132h5002S), the Zwicky Transient Facility (ZTF; Bellm et al. 2019, 2019PASP..131a8002B), and GOTO (Steeghs et al. 2022, 2022MNRAS.511.2405S), with alerts distributed through Lasair (Williams et al. 2024, 2024RASTI...3..362W) and ALeRCE (Förster et al. 2021, 2021AJ....161..242F).
+{{KEEP_ONLY_THE_FEEDING_SURVEYS_AND_BROKERS_RELEVANT_TO_THE_REPORTED_OBJECTS}}
 
-Observations were performed on the ESO New Technology Telescope (NTT) at La Silla on the night of {{OBSERVING_NIGHT}}, using EFOSC2 and {{RECORDED_SETUPS}}. Classifications were obtained using SNID-SAGE (Stoppa & Smartt 2026, 2026MNRAS.549g1066S) and NGSF (Next Generation SuperFit; https://github.com/oyaron/NGSF).
+Targets were supplied by the Pan-STARRS Survey for Transients (Chambers et al. 2016, 2016arXiv161205560C), the ATLAS survey (Smith et al. 2020, 2020PASP..132h5002S), the Zwicky Transient Facility (ZTF; Bellm et al. 2019, 2019PASP..131a8002B), with its data stream processed through the Lasair broker (Williams et al. 2024, 2024RASTI...3..362W) and the ALeRCE broker (Förster et al. 2021, 2021AJ....161..242F), the All Sky Automated Survey for SuperNovae (ASAS-SN; Shappee et al. 2014, 2014ApJ...788...48S), the PMO-Tsinghua Transient Survey (PTSS), the Gravitational-wave Optical Transient Observer survey (GOTO; Steeghs et al. 2022, 2022MNRAS.511.2405S), and the ESA Gaia Photometric Science Alerts Team DPAC.
 
-The reduced spectra and diagnostic plots are available in the accompanying EFOSpec nightly reduction log.
+{{KEEP_ONLY_THE_SETUPS_AND_CLASSIFICATION_PROGRAMS_USED_FOR_THE_REPORTED_OBJECTS}}
 
-The objects and their classification details are listed in the Related Objects table below.
+Observations were performed on the ESO New Technology Telescope (NTT) at La Silla on the night of {{OBSERVING_NIGHT}}, using EFOSC2 and {{RECORDED_SETUPS}}. Classifications were obtained using SNID (Blondin & Tonry 2007, 2007ApJ...666.1024B), SNID-SAGE (Stoppa & Smartt 2026, 2026MNRAS.549g1066S), GELATO (Harutyunyan et al. 2008, 2008A&A...488..383H), Superfit (Howell et al. 2005, 2005ApJ...634.1190H), and NGSF (Next Generation SuperFit; AstroNote 2022-191; Howell et al. 2005, 2005ApJ...634.1190H).
+
+{{SPECTRA_AVAILABILITY_STATEMENT_AFTER_VERIFYING_WISEREP_AND_TNS_ACCESS}}
+
+The classified objects are listed in the Related Objects table below.
 
 Related Objects (tab-separated; one reviewed object per row):
 Catalog\tName\tReported RA\tReported DEC\tReported Obj-Type\tReported Redshift\tHost Name\tHost Redshift\tSource\tPhase (days)\tRemarks
@@ -101,13 +105,14 @@ this is not a verified complete builder-membership list.</p>
 <li>The automatic total counts unique reduced SN/AT targets, not exposures or reviewed spectral classes.
 SN/AT are catalogue designations; add the reviewed subtype breakdown yourself. Report unresolved spectra separately.
 Remove the optional abstract sentence if unnecessary; explain any follow-up request.</li>
-<li>ATLAS, ZTF, GOTO, Lasair and ALeRCE are prefilled drafting defaults. Remove providers that did not contribute to this report. Reference list: ZTF (Bellm et al. 2019, 2019PASP..131a8002B);
-Lasair (Williams et al. 2024, 2024RASTI...3..362W); GOTO (Steeghs et al. 2022,
-2022MNRAS.511.2405S); ATLAS (Smith et al. 2020, 2020PASP..132h5002S);
-ALeRCE (Förster et al. 2021, 2021AJ....161..242F).
-A survey alias alone does not identify the supplying broker.</li>
-<li>SNID-SAGE and NGSF are prefilled at your request. Retain the methods actually used
-for the submitted classifications; these defaults do not certify completed fitting.</li>
+<li>The survey and broker paragraph supplies reference options from the collaboration template,
+not verified contributors for this night. Keep only the relevant Pan-STARRS, ATLAS, ZTF,
+ASAS-SN, PTSS, GOTO and Gaia clauses. Retain Lasair or ALeRCE only when the supplying
+broker is established; a survey alias alone does not identify it.
+The supplied ALeRCE bibcode gives the publication year 2021, used here consistently.</li>
+<li>The classifier paragraph likewise supplies options: SNID, SNID-SAGE, GELATO,
+Superfit and NGSF. Keep only programs actually used for the submitted classifications.
+A listed program or an automated fit does not certify a reviewed classification.</li>
 <li>Grism, filter, slit and detector binning come from the observing log. Setups with
 no selected reduced transient spectrum are marked explicitly. Standard-star-only setups
 are omitted. No wavelength coverage or resolution is inferred from a grism number.
@@ -124,7 +129,7 @@ The tab-separated rows are a drafting aid, not a verified TNS upload format.</li
 For luminosity claims, state the band, photometry and redshift basis. Preserve
 uncertainties and the reviewed spectrum's limitations.</li>
 <li>State that spectra are available from WISeREP and TNS only after verifying
-public access. Otherwise describe their actual submission status.
+public access. Once verified, replace the availability placeholder with: “The classification spectra and additional details can be obtained from http://www.pessto.org (via WISeREP) and the IAU Transient Name Server.” Otherwise describe their actual submission status.
 Copying this draft does not upload spectra or publish a classification.</li>
 </ul>
 <p>Style references:
@@ -198,7 +203,7 @@ def render_astronote(night, frames=(), groups=()):
         '<style>' + CSS + '</style><div id="astronote">'
         '<h3>TNS AstroNote draft</h3>'
         '<p>Edit the draft below, replace the {{placeholders}}, and copy it to TNS. '
-        'The date, authors, reduced-target counts and recorded setups are filled in. Remove unused provider and classifier defaults; review the scientific results. '
+        'The date, authors, reduced-target counts and recorded setups are filled in. The survey and classifier paragraphs are reference options, not verified usage; prune them and verify spectrum availability before submission. '
         'Edits stay in this page until you reload or close it. Copy them before leaving.</p>'
         '<label for="astronote-text">AstroNote draft text</label>'
         '<textarea id="astronote-text" rows="24" spellcheck="false" autocomplete="off">'

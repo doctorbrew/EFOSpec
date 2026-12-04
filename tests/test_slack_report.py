@@ -326,3 +326,18 @@ def test_local_completion_populates_already_open_log(classified_night, tmp_path)
         with pytest.raises(ValueError, match='displayed spectra changed'):
             refresh(root, external)
         browser.close()
+
+
+def test_combined_nightly_campaign_supersedes_preserved_split_campaigns(classified_night):
+    import shutil
+    project, root, product, campaign, _ = classified_night
+    combined=root/'classifications'
+    for child in campaign.iterdir():
+        if child.is_dir():shutil.copytree(child,combined/child.name)
+        else:shutil.copy2(child,combined/child.name)
+    save(combined/'sources.json', {'campaigns':[str(campaign)]})
+    before=sha256(product)
+    build_epoch_page('2026-10-28',project)
+    options=payload(root)['rows'][0]['engines']['ngsf']
+    assert len(options)==1 and options[0]['run'].startswith('classifications:')
+    assert campaign.is_dir() and sha256(product)==before

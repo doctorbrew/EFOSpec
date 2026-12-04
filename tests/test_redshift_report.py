@@ -173,3 +173,36 @@ def test_catalogue_summary_uses_nearest_galaxy_without_borrowing_redshift():
     page=SimpleNamespace(redshift_records={'yes':dict(object='SN',raw='/data/science.fits'),
         'wrong':dict(object='SN',raw='/data/other.fits')})
     assert list(field_redshifts(page,field))==['yes']
+
+
+def test_retained_2d_evidence_requires_same_product_and_unchanged_files(tmp_path):
+    from efospec.epoch_report import EpochPage
+    from efospec.redshift_report import retained_redshifts
+    from efospec.inventory import sha256
+    root=tmp_path/'2026-12-03';folder=root/'nightly/old/reduction';folder.mkdir(parents=True)
+    (folder/'run.json').write_text('{}')
+    evidence=folder.parent/'QC/redshifts-old';evidence.mkdir(parents=True)
+    record={'object':'ATtest','spectral':{'status':'no_reliable_line_system'}}
+    for key in ('raw','product','images','diagnostic_arrays'):
+        path=folder/key;path.write_bytes(key.encode());record[key]=str(path);record[key+'_sha256']=sha256(path)
+    query=evidence/'NED.json';query.write_text('{}')
+    record['ned']={'query_file':str(query),'query_sha256':sha256(query)}
+    figure=evidence/'2d.jpg';figure.write_bytes(b'unchanged saved diagnostic')
+    record['figures']={str(figure):sha256(figure)}
+    packet=evidence/'record.json';packet.write_text(json.dumps(record))
+    manifest={'night':'2026-12-03','status':'complete',
+              'parent_run_sha256':{str(folder/'run.json'):sha256(folder/'run.json')},
+              'results':[{'raw':record['raw'],'path':str(packet),'sha256':sha256(packet)}]}
+    (evidence/'redshifts.json').write_text(json.dumps(manifest))
+    row={k:record[k] for k in ('raw','product','images')};retained=[(folder,{'results':[row]})]
+    page=EpochPage(root)
+    result=retained_redshifts(page,retained,{})
+    assert result['raw']['spectral']['status']=='no_reliable_line_system'
+    assert result['raw']['figures']==record['figures']
+    assert result['raw']['retained_from']==str(folder)
+    current={'raw':{'current':'takes precedence'}}
+    assert retained_redshifts(page,retained,current)==current
+    assert retained_redshifts(page,[(folder,{'results':[dict(row,product=str(folder/'other'))]})],{})=={}
+    figure.write_bytes(b'changed')
+    with pytest.raises(ValueError,match='redshift figure changed'):
+        retained_redshifts(page,retained,{})

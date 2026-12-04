@@ -3,6 +3,7 @@
 #delivery-export .delivery-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:16px 0}
 #delivery-export .delivery-fields label{display:flex;flex-direction:column;gap:5px}#delivery-export input{min-width:0}
 #delivery-export th[scope=row]{text-transform:none;font:inherit;font-weight:600;letter-spacing:normal;background:transparent}
+#delivery-export [hidden]{display:none!important}#delivery-export [data-original-name]{display:block;font-size:12px;font-weight:400;color:#616a61;margin-top:5px}
 #delivery-export .delivery-confirm{display:flex;align-items:flex-start;gap:8px;margin:16px 0}#delivery-export .delivery-confirm input{flex-shrink:0;margin-top:5px}
 #delivery-export .delivery-actions,#delivery-downloads{display:flex;flex-wrap:wrap;gap:12px}#delivery-downloads a{display:inline-block;border:1px solid #244d3d;padding:10px;border-radius:5px;overflow-wrap:anywhere}
 #delivery-export .delivery-error{color:#b42318}#delivery-export :focus-visible{outline:3px solid #a78d63;outline-offset:3px}
