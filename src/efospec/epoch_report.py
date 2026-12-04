@@ -58,7 +58,7 @@ class EpochPage:
         if not path.is_file():
             return ''
         mime = {'.json':'application/json', '.csv':'text/csv', '.asci':'text/plain',
-                '.log':'text/plain', '.pdf':'application/pdf'}.get(path.suffix, 'application/octet-stream')
+                '.log':'text/plain', '.pdf':'application/pdf', '.html':'text/html'}.get(path.suffix, 'application/octet-stream')
         return f'<a download="{_text(filename or path.name)}" href="{self.data(path, mime)}">{_text(label)}</a>'
 
     def figure(self, path, title, *, full_width=False, aspect_ratio=None):
@@ -707,7 +707,11 @@ class EpochPage:
         content += '<details><summary>Download logs</summary>'
         content += ('<ul>'+''.join('<li>'+d+'</li>' for d in downloads if d)+'</ul>'
                     if any(downloads) else '<p>No saved logs.</p>')
-        return content+'</details>'
+        content += '</details>'
+        if getattr(self, 'documentation_root', None) is not None:
+            from .manual_report import reduction_manuals
+            content += reduction_manuals(self, revision, self.documentation_root)
+        return content
 
 
 SCRIPT = """
@@ -800,6 +804,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         elif selected.is_relative_to(legacy/'efosc'):
             root = legacy/'efosc'
     page = EpochPage(root)
+    page.documentation_root = Path(project_root).resolve()
     if revision_dir is None:
         pointer = page.read(root/'nightly/current.json')
         revision = (root/'nightly'/pointer.get('revision', '')).resolve()
