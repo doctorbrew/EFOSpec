@@ -1,0 +1,44 @@
+"""Presentation revisions must not outlive their scientific parent evidence."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import numpy as np
+import pytest
+from efospec.inventory import sha256
+from efospec.report_display import display_figures
+
+
+def test_display_revision_is_bound_to_evidence_and_figure_bytes(tmp_path):
+    root=tmp_path/'2026-12-03'/'efospec';qc=root/'QC';qc.mkdir(parents=True)
+    evidence=qc/'result.json';evidence.write_text('{}')
+    figure=qc/'new.jpg';figure.write_bytes(b'figure')
+    page=SimpleNamespace(root=root,night='2026-12-03')
+    original={'old.jpg':'saved-hash'}
+    pointer=dict(night=page.night,redshift={str(evidence):dict(parent_sha256=sha256(evidence),
+        figures={str(figure):sha256(figure)})})
+    (qc/'report-display-current.json').write_text(json.dumps(pointer))
+    assert display_figures(page,'redshift',evidence,original)=={str(figure):sha256(figure)}
+    figure.write_bytes(b'changed')
+    with pytest.raises(ValueError,match='Display figure changed'):
+        display_figures(page,'redshift',evidence,original)
+    evidence.write_text('{"new_attempt": true}')
+    assert display_figures(page,'redshift',evidence,original)==original
+
+
+@pytest.mark.parametrize('candidate',[False,True])
+def test_redshift_layout_retains_overview_and_only_adds_reported_line_candidate(tmp_path,monkeypatch,candidate):
+    from efospec import redshift_plots
+    wave=np.linspace(6000,7000,101);x=np.arange(60)
+    extracted=dict(wave_vacuum=wave,counts=np.ones(101),sigma=np.ones(101),
+        spatial_pixel=x,trace=np.full(101,30),rectified_sky_subtracted=np.ones((101,60)))
+    group=dict(group='OIII',snr=9,wave=wave[10:20],counts=np.ones(10),sigma=np.ones(10),model=np.ones(10))
+    record=dict(object='ATtest',spectral=dict(status='candidate' if candidate else 'no_reliable_line_system',
+        z=.1 if candidate else None,solutions=[dict(groups=[group],consistent_groups=['OIII'])]))
+    def inspect(fig,*args,**kwargs):
+        assert len(fig.axes)==(4 if candidate else 2)
+        assert fig.axes[0].get_xlim()==fig.axes[1].get_xlim()==(6000,7000)
+        assert '2D emission search' in fig.axes[1].get_title()
+        return tmp_path/'figure'
+    monkeypatch.setattr(redshift_plots,'save_qc',inspect)
+    monkeypatch.setattr(redshift_plots,'sha256',lambda p:'test')
+    redshift_plots.plot_redshift(record,extracted,tmp_path)

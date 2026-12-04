@@ -30,13 +30,13 @@ def _evidence_norm(image):
 def plot_redshift(record, extracted, directory):
     spectral=record['spectral'];solutions=spectral.get('solutions',[])
     wave=extracted['wave_vacuum'];flux=extracted['counts'];error=extracted['sigma']
-    if solutions:
+    if solutions and spectral.get('z') is not None:
         solution=solutions[0]
         groups=sorted([g for g in solution['groups'] if g['group'] in solution['consistent_groups']],
                       key=lambda g:g['snr'],reverse=True)[:3]
     else:groups=[]
-    fig=plt.figure(figsize=(19,15 if groups else 10))
-    grid=fig.add_gridspec(3 if groups else 2,3,hspace=.6,wspace=.4)
+    fig=plt.figure(figsize=(19,20 if groups else 10))
+    grid=fig.add_gridspec(4 if groups else 2,3,hspace=.6,wspace=.4)
     ax=fig.add_subplot(grid[0,:]);ax.plot(wave,flux,color=COLORS[0],lw=.8)
     ax.fill_between(wave,flux-error,flux+error,color=COLORS[0],alpha=.15)
     finite=flux[np.isfinite(flux)]
@@ -58,14 +58,22 @@ def plot_redshift(record, extracted, directory):
             detail+=' / provisional Halpha+[N II] complex'
     ax.set_title(record['object']+' / '+detail)
     x=extracted['spatial_pixel'];trace=extracted['trace']+x[0]
+    ax=fig.add_subplot(grid[1,:]);columns=abs(x-np.median(trace))<=30
+    image=extracted['rectified_sky_subtracted'][:,columns].T
+    ax.pcolormesh(wave,x[columns],image,shading='nearest',cmap=EVIDENCE_CMAP,
+                  norm=_evidence_norm(image),rasterized=True)
+    ax.plot(wave,trace,color=COLORS[1],ls='--',lw=1)
+    ax.set_xlim(wave.min(),wave.max())
+    ax.set_xlabel(r'Observed vacuum wavelength ($\mathrm{\AA}$)');ax.set_ylabel('Spatial pixel (raw -99)')
+    ax.set_title('2D emission search near the selected trace')
     for i,group in enumerate(groups):
-        ax=fig.add_subplot(grid[1,:] if len(groups)==1 else grid[1,i]);w=np.array(group['wave']);f=np.array(group['counts']);e=np.array(group['sigma'])
+        ax=fig.add_subplot(grid[2,:] if len(groups)==1 else grid[2,i]);w=np.array(group['wave']);f=np.array(group['counts']);e=np.array(group['sigma'])
         ax.plot(w,f,color=COLORS[0],lw=1.2);ax.fill_between(w,f-e,f+e,color=COLORS[0],alpha=.2)
         ax.plot(w,group['model'],color=COLORS[1],lw=2)
         ax.set_title(group['group']+f" / line SNR {group['snr']:.1f}")
         ax.set_xlim(w.min(),w.max());ax.set_ylabel('Counts (electrons)' if i==0 else '')
         ax.set_xlabel(r'Vacuum wavelength ($\mathrm{\AA}$)')
-        image_ax=fig.add_subplot(grid[2,:] if len(groups)==1 else grid[2,i]);rows=(wave>=w.min())&(wave<=w.max())
+        image_ax=fig.add_subplot(grid[3,:] if len(groups)==1 else grid[3,i]);rows=(wave>=w.min())&(wave<=w.max())
         columns=abs(x-np.median(trace[rows]))<=30
         image=extracted['rectified_sky_subtracted'][np.ix_(rows,columns)].T
         image_ax.pcolormesh(wave[rows],x[columns],image,shading='nearest',cmap=EVIDENCE_CMAP,
@@ -79,14 +87,6 @@ def plot_redshift(record, extracted, directory):
             low,high=ax.get_ylim();ax.set_ylim(low,high+.45*(high-low))
             for axis in (ax,image_ax):
                 mark_halpha_blend(axis,group['observed_vacuum_angstrom'])
-    if not groups:
-        ax=fig.add_subplot(grid[1,:]);columns=abs(x-np.median(trace))<=30
-        image=extracted['rectified_sky_subtracted'][:,columns].T
-        ax.pcolormesh(wave,x[columns],image,shading='nearest',cmap=EVIDENCE_CMAP,
-                      norm=_evidence_norm(image),rasterized=True)
-        ax.plot(wave,trace,color=COLORS[1],ls='--',lw=1)
-        ax.set_xlabel(r'Observed vacuum wavelength ($\mathrm{\AA}$)');ax.set_ylabel('Spatial pixel (raw -99)')
-        ax.set_title('2D emission search near the selected trace')
     stem=save_qc(fig,directory,'redshift',record['object']);plt.close(fig)
     paths=[stem.with_suffix(s) for s in ('.pdf','.jpg')]+[Path(directory)/'redshift.png']
     return {str(p):sha256(p) for p in paths}

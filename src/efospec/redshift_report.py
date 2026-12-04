@@ -128,14 +128,13 @@ def redshift_section(page, records, *, include_intro=True):
     from .naming import source_order
     for record in sorted(records.values(),key=source_order):
         spectral=record['spectral'];cells=redshift_cells(record)
-        title=record['object']+' / Redshift evidence';anchor='redshift-'+Path(record['raw']).stem
-        figures=[Path(p) for p in record['figures'] if p.endswith('.jpg')]
+        title=record['object']+' / Host Emission Lines or Redshift from NED';anchor='redshift-'+Path(record['raw']).stem
+        from .report_display import display_figures
+        saved_figures=display_figures(page, 'redshift', record['record_path'], record['figures'])
+        figures=[Path(p) for p in saved_figures if p.endswith('.jpg')]
         links=[page.download(Path(record['record_path']),'Measurements and provenance')]
-        links.extend(page.download(Path(p),'Figure PDF') for p in record['figures'] if p.endswith('.pdf'))
+        links.extend(page.download(Path(p),'Figure PDF') for p in saved_figures if p.endswith('.pdf'))
         content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
-        if record.get('retained_from'):
-            detail=(' A new line fit is saved separately; the spectrum is unchanged.' if record.get('refinement_parent') else ' No new line fit was performed.')
-            content+='<p class="caption">Saved 2D evidence retained with its unchanged spectrum from '+escape(str(Path(record['retained_from']).relative_to(page.root)))+'.'+detail+'</p>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
         if spectral['status']=='reduction_unavailable':
             content+='<p class="qc-status-bad">Spectral search blocked: '+escape(spectral['reason'])+'.</p>'

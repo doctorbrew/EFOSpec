@@ -26,7 +26,7 @@ def plot_comparison(arrays, result, background, curves, directory):
     display = np.where(good, arrays['data']-background, np.nan)
     use = abs(w-centre)<180
     apertures = result['apertures_raw_half_open']; sky = result['sky_bands_raw_half_open']
-    fig, ax = plt.subplots(1,3,figsize=(25,7),layout='constrained')
+    fig, ax = plt.subplots(1,2,figsize=(20,8),layout='constrained')
     vmax = max(1., float(np.nanpercentile(abs(display[use]),99)))
     mesh = ax[0].pcolormesh(w[use],x,display[use].T,cmap='RdBu_r',
         vmin=-vmax,vmax=vmax,rasterized=True,shading='auto')
@@ -41,27 +41,18 @@ def plot_comparison(arrays, result, background, curves, directory):
     limits = (sky[0][0]-5,sky[1][1]+5)
     ax[0].set(xlabel='Observed air wavelength (Angstrom)',ylabel='Raw spatial pixel',
               ylim=limits,title=result['object']+' / automatic regions')
-    on = abs(w-centre)<14
-    off = (abs(w-centre)>60)&(abs(w-centre)<100)
-    continuum = np.nanmedian(display[off],axis=0)
-    line = np.nanmean(display[on],axis=0)-continuum
-    ax[1].plot(x,continuum,color=colors[0],label='Continuum')
-    ax[1].plot(x,line,color=colors[1],label='Line excess')
-    for (a,b),c in zip(apertures,colors):
-        ax[1].axvspan(a-.5,b-.5,color=c,alpha=.12)
-    ax[1].set(xlim=limits,xlabel='Raw spatial pixel',ylabel='Electrons / pixel',title='Profile around the trace')
     for curve,c,label in zip(curves,colors,labels):
-        ax[2].errorbar(curve['wave'],curve['flux'],yerr=curve['sigma'],fmt='none',ecolor=c,alpha=.4,elinewidth=.7)
-        ax[2].plot(curve['wave'],curve['flux'],ls='none',marker='o',ms=5,mfc='white',mec=c,label=label)
-        ax[2].plot(curve['wave'],curve['model'],color=c,lw=2)
-    ax[2].set(xlim=(centre-130,centre+110),xlabel='Observed air wavelength (Angstrom)',
+        ax[1].errorbar(curve['wave'],curve['flux'],yerr=curve['sigma'],fmt='none',ecolor=c,alpha=.4,elinewidth=.7)
+        ax[1].plot(curve['wave'],curve['flux'],ls='none',marker='o',ms=5,mfc='white',mec=c,label=label)
+        ax[1].plot(curve['wave'],curve['model'],color=c,lw=2)
+    ax[1].set(xlim=(centre-130,centre+110),xlabel='Observed air wavelength (Angstrom)',
               ylabel='Aperture counts (electrons)',title=f'Conditional Halpha + [N II] / z = {z:.5f}')
-    low, high = ax[2].get_ylim()
-    ax[2].set_ylim(low, high+.45*(high-low))
+    low, high = ax[1].get_ylim()
+    ax[1].set_ylim(low, high+.45*(high-low))
     # Redshift vacuum rest wavelengths first, then convert to the displayed air
     # convention. Labels use the conventional rounded rest-air names.
     centres = vactoair(np.array([6549.86,6564.61,6585.27])*(1+z)*u.AA).value
-    for axis in (ax[0],ax[2]):
+    for axis in (ax[0],ax[1]):
         mark_halpha_blend(axis, centres)
     save_qc(fig,directory,'paired-trace',result['object'])
     plt.close(fig)
