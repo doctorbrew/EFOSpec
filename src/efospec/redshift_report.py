@@ -134,6 +134,7 @@ def redshift_section(page, records, *, include_intro=True):
         figures=[Path(p) for p in saved_figures if p.endswith('.jpg')]
         links=[page.download(Path(record['record_path']),'Measurements and provenance')]
         links.extend(page.download(Path(p),'Figure PDF') for p in saved_figures if p.endswith('.pdf'))
+        links.extend(page.download(Path(p),'Line-profile diagnostics') for p in saved_figures if p.endswith('redshift-profiles.json'))
         content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
         if spectral['status']=='reduction_unavailable':

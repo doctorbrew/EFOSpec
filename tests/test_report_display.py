@@ -35,10 +35,33 @@ def test_redshift_layout_retains_overview_and_only_adds_reported_line_candidate(
     record=dict(object='ATtest',spectral=dict(status='candidate' if candidate else 'no_reliable_line_system',
         z=.1 if candidate else None,solutions=[dict(groups=[group],consistent_groups=['OIII'])]))
     def inspect(fig,*args,**kwargs):
-        assert len(fig.axes)==(4 if candidate else 2)
+        assert len(fig.axes)==(3 if candidate else 2)
         assert fig.axes[0].get_xlim()==fig.axes[1].get_xlim()==(6000,7000)
-        assert '2D emission search' in fig.axes[1].get_title()
+        assert fig.axes[1].get_title()=='2D Emission near the Extracted Trace'
+        assert fig.axes[1].lines[0].get_linewidth()==3
         return tmp_path/'figure'
     monkeypatch.setattr(redshift_plots,'save_qc',inspect)
     monkeypatch.setattr(redshift_plots,'sha256',lambda p:'test')
     redshift_plots.plot_redshift(record,extracted,tmp_path)
+
+
+def test_supplemental_profiles_do_not_promote_weak_or_contaminated_lines(monkeypatch):
+    from copy import deepcopy
+    from efospec.redshift_plots import profile_groups
+    wave=np.linspace(4000,7500,500)
+    extracted=dict(wave_vacuum=wave,counts=np.ones(500),sigma=np.ones(500))
+    saved=dict(group='Halpha_NII',snr=25.9,model=[1,2,3])
+    spectral=dict(z=.02787,method_parameters=dict(nominal_fwhm_angstrom=35),
+        solutions=[dict(groups=[saved],consistent_groups=['Halpha_NII'])])
+    original=deepcopy(spectral)
+    def fit(w,f,e,z,name,fwhm):
+        assert name!='Halpha_NII'
+        assert np.isfinite(f).all() if name=='SII' else np.isnan(f).any()
+        return dict(group=name,snr={'OIII':2.1,'Hbeta':3.6,'SII':5.1}[name])
+    monkeypatch.setattr('efospec.host_redshift.fit_group',fit)
+    groups=profile_groups(spectral,extracted)
+    assert [g['group'] for g in groups]==['Halpha_NII','OIII','Hbeta','SII']
+    assert [g['group'] for g in groups if g['display_identified']]==['Halpha_NII']
+    assert groups[-1]['display_contaminated']
+    assert groups[0]['model']==saved['model']
+    assert spectral==original
