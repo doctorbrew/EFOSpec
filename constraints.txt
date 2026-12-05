@@ -1,0 +1,7 @@
+# Verified EFOSpec Python 3.11 / PypeIt 3 scientific stack.
+numpy==2.4.6
+scipy==1.17.1
+astropy==7.2.3
+matplotlib==3.11.2
+pypeit==3.0.0
+setuptools==80.9.0

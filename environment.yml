@@ -1,0 +1,12 @@
+# Dedicated EFOSpec runtime; development tools are installed separately.
+# Run from the repository root: conda env create -f environment.yml
+name: efospec
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - '-c constraints.txt'
+      - '-e .[rapid,plots,desktop]'

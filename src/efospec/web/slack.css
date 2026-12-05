@@ -1,0 +1,14 @@
+#slack-handover{margin-top:28px;padding-top:20px;border-top:1px solid #c2cabf}
+#slack-handover input,#slack-handover select,#slack-handover textarea,#slack-handover button{font:inherit;color:inherit;box-sizing:border-box;max-width:100%;border:1px solid #c2cabf;border-radius:5px;padding:8px;background:#fffef9}
+#slack-handover textarea{display:block;width:100%;resize:vertical;margin:8px 0 14px;line-height:1.55}
+#slack-handover label{display:block}#slack-handover input,#slack-handover select{width:100%;min-width:0;margin-top:5px}
+#slack-handover input[type=checkbox]{width:auto;margin:0 6px 12px 0}
+#slack-handover .slack-card{margin:18px 0;padding:16px;border:1px solid #d5d9cd;border-radius:8px;min-width:0}
+#slack-handover .slack-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#slack-handover .slack-match{margin:14px 0}#slack-handover .slack-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+#slack-handover button{cursor:pointer}#slack-handover button:disabled{opacity:.5;cursor:default}
+#slack-copy{background:#244d3d!important;color:#fffef9!important}
+#slack-handover :focus-visible{outline:3px solid #a78d63;outline-offset:3px}
+#slack-handover .slack-warning{color:#b42318;overflow-wrap:anywhere}#slack-handover summary{cursor:pointer}
+#slack-handover #slack-text{font-family:ui-monospace,monospace;font-size:13px;white-space:pre;overflow:auto}
+@media(max-width:800px){#slack-handover .slack-fields{grid-template-columns:1fr}#slack-handover .slack-card{padding:10px}}

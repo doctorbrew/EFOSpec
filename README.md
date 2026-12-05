@@ -1,312 +1,181 @@
-# Pipeline Installation Guide
+<img src="docs/brand/efospec-ntt-spectrum.png" alt="EFOSpec: stylized NTT enclosure above a spectral trace" width="580">
 
-This is the installation guide for the ePESSTO+ data-reduction pipeline, used to reduce data (photometry and spectroscopy) obtained with the New Technology Telescope (NTT).
-This new pipeline is compatible with Python 3 and 64bit archs, and finally solves the issues with the Mac M1 chip.
-Thanks to the community that has made IRAF compatible with the latest OS and computers.
+# EFOSpec — EFOSC2 spectroscopy with PypeIt
 
-**Thanks to Ken for pointing out that Iraf/Pyraf versions compatible with Python 3 existed. Thanks to Carys and Cosimo that helped test the new version of the pipeline and find solutions to different issues that were found.**
+[![python](https://img.shields.io/badge/python-3.11-blue)](environment.yml)
+[![build](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml/badge.svg?branch=master)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
+[![tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoctorbrew%2FEFOSpec%2Fbadges%2Ftests.json)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
+[![coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoctorbrew%2FEFOSpec%2Fbadges%2Fcoverage.json)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
 
-___
-## IRAF
+Reduce NTT/EFOSC2 spectra for ePESSTO with **PypeIt**, review extractions in the
+PySide6 desktop app, and share a saved nightly report. Legacy IRAF/PyRAF workflows
+remain available alongside the main Python pipeline.
 
-The installation instructions are taken from here: https://iraf-community.github.io/install.html.
-For more information about the latest release at the time I wrote this, check here: https://github.com/iraf-community/iraf/releases. If you are interested in the very latest release (v2.18), check https://iraf.noirlab.edu/release (note that this hasn't been tested with the pipeline!).
+## Three ways to reduce
 
-### System Requirements and Dependencies
+| Route | Use it for | Commands |
+| --- | --- | --- |
+| **EFOSpec / PypeIt — primary workflow** | Raw calibration, extraction, desktop review and nightly reports | `efospec night`, `efospec gui` |
+| IRAF/PyRAF — fast | A quick-look spectrum using archived calibrations | `PESSTOFASTSPEC` |
+| IRAF/PyRAF — full | Bias/flat/arc processing, interactive extraction and standard-based calibration | `PESSTOEFOSC2dSPEC`, then `PESSTOEFOSC1dSPEC` |
 
-The distributed binaries require the readline or libedit, curl, and
-expat libraries to be installed.
+**[Open the Reduction Manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html)** —
+all three routes, frame lists, IRAF keyboard shortcuts, inspection plots and
+WISeREP packaging. [Offline HTML/source](manual_pessto.html).
 
-On Debian and its derivatives (Ubuntu, Mint, Devuan, Raspbian etc.):
+IRAF routes use a separate PESSTO/PyRAF environment. The modernized legacy engine
+lives on [pyraf-pipeline](https://github.com/doctorbrew/EFOSpec/tree/pyraf-pipeline);
+keep its checkout beside EFOSpec. The PypeIt environment does not require IRAF.
 
-```code
-sudo apt install gcc make flex
-sudo apt install libcurl4-openssl-dev libexpat-dev libreadline-dev
+## PypeIt quick start
+
+```sh
+git clone https://github.com/doctorbrew/EFOSpec.git
+cd EFOSpec
+conda env create -f environment.yml
+conda activate efospec
 ```
 
-On Fedora and its derivatives (Redhat, Scientific Linux etc.)
+Uses Python 3.11 and PypeIt 3.0.0. Scientific plots also require LaTeX, `dvipng`
+and `type1cm`/`cm-super`. Retain the checkout for its calibration references.
+[Installation details](EFOSPEC.md) · [Existing-user migration](docs/guides/adoption.md).
 
-```code
-sudo dnf install gcc make perl flex
-sudo dnf install libcurl-devel expat-devel readline-devel
+Run one observing night at a time; replace the example date throughout:
+
+```sh
+efospec download 2024-11-14 --with-calibrations
+python scripts/01_log_epoch.py 2024-11-14
+python scripts/02_reduce_epoch.py 2024-11-14
+python scripts/03_report_epoch.py 2024-11-14
+efospec gui runs/2024-11-14/efospec
 ```
 
-On MacOS X, you need to have the XCode tools installed. If you
-haven't, you can install them with:
+Skip downloading if inputs are already present. ESO access uses `ESO_USERNAME`
+and `ESO_PASSWORD`, or `ESO_TOKEN`. Inspect the inventory before reducing.
+Run the report after a partial reduction (exit 1); resolve input/operational errors
+(exit 2). New reductions use same-night raw calibrations and standards.
 
-```code
-xcode-select --install
+For bounded response extrapolation and wider wavelength experiments, use
+[`efospec coverage-review`](docs/guides/reduction-cookbook.md#review-wider-spectral-coverage).
+These are separate, flagged provisional revisions; nightly coverage remains
+strict. The [detector-gain correction](docs/science/detector-gain.md) applies to
+fresh processing and requires rebuilding incompatible old masters/responses.
+
+Open `runs/2024-11-14/efospec/index.html`; share `index-portable.html` from the same
+folder as a standalone report. GUI edits create new revisions; publishing them
+to the nightly report requires the [reviewed-geometry workflow](docs/guides/epoch-workflow.md#gui-revisions-and-nightly-publication).
+
+## Restart a corrupt PypeIt reduction
+
+From the EFOSpec directory with `conda activate efospec`, stop pipeline jobs and
+close desktop reduction workers, then run:
+
+```sh
+# Show which PypeIt outputs would be moved, without changing any files.
+python scripts/cleanup_epoch.py 2024-11-14
+# Move all PypeIt outputs for this date into a recovery folder, preserving raw data and IRAF reductions.
+python scripts/cleanup_epoch.py 2024-11-14 --apply
+# Start a fresh reduction for this date using the original raw data.
+python scripts/reduce_epoch.py 2024-11-14
 ```
 
-Click "Install" to download and install Xcode Command Line Tools.
+The recovery copy is saved under
+`runs/DATE/archive/cleanup-TIMESTAMP-ID/efospec/`; no products are deleted and
+no disk space is reclaimed. Other observing dates are unchanged.
+Equivalent command: `efospec cleanup-night DATE` (add `--apply` to move files).
+See [lock handling and recovery instructions](docs/guides/epoch-workflow.md#clean-restart-after-a-corrupt-reduction).
 
-### Compile the Sources
+## Files and outputs
 
-The source distribution file is built as a tarball with the package
-name and version as base directory. Thus, distribution files can be
-unpacked with the command
+[Open published nightly logs, IRAF comparisons and Spectypus fitting logs](OUTPUTS_PIPELINE.md).
 
-```code
-tar zxf /<path>/iraf-2.17.tar.gz
-cd iraf-2.17/
+[Package reviewed spectra for WISeREP](docs/guides/wiserep-delivery.md) using
+`python scripts/package_wiserep.py`: separate public/private `.tgz` files with FITS,
+ASCII, metadata and optional related files. Packaging does not upload data.
+
+| Location | Contents |
+| --- | --- |
+| `data/DATE/` | Original inputs |
+| `runs/DATE/efospec/` | PypeIt reductions, calibrations, QA, logs and HTML |
+| `runs/DATE/pyraf/` | IRAF working copies, products, lists and logs |
+| `runs/development/` | Temporary build/test staging, created only when needed |
+| `runs/publication/` | Temporary publishing copies, created only when needed |
+| `runs/archive/` | Retained maintenance evidence and receipts |
+
+Original inputs and previous revisions are preserved. Local observing data and
+outputs are ignored by Git. Code lives in `src/efospec/`; `trunk/` retains the
+legacy engine and reference calibrations. **All generated outputs use `runs/`;
+there is no separate `outputs/` folder.** See the [repository layout](docs/repository-layout.md).
+
+## Create the public and private upload tarballs
+
+Open the [2026-11-10 observing log](https://doctorbrew.github.io/EFOSpec/2026-11-10/#delivery),
+or a newly generated local `runs/YYYY-MM-DD/efospec/index.html`. **Science delivery**
+is directly below the observing log:
+
+1. Choose **Public**, **Private**, or **Do not export** for each target, and check
+   **Object / Host**. The choice covers all eligible setups listed for that target.
+2. Open **Observer / reducer names and delivery details**. Enter names, the UTC
+   reduction date. Source and private groups are prefilled with **ePESSTO+**;
+   private spectra also need an embargo end. Both group fields remain editable.
+3. Confirm your review, click **Prepare public / private tarballs**, then download
+   each populated archive. Observer/reducer names go into both the FITS headers
+   and the upload table. Choices start unset and are cleared on reload.
+
+This works offline, uses saved flux products and performs no upload. Standards,
+count-only and failed products are excluded. Private delivery settings do not
+make a publicly hosted observing log private. Use a local report for unpublished data.
+
+For a saved review manifest and audit files, use the command line in the `efospec`
+environment. Select the accepted PypeIt-derived `_f.fits`
+products from one revision; replace the paths below with your selected files:
+
+```sh
+python scripts/package_wiserep.py init 2026-11-10 \
+  runs/2026-11-10/efospec/nightly/REVISION/reduction/products/TARGET1_f.fits \
+  runs/2026-11-10/efospec/nightly/REVISION/reduction/products/TARGET2_f.fits \
+  --output runs/2026-11-10/efospec/delivery-review.json
 ```
 
-In the source directory, execute the install script to create needed
-links:
+Edit the JSON: set each spectrum's `visibility` to `public` or `private`, fill
+observer/reducer attribution and review fields, and supply the private embargo
+end time. Source group defaults to **ePESSTO+**; private entries without an override
+inherit **ePESSTO+** from `private_defaults.associated_groups`. Public entries keep
+`associated_groups: []`. Confirm the exact product hashes and review/release flags.
+Then one command builds both tarballs and checks their contents:
 
-```code
-./install 		# execute the install script
+```sh
+python scripts/package_wiserep.py build \
+  runs/2026-11-10/efospec/delivery-review.json \
+  runs/2026-11-10/efospec/delivery/review-001
+
+python scripts/package_wiserep.py validate \
+  runs/2026-11-10/efospec/delivery/review-001/*.tgz
 ```
 
-The script will prompt you for the path to the default image 
-directory, the cache directory and the binary files directory.
-Usually, you can everywhere use the default settings when asked from 
-the install script. You will need to include the binary files 
-directory in your PATH before proceeding to the `<make>` step. 
-The iraf command shortcut also needs to be added.
-In BASH this can be done with the command:
-
-```code
-export PATH=/path/to/iraf/bin/:$PATH
-export iraf=/path/to/iraf/
-```
-
-where `</path/to/iraf/bin/>` is the binary files path specified to 
-the install script and `</path/to/iraf/>` where iraf is installed.
-
-Now you can configure the system for the proper architecture and build:
-
-```code
-make <arch>
-make sysgen 2>&1 | tee build.log  # this takes some time (~17 min. for me) and prints lots of warnings
-```
-
-For `<arch>`, use the proper IRAF architecture name:
-
-`<arch>`   | Operating system | Supported CPU types
------------|------------------|---------------------------------------
-`linux64`  | Linux 64 bit     | x86_64, arm64, mips64, ppc64, riscv64, alpha
-`linux`    | Linux 32 bit     | i386, x32, arm, mips
-`macos64`  | macOS 64 bit     | arm64
-`macintel` | macOS 64 bit     | x86_64
-`macosx`   | macOS 32 bit     | i386
-`freebsd64`| FreeBSD 64 bit   | x86_64
-`freebsd`  | FreeBSD 32 bit   | i386, arm
-`hurd`     | GNU HURD 32 bit  | i386
-
-Note that Cygwin and big endian architectures like macosx/ppc are not
-supported anymore.
-
-
-### Test the Build
-
-IRAF comes with a small set of basic tests to ensure that the build
-works fine.  To execute the tests, run:
-
-```code
-./test/run_tests
-```
-
-The details of the tests are described [here](https://github.com/iraf-community/iraf/blob/main/test/README.md).
-
-
-## Anaconda environment and dependencies
-
-We will create an anaconda environment with python 3, the necessary dependencies taken from the stsci/astroconda channel and the SWarp package:
-
-```code
-conda config --add channels http://ssb.stsci.edu/astroconda
-conda create -n pessto python=3.7 stsci  # be patient, this takes some time to finish as well
-conda activate pessto
-conda install -c conda-forge astromatic-swarp
-pip install PyObjC  # necessary for macOS only
-```
-
-
-## PyRAF
-
-The installation instructions are taken from here: https://iraf-community.github.io/pyraf.html.
-Once the anaconda environment has been created, we can proceed to install PyRAF:
-
-```code
-conda activate pessto
-pip3 install pyraf
-```
-
-If you get an error complaining about **X11** not being found during the installation of pyraf, please follow the instructions on https://github.com/iraf-community/x11iraf to install it. 
-
-
-___
-# PESSTO Pipeline
-
-For now, the best option is to install the pipeline by cloning the repository and using the pessto conda environment with python 3:
-
-```code
-git clone https://github.com/svalenti/pessto.git
-cd pessto/trunk
-conda activate pessto  # unless you are already using the pessto environment
-python setup.py install
-```
-
-
-## Fix cursor issue for macOS
-
-The latest Mac computers with the M1 chip have an issue when using the pyraf display: the cursor freezer when hovered over the display. 
-To solve this, I found a workaround in https://github.com/iraf-community/pyraf/issues/107. To make life easier for the user, 
-there is a script included in the repository (`fix_cursor_macos.py`). Simply run this script using your anaconda environment used to 
-install the pipeline:
-
-```code
-conda activate pessto
-pip install certifi  # to install certificates for macOS
-python fix_cursor_macos.py
-```
-
-This will download the `Ptkplot.py` file from the repository and replace your local copy of this file (in your anaconda environment), which 
-is the one "causing" the issue. The changes replace the red cross that appears on the pyraf display with a more modest one (a small price for a
-solution).
-
-**Note:** If you get any error, please check the [Common Issues](#common-issues) section below.
-
-## SExtractor
-
-If you want to reduce SOFI photometry, [SExtractor](https://www.astromatic.net/software/sextractor/) needs to be installed. 
-For MacOS, this can be easily done with the following command (thanks Lluís):
-
-```code
-brew install sextractor
-```
-
-For Linux systems, this might take a few more steps. I tried `sudo apt-get install sextractor`, but this does not work 
-(on Ubuntu 22.04 at least). However, in https://sextractor.readthedocs.io/en/latest/Installing.html is explained how to 
-install from source. The steps are summarised below:
-
-```code
-# dependencies
-sudo apt-get update
-sudo apt-get install -y libgl1-mesa-glx sextractor scamp libatlas-base-dev libatlas3-base libfftw3-3 libfftw3-dev libtool autoconf
-
-git clone https://github.com/astromatic/sextractor.git
-cd sextractor
-sh ./autogen.sh
-./configure
-make -j
-sudo make install
-```
-
-## Test
-
-First, you need to download the test data, which you can do manually from the wiki page or using `gdown` as I show below:
-
-```code
-mkdir pessto_test
-cd pessto_test
-pip install gdown
-gdown --id 1KSDqJLKURIoVxvFEfLUPoQmz0x-mHAnv
-tar zxf PESSTO_Pipeline_Installation_Test_Data.tgz
-rm PESSTO_Pipeline_Installation_Test_Data.tgz
-```
-
-Now you can run the test in the usual way:
-
-```code
-PESSTOFASTSPEC -i EFOSC.2012-04-12T00\:21\:13.429.fits
-```
-
-Note that this only tests the EFOSC2 reduction part, not SOFI!
-
-___
-# Common Issues
-
-**Note that some of these issues should have already been fixed in v3.0.0.**
-
-## Matplotlib backend
-
-Many **MacOS** users have encountered the same error output (e.g., issues [#46](https://github.com/svalenti/pessto/issues/46) [#52](https://github.com/svalenti/pessto/issues/52), [#53](https://github.com/svalenti/pessto/issues/53), [#57](https://github.com/svalenti/pessto/issues/57)):
-
-```code
-...
-...
-libc++abi.dylib: terminating with uncaught exception of type NSException
-Abort trap: 6
-PANIC in `/Users/.../noao/bin.macosx/x_apextract.e': Write to IPC with no reader
-```
-
-If your error looks similar to this one, make sure that you are using the correct matplotlib backend (**TKAgg**). You can manually add this line every time you import matplotlib:
-
-```code
-import matplotlib
-matplotlib.use("TKAgg")
-```
-
-or modify your `~/.matplotlib/matplotlibrc` file, adding:
-
-```code
-backend : TKAgg
-``` 
-
-If the file doesn't exist, create one.
-
-
-
-## Could not import aqutil
-
-**MacOS** needs an additional package which can be installed with the following command:
-
-```code
-pip install PyObjC
-```
-
-For more information about **PyObjC**, check [this link](https://pyobjc.readthedocs.io/en/latest/).
-
-
-
-## CERTIFICATE_VERIFY_FAILED
-
-**MacOS** users might get the following error:
-
-```code
-urllib.error.URLError: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate
-```
-
-To solve this problem, the certificates need to be installed. Check [this link](https://exerror.com/urllib-error-urlerror-urlopen-error-ssl-certificate_verify_failed-certificate-verify-failed-unable-to-get-local-issuer-certificate/) for possible solutions.
-
-
-## Unsupported pickle protocol: 5
-
-If you get an error like:
-
-```code
-Traceback (most recent call last):
-  File "xxxxxxx.py", line x, in <module>
-    import pyraf
-  ...
-  ...
-  ...
-  File ".../anaconda3/envs/pessto/lib/python3.7/site-packages/pyraf/sqliteshelve.py", line 108, in __getitem__
-    return pickle.loads(result[0])
-ValueError: unsupported pickle protocol: 5
-```
-
-To make life easier for the user, there is a script included in the repository (`fix_pickle_macos.py`) to fix this. Simply run these commands:
-
-```code
-conda activate pessto
-pip3 install pickle5
-python fix_pickle_macos.py
-```
-
-or you can manually fix this by going to the file `sqliteshelve.py` (under `~/anaconda3/envs/pessto/lib/python3.7/site-packages/pyraf/`) and change `import pickle` for `import pickle5 as pickle` (hopefully, this should be fixed in future pyraf versions).
-
-
-## Other Issues
-
-The pipeline installation does not work with miniconda, so full anaconda should be installed.
-
-The default shell in Ventura MacOS is `zsh`, but the pipeline does not seem to work with it. Try switching e.g. to `bash`.
-
-___
-# Reporting Issues
-
-To report any problem, [open an issue](https://github.com/svalenti/pessto/issues) (preferred option) or contact me directly at t.e.muller-bravo@ice.csic.es or via Slack.
-
+Share `pessto_YYYYMMDD_HH_MM_Rapid_upload_public.tgz` and
+`pessto_YYYYMMDD_HH_MM_Rapid_upload_private.tgz` with the respective recipients.
+The timestamp is the **UTC packaging time**, and `Rapid` is the reviewed quality.
+Only populated access classes are produced; existing destinations are never
+overwritten. Both classes must be present in the manifest to produce two tars.
+
+The tarballs match the supplied `data/reference-deliveries/` examples: a flat archive,
+one `pessto_…_upload.txt` with the original header/defaults line, four-band
+primary FITS and tab-separated two-column `.asci` spectra. Optional plots and
+calibrated 2D products occupy the same related-file columns. Local masks, JSON,
+error sidecars and checksums stay outside the upload tars. Native PypeIt `spec2d`
+files are not relabelled as calibrated `_2df.fits`.
+[Metadata fields and compatibility details](docs/guides/wiserep-delivery.md).
+
+## Status and documentation
+
+**Experimental:** inspect source identity, extraction, wavelength and flux QA
+before using spectra scientifically. Recent-night reductions can be partial;
+real SN/host separation and absolute-flux accuracy remain unvalidated. Products
+are not ESO Phase 3 certified. [Telluric correction](docs/science/telluric-correction.md)
+is an explicit optional revision, not an automatic correction to every spectrum.
+
+[Workflow and IRAF comparisons](docs/guides/epoch-workflow.md) ·
+[Desktop guide](docs/guides/desktop.md) · [Calibration limits](docs/science/native-raw-run.md) ·
+[Documentation index](docs/PROJECT_INDEX.md) ·
+[Contributing](docs/development/contributing.md) · [Tests and CI](docs/development/ci.md).
