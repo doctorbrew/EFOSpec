@@ -68,7 +68,7 @@ def test_partial_reduction_still_presents_one_dated_report_and_qc(epoch,monkeypa
     daily_log=root/'runs/2026-10-28/efospec/index.html'
     assert state['daily_log']==str(daily_log)
     assert daily_log.is_file() and 'ePESSTO+' in daily_log.read_text()
-    assert capsys.readouterr().out.splitlines()[-1].endswith(str(daily_log))
+    assert capsys.readouterr().err.splitlines()[-1].endswith(str(daily_log))
     assert json.loads((output/'night.json').read_text())['daily_log']==str(daily_log)
 
 
@@ -77,7 +77,7 @@ def test_iraf_comparison_is_optional_and_report_only(epoch,monkeypatch):
     def subprocess_run(args,**kwargs):
         comparison_calls.append(args)
         return SimpleNamespace(returncode=1)
-    monkeypatch.setattr(nightly.subprocess,'run',subprocess_run)
+    monkeypatch.setattr(nightly,'streaming_run',subprocess_run)
     state=nightly.run_epoch('2026-10-28',project_root=root,iraf_comparison=True)
     assert state['iraf_comparison'] is True
     assert state['stages']['reduce']['status']=='complete'
@@ -242,7 +242,7 @@ def test_worker_invocation_uses_current_python_and_a_dated_log(epoch,monkeypatch
     def run(command,**kwargs):
         calls.append((command,kwargs));kwargs['stdout'].write('worker evidence\n')
         return SimpleNamespace(returncode=1)
-    monkeypatch.setattr(nightly.subprocess,'run',run)
+    monkeypatch.setattr(nightly,'streaming_run',run)
     assert nightly._invoke(['inventory',state['input_dir']],output,'2026-10-28-check.log')==1
     assert calls[0][0][:3]==[nightly.sys.executable,'-m','efospec']
     assert calls[0][1]['env']['MPLBACKEND']=='Agg'

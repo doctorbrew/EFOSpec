@@ -46,3 +46,6 @@ copying them into each guide; retain dated evidence separately from instructions
 The active package lives in `src/efospec/`. `trunk/` is an independent preserved
 legacy engine and a reference-data dependency, not a second active implementation.
 Scientific limitations belong in their existing validation documents; this index does not redefine them.
+
+- [Pipeline progress and spectral diagnostics](guides/pipeline-diagnostics.md): saved terminal output, final-spectrum telluric checks and pre-trace cosmic masks.
+- [4 December integration evidence](history/pipeline-diagnostics-2026-12-04.md): completed tasks and remaining scientific validation limits.

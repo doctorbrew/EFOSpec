@@ -59,7 +59,7 @@ def fixture_solution(tmp_path):
     return raw,solution
 
 
-def test_marker_uses_rotated_wcs_zero_based_pixels_and_leaves_source_centre_open(tmp_path):
+def test_crosshair_uses_rotated_wcs_zero_based_pixels_without_source_text(tmp_path):
     import matplotlib.pyplot as plt
     raw,solution=fixture_solution(tmp_path)
     before=sha256(raw)
@@ -72,8 +72,15 @@ def test_marker_uses_rotated_wcs_zero_based_pixels_and_leaves_source_centre_open
     for ax in axes:
         marker,=ax.collections
         np.testing.assert_allclose(marker.get_offsets()[0],[65.,40.],atol=1e-6)
-        assert len(marker.get_facecolors())==0
-        assert ax.texts[0].get_text()=='SNtest'
+        from matplotlib.markers import MarkerStyle
+        from efospec.acquisition_display import crosshair_marker
+        from matplotlib.path import Path
+        cross=MarkerStyle(crosshair_marker())
+        np.testing.assert_allclose(marker.get_paths()[0].vertices, cross.get_path().transformed(cross.get_transform()).vertices)
+        path=marker.get_paths()[0]
+        assert list(path.codes)==[Path.MOVETO,Path.LINETO]*4
+        assert np.all(np.linalg.norm(path.vertices,axis=1)>=.2)
+        assert not ax.texts
     assert sha256(raw)==before
     plt.close(fig)
 

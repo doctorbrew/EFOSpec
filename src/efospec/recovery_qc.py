@@ -1,5 +1,5 @@
 """Read-only image packets and unverified candidate trials for failed exposures."""
-from contextlib import redirect_stderr, redirect_stdout
+from .progress import diagnostic_tee
 from html import escape
 import json
 import os
@@ -147,6 +147,7 @@ def acquisition_images(exposure, output):
     from .catalogue_plots import place_labels
     from .acquisition_display import candidate_bounds, saved_candidates, ANNOTATION_COLORS, TEXT_COLORS, LABEL_BOX
     from .field_catalogues import galaxy_labels
+    from .acquisition_display import acquisition_title, acquisition_legend
     import matplotlib.pyplot as plt
     raw = Path(exposure.frame['path']); header = fits.getheader(raw)
     records = []
@@ -164,13 +165,13 @@ def acquisition_images(exposure, output):
         bounds,detail_title=candidate_bounds(data.shape,galaxies,target)
         x0,x1,y0,y1=bounds
         zoom=data[max(0,int(y0+.5)):min(ny,int(np.ceil(y1+.5))),max(0,int(x0+.5)):min(nx,int(np.ceil(x1+.5)))]
-        normalization=image_normalization(zoom,cmap='RdBu')
-        _image(full,data,normalization=normalization,cmap='RdBu')
-        _image(detail,data,normalization=normalization,cmap='RdBu')
+        normalization=image_normalization(zoom,cmap='RdBu_r',bright_percentile=99.,symmetric=True)
+        image=_image(full,data,normalization=normalization,cmap='RdBu_r')
+        _image(detail,data,normalization=normalization,cmap='RdBu_r')
         detail.set(xlim=bounds[:2],ylim=bounds[2:])
         zoom_bounds=mark_zoom_region(full,detail)
         detail.set_title(detail_title)
-        full.set_title('Acquisition detector')
+        full.set_title(acquisition_title(h))
         orientation=draw_slit_orientation(detail)
         labels=galaxy_labels(galaxies)
         for ax in (full,detail):
@@ -179,9 +180,11 @@ def acquisition_images(exposure, output):
                 if not (ax.get_xlim()[0]<x<ax.get_xlim()[1] and ax.get_ylim()[0]<y<ax.get_ylim()[1]):continue
                 color=ANNOTATION_COLORS['galaxy']
                 ax.scatter([x],[y],s=400,facecolors='none',edgecolors=[color],linewidths=1.8)
-                ax.annotate(labels[galaxy['id']],(x,y),xytext=(12,0),textcoords='offset points',
+                ax.annotate(labels[galaxy['id']].replace('Galaxy ', ''),(x,y),xytext=(12,0),textcoords='offset points',
                             color=TEXT_COLORS['galaxy'],fontsize=24,clip_on=True,bbox=LABEL_BOX)
-        draw_target_position((full,detail),target)
+        draw_target_position((full,detail),target,compact=True)
+        acquisition_legend(full,target)
+        fig.colorbar(image,ax=[full,detail],fraction=.035,pad=.035,extend='both').set_label('Counts (ADU)',fontsize=22)
         for ax in (full,detail):
             ax.set_xlabel('Acquisition raw x');ax.set_ylabel('Acquisition raw y')
         fig.suptitle(f"{exposure.result['object']} -- {path.name}",fontsize=20)
@@ -191,7 +194,7 @@ def acquisition_images(exposure, output):
         records.append(dict(path=str(path),sha256=sha256(path),image=filename,
             zoom_raw_bounds_xy=zoom_bounds,image_display=normalization[1],slit_orientation=orientation,
             slit_overlay_on_zoom_only=True,has_celestial_wcs=bool(WCS(h).has_celestial),
-            target_position=target,date_obs=h.get('DATE-OBS')))
+            target_position=target,date_obs=h.get('DATE-OBS'),acquisition_exptime_seconds=h.get('EXPTIME')))
     return records
 
 
@@ -216,7 +219,7 @@ def inspect_trial(exposure, recipe, result, seed_trace):
 
 
 def trial_recipe(exposure, recipe, directory, seed_trace):
-    with directory.with_suffix('.log').open('w') as log, redirect_stdout(log), redirect_stderr(log):
+    with directory.with_suffix('.log').open('w') as log, diagnostic_tee(log):
         try:
             run=reextract(exposure.run,Path(exposure.frame['path']).name,recipe,directory,
                           exposure.context.reference_root,failed=True,render_report=False)

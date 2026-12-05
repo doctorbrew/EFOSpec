@@ -1,6 +1,6 @@
 """Dated, explicit-target trials of bounded PypeIt backgrounds."""
 import argparse
-from contextlib import redirect_stdout, redirect_stderr
+from .progress import diagnostic_tee
 from copy import copy
 from datetime import date, datetime, timezone
 import json
@@ -181,7 +181,7 @@ def run_trials(night, targets, project_root, *, width_pixels=None, degrees=(1,2)
                             case.setdefault('extractions',[]).append(trial)
                             log=directory/(night+'-'+stem+'.log')
                             trial['log']=str(log.relative_to(output))
-                            with log.open('w') as stream,redirect_stdout(stream),redirect_stderr(stream):
+                            with log.open('w') as stream,diagnostic_tee(stream):
                                 print(f'Observing date {night}; {obj["label"]}; width {width} spatial pixels; degree {degree}',flush=True)
                                 try:
                                     result=reextract(run,product,recipe,directory/stem,render_report=False,failed=failed)

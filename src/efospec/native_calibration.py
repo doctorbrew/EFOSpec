@@ -3,7 +3,7 @@
 This produces reviewable masters and wavelength/tilt maps, not flux-calibrated
 science. No imports or reads from the legacy reference directory are needed.
 """
-from contextlib import redirect_stdout, redirect_stderr
+from .progress import diagnostic_tee
 import hashlib
 import json
 from pathlib import Path
@@ -196,7 +196,7 @@ def calibrate_night(paths, output, *, grisms=None, templates=None, group_ids=Non
         directory = output/key; directory.mkdir()
         save_json(directory/'association.json',entry)
         print(f'Native calibration {key}: {entry["exposure"]["setup"]}',file=sys.stderr,flush=True)
-        with (directory/'execution.log').open('w') as log, redirect_stdout(log), redirect_stderr(log):
+        with (directory/'execution.log').open('w') as log, diagnostic_tee(log):
             try:result=build_group(entry['exposure'],directory,template=templates.get(key))
             except Exception as exc:
                 traceback.print_exc()

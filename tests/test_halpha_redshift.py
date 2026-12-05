@@ -92,3 +92,21 @@ def test_reference_frame_retry_keeps_detection_method_and_age_checks(monkeypatch
     assert record['method']=='halpha_nii_complex' and record['iers_refreshed']
     assert calls==[False,True]
     assert record['z_heliocentric']==pytest.approx(1.03*(1+30/299792.458)-1)
+
+
+def test_heliocentric_restores_freshness_after_pypeit_import(monkeypatch):
+    from astropy.coordinates import SkyCoord
+    from astropy.utils import iers
+    from astropy import units as u
+    from efospec.redshift_run import heliocentric
+    calls=[]
+    def correction(*args,**kwargs):
+        calls.append(iers.conf.auto_max_age)
+        assert iers.conf.auto_max_age is not None
+        return 0*u.km/u.s
+    monkeypatch.setattr(SkyCoord,'radial_velocity_correction',correction)
+    with iers.conf.set_temp('auto_max_age',None), iers.conf.set_temp('auto_download',True):
+        heliocentric(.03,dict(RA=10.,DEC=20.,**{'ESO TEL GEOLON':-70.,
+            'ESO TEL GEOLAT':-29.,'ESO TEL GEOELEV':2377.,'MJD-OBS':61377.,'EXPTIME':1000.}))
+        assert iers.conf.auto_max_age is None and iers.conf.auto_download is True
+    assert calls==[30.]

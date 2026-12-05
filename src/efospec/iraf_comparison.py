@@ -118,7 +118,7 @@ def read_spectrum(path, *, native=False):
 
 
 def plot_pair(native_path, iraf_path, output, label, night, version):
-    from .figure_style import house_style, save_qc, COLORS
+    from .figure_style import house_style, save_qc
     import matplotlib.pyplot as plt
     nw, nf, nm = read_spectrum(native_path, native=True)
     iw, inf, im = read_spectrum(iraf_path)
@@ -136,8 +136,8 @@ def plot_pair(native_path, iraf_path, output, label, night, version):
     def render():
         fig, ax = plt.subplots(figsize=(13, 6))
         try:
-            ax.plot(iw, inf*1e16, color=COLORS[2], lw=1.2, label='PESSTO / IRAF')
-            ax.plot(nw, nf*1e16, color=COLORS[0], lw=1.2, label=f'EFOSpec / PypeIt {version}')
+            ax.plot(iw, inf*1e16, color='xkcd:red', lw=1.2, label='PESSTO / IRAF')
+            ax.plot(nw, nf*1e16, color='xkcd:dodger blue', lw=1.2, label=f'EFOSpec / PypeIt {version}')
             ax.set(xlim=(lo, hi), xlabel=r'Wavelength ($\mathrm{\AA}$)',
                    ylim=limits,
                    ylabel=r'$F_\lambda\ (10^{-16}\,\mathrm{erg\,s^{-1}\,cm^{-2}\,\AA^{-1}})$',

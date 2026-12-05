@@ -187,6 +187,28 @@ def test_single_file_keeps_assets_local_and_only_explicit_reference_links(epoch_
     assert all(sha256(p)==digest for p,digest in before.items())
 
 
+def test_manual_downloads_preserve_bytes_and_prior_versions(epoch_page):
+    from efospec.manual_report import MANUALS
+    project, root, product = epoch_page
+    for relative, _ in MANUALS:
+        path=project/relative;path.parent.mkdir(parents=True,exist_ok=True)
+        path.write_bytes(b'<!doctype html><title>Manual</title>' if path.suffix=='.html' else b'%PDF-1.4\nmanual')
+    build_epoch_page('2026-10-28',project)
+    portable=Assets((root/'index-portable.html').read_text())
+    compact=Assets((root/'index.html').read_text())
+    for relative, _ in MANUALS:
+        source=project/relative
+        assert base64.b64decode(portable.downloads[source.name].split(',',1)[1])==source.read_bytes()
+        asset=root/compact.downloads[source.name]
+        assert asset.suffix==source.suffix and asset.read_bytes()==source.read_bytes()
+    revision=root/'nightly/revision-1'
+    before={p:sha256(p) for p in (revision/'documentation').rglob('*') if p.is_file()}
+    (project/'manual_pessto.html').write_text('<!doctype html><title>Revised manual</title>')
+    build_epoch_page('2026-10-28',project)
+    assert all(sha256(p)==digest for p,digest in before.items())
+    assert len(list((revision/'documentation').rglob('manual_pessto.html')))==2
+
+
 def test_stale_plot_hash_is_never_shown_as_current_spectrum(epoch_page):
     project, root, product = epoch_page
     product.write_bytes(b'changed reduction')
@@ -234,6 +256,12 @@ def test_rescue_report_keeps_failed_wavelength_status_and_parent_identity(epoch_
             wavelength_validated=False,interpretation='Selected trace; identity unverified.')])
     save(rescue/'run.json',run)
     save(root/'rescue/current.json',dict(night='2026-10-28',path='rescue/trial',run_sha256=sha256(rescue/'run.json')))
+    diagnostic=root/'diagnostics/telluric-recovery';diagnostic.mkdir(parents=True)
+    save(diagnostic/'recipe.json',{})
+    save(diagnostic/'result.json',dict(kind='telluric',night='2026-10-28',object='AT2026afvu',
+        status='single_band_review_required',bands=[],applied_shift_angstrom=0.,
+        input_sha256={str(spectrum):sha256(spectrum)},recipe_sha256=sha256(diagnostic/'recipe.json')))
+    (diagnostic/'result.sha256').write_text(sha256(diagnostic/'result.json'))
     before=sha256(parent)
     if mode=='accepted':
         with pytest.raises(ValueError,match='cannot replace an accepted product'):
@@ -242,6 +270,7 @@ def test_rescue_report_keeps_failed_wavelength_status_and_parent_identity(epoch_
         result=build_epoch_page('2026-10-28',project)
         html=(root/'index.html').read_text()
         if mode=='current':
+            assert 'AT2026afvu / Telluric wavelength check' in html
             assert 'id="rescue-spectrum-0"' in html
             assert 'Provisional: wavelength unvalidated' in html
             assert 'Provisional rescue spectra' not in html
