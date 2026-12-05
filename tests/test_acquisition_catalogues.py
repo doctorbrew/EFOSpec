@@ -82,7 +82,7 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
         legend=fig.legends[0]
         assert legend.get_title().get_text()=='NED galaxy candidates'
         assert [t.get_text() for t in legend.get_texts()]==[
-            'Galaxy 1: Name N1 [z=0.014023, SLS]','Galaxy 2: Name N2 [z=0.2, PUN]']
+            '1: Name N1 [z=0.014023, SLS]','2: Name N2 [z=0.2, PUN]']
         for ax in fig.axes[:2]:
             assert ax.images[0].get_cmap().name=='RdBu_r'
             assert sum(len(c.get_offsets()) for c in ax.collections)==2
