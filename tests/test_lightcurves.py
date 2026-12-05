@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from efospec.lightcurves import normalize, write_json, panel
 from efospec.argus_worker import separation
 
@@ -96,3 +98,23 @@ def test_attach_replaces_panel_from_normal_renderer():
     html='<article id="spectrum-0"><h3>AT2026alet</h3><details class="lightcurve"><summary>old</summary></details></article>'
     result,n=insert_panel(html,'AT2026alet','<details class="lightcurve"><summary>new</summary></details>')
     assert result.count('class="lightcurve"')==1 and '<summary>old' not in result
+
+
+@pytest.mark.parametrize('status,expected', [('available', 0), ('unavailable', 1)])
+def test_pipeline_command_fetches_lightcurves_and_preserves_status(tmp_path, monkeypatch, status, expected):
+    from efospec import lightcurves
+    from efospec.__main__ import main
+    saved = tmp_path/'lightcurve.json'
+    saved.write_text(json.dumps({'status': status}))
+    calls = []
+    def fetch(*args, **kwargs):
+        calls.append((args, kwargs))
+        return saved
+    monkeypatch.setattr(lightcurves, 'fetch', fetch)
+    code = main(['lightcurves', '2026-12-03', '--target', 'AT2026alet',
+                 '--ra', '12.5', '--dec', '-31.2', '--coordinate-source', 'TNS',
+                 '--argus-repo', '/local/ARGUS', '--project-root', str(tmp_path),
+                 '--radius', '1.5', '--argus-python', '/local/python'])
+    assert code == expected
+    assert calls == [(('2026-12-03', 'AT2026alet', 12.5, -31.2, 'TNS', '/local/ARGUS'),
+                      {'project_root': str(tmp_path), 'radius': 1.5, 'argus_python': '/local/python'})]
