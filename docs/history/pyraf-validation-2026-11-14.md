@@ -1,5 +1,9 @@
 # EFOSC PyRAF validation — 14 November 2026
 
+Historical validation record from 14 November; the commands and legacy paths
+below describe that campaign. New runs follow the
+[PyRAF guide](../guides/pyraf-pipeline.md) and current dated-output policy.
+
 Branch: `pyraf-pipeline`. The automated interactive editing path works in the
 native Python 3.11 environment. The trial science spectra are **not approved
 for release**: source identification, the Gr11 wavelength solution and invalid

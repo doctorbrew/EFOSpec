@@ -2,8 +2,8 @@
 
 Development branch: `pyraf-pipeline`, in the original `pessto` checkout.
 The EFOSpec/PypeIt checkout and its environment are separate.
-New IRAF attempts are stored in `../EFOSpec/runs/DATE/pessto/iraf-full-NN/`;
-EFOSpec outputs are in `../EFOSpec/runs/DATE/efosc/`. Use the manual
+New IRAF attempts are stored in `../EFOSpec/runs/DATE/pyraf/iraf-full-NN/`;
+EFOSpec outputs are in `../EFOSpec/runs/DATE/efospec/`. Use the manual
 `prepare_iraf.py` helper to copy raw inputs into a new IRAF attempt. Historical
 `runs/pyraf-debug/` paths below are retained validation evidence, not the new
 nightly output destination.
@@ -48,7 +48,7 @@ No raw file or accepted reduction is replaced. Run from the repository root:
 ```sh
 .venv-pyraf/bin/python scripts/debug_reduction.py fast \
   --input pessto_test/EFOSC.2012-04-12T00:21:13.429.fits \
-  --output ../EFOSpec/runs/2012-04-11/pessto/NEW-fast-trial
+  --output ../EFOSpec/runs/2012-04-11/pyraf/NEW-fast-trial
 ```
 
 For a full reduction, repeat `--input` for the science, standard, bias,
@@ -98,7 +98,7 @@ Use the existing reduction manual for aperture and calibration review.
   `runs/pyraf-debug/full1d-03/`. Exact source inventories, hashes, return codes
   and output inventories are in each `verification.json`.
 - Real Tk cursor events now exercise aperture limits, background windows, trace
-  refitting and extraction from the saved database. See [validation evidence](pyraf-validation.md).
+  refitting and extraction from the saved database. See [validation evidence](../history/pyraf-validation-2026-11-14.md).
 
 ## Interactive and scientific validation
 
@@ -115,7 +115,7 @@ operation, DS9 display, independent arc validation, absolute flux/slit losses,
 other slits, SOFI and imaging remain unverified. Fractional wavelength shifts
 still use the legacy integer-Angstrom application.
 
-See [the validation report and repeat commands](pyraf-validation.md) for the
+See [the validation report and repeat commands](../history/pyraf-validation-2026-11-14.md) for the
 measured results, saved editor evidence and house-styled PDF/JPG diagnostics.
 
 No commit or push was made. Existing unrelated working-tree changes were retained.

@@ -49,3 +49,5 @@ Scientific limitations belong in their existing validation documents; this index
 
 - [Pipeline progress and spectral diagnostics](guides/pipeline-diagnostics.md): saved terminal output, final-spectrum telluric checks and pre-trace cosmic masks.
 - [4 December integration evidence](history/pipeline-diagnostics-2026-12-04.md): completed tasks and remaining scientific validation limits.
+
+- [Separate PyRAF development branch](guides/pyraf-pipeline.md) and [14 November validation record](history/pyraf-validation-2026-11-14.md): proposed legacy modernization, pending a decision to integrate into the preserved baseline.
