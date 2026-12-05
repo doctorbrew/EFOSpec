@@ -54,7 +54,18 @@ python scripts/03_report_epoch.py 2026-10-28
 
 - Observing date spans noon UTC to noon the next day.
 - Science/standard exposures from another night stop the workflow.
+- In the same-night route, an off-night standard explicitly downloaded as an
+  associated calibration is retained as reference only when its manifest path,
+  archive identity and raw checksum match. Both log and reduction stages exclude
+  it from extraction and response selection; its actual date and exclusion reason
+  remain recorded. This exception does not admit off-night science, unverified
+  standards or an off-night flux response, and does not apply to archive replay.
 - Calibration/acquisition frames retain their actual dates and roles.
+- With `download-manifest.json`, log and daily reduction use its completed file
+  paths and verify every downloaded checksum. Unlisted IRAF products in the same
+  directory are not reduction inputs; changed/missing downloads or a changed
+  saved manifest still stop the workflow. Without a manifest, the full directory
+  inventory remains the conservative input baseline.
 - Complete worker output goes into dated logs.
 - Optical nightly reductions default to full-spectrum sky cross-correlation on
   the actual wavelength coverage, for science and standards. The correction

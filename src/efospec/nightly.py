@@ -19,6 +19,7 @@ from urllib.parse import quote
 import uuid
 
 from .inventory import inventory, sha256
+from .night_selection import reduction_inventory
 from .naming import source_order
 
 
@@ -56,7 +57,13 @@ def _invoke(arguments, output, log_name):
 
 
 def _log(state, output):
-    report=inventory([state['input_dir']])
+    report=reduction_inventory(state['input_dir'])
+    from .night_selection import associated_standard_exclusions
+    excluded = (associated_standard_exclusions(report, state['input_dir'], state['night'])
+                if state.get('flux_calibration', 'archive') == 'same-night' else {})
+    for frame in report['frames']:
+        if frame['path'] in excluded:
+            frame['selection_exclusion'] = excluded[frame['path']]
     path=output/'observing-log.json';_save(path,report)
     state['inventory_sha256']=sha256(path)
     columns=['requested_night','frame_night','utc_start','object','role','exposure_s',
@@ -68,8 +75,9 @@ def _log(state, output):
             frame_night=datetime.strptime(frame['night'],'%Y%m%d').date().isoformat() if frame['night'] else ''
             writer.writerow([state['night'],frame_night,h['DATE-OBS'],h['OBJECT'],frame['role'],
                 h['EXPTIME'],setup['grism'],setup['filter'],setup['slit'],frame['path'],
-                frame['sha256'],'; '.join(frame['issues'])])
+                frame['sha256'],'; '.join(frame['issues'] + ([frame['selection_exclusion']] if frame.get('selection_exclusion') else []))])
     selected=[f for f in report['frames'] if f['role'] in {'science','standard_candidate'} and 'duplicate_of' not in f
+              and f['path'] not in excluded
               and (not state.get('targets') or f['metadata']['OBJECT'] in state['targets'])]
     if report['errors'] or report['identity_conflicts']:
         raise ValueError('unreadable inputs or conflicting archive identities; inspect observing-log.json')
@@ -83,6 +91,9 @@ def _log(state, output):
         from .reviewed_sources import load_reviewed_sources
         load_reviewed_sources(state['reviewed_sources'],selected)
     state['selected_exposures']=len(selected)
+    state['excluded_associated_standards'] = excluded
+    if excluded:
+        _progress(state['night'], output, f'Retaining {len(excluded)} associated off-night standard(s) as reference only; excluded from same-night extraction.')
     state['input_roles']=dict(Counter(f['role'] for f in report['frames'] if 'duplicate_of' not in f))
     return {'status':'complete','selected_exposures':len(selected)}
 
@@ -90,9 +101,16 @@ def _log(state, output):
 def _verify_inputs(state, output):
     path=output/'observing-log.json'
     if sha256(path)!=state['inventory_sha256']:raise ValueError('saved observing log changed')
-    old=json.loads(path.read_text());current=inventory([state['input_dir']])
+    old=json.loads(path.read_text());current=reduction_inventory(state['input_dir'])
+    if old.get('download_manifest') and old['download_manifest'] != current.get('download_manifest'):
+        raise ValueError('download manifest changed since the observing log; start a new dated revision')
+    previous={f['path']:f['sha256'] for f in old['frames']}
+    if current.get('download_manifest') and not old.get('download_manifest'):
+        # Older revisions inventoried generated products as well. Only known
+        # derivatives may be removed from that baseline; raw changes still fail.
+        previous={f['path']:f['sha256'] for f in old['frames'] if f['role'] != 'processed'}
     if current['errors'] or current['identity_conflicts'] or (
-        {f['path']:f['sha256'] for f in old['frames']}!={f['path']:f['sha256'] for f in current['frames']}):
+        previous!={f['path']:f['sha256'] for f in current['frames']}):
         raise ValueError('raw inputs changed since the observing log; start a new dated revision')
     if state.get('reviewed_sources') and sha256(Path(state['reviewed_sources'])) != state['reviewed_sources_sha256']:
         raise ValueError('reviewed-source selection changed; start a new dated revision')

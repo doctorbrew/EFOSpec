@@ -21,8 +21,14 @@ def load_failed(exposure, raw_name):
     diagnostics=[e['diagnostics']['diagnostic_file'] for e in errors if e.get('diagnostics',{}).get('diagnostic_file')]
     counts=[c for c in exposure.manifest.get('review_counts',[]) if c['raw']==frame['path']]
     if not errors:raise ValueError('exposure has no recorded failure')
-    if diagnostics:path=Path(diagnostics[-1])
-    elif len(counts)==1:path=Path(counts[0]['images'])
+    # A wavelength failure's earlier preview has no completed sky record or
+    # source trace. Prefer the verified, later arc-only review extraction.
+    if len(counts)==1:
+        path=Path(counts[0]['images'])
+        expected=counts[0].get('product_sha256',{}).get(str(path))
+        if not expected or sha256(path)!=expected:
+            raise ValueError('Saved native review image changed or lacks a checksum')
+    elif diagnostics:path=Path(diagnostics[-1])
     else:raise ValueError('No saved native detector window; calibration recovery is required first.')
     path=path.resolve()
     if not path.is_relative_to(run):raise ValueError('diagnostic window is outside this run')

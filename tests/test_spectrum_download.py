@@ -1,0 +1,90 @@
+import base64
+import io
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import zipfile
+
+import pytest
+from efospec.epoch_report import EpochPage
+from efospec.spectrum_download import collect_downloads, digest, render_spectrum_download, safe_name
+
+
+def link(name, data):
+    return f'<a download="{name}" href="data:application/octet-stream;base64,{base64.b64encode(data).decode()}">file</a>'
+
+
+@pytest.fixture
+def saved(tmp_path):
+    revision = tmp_path/'nightly/r1'
+    folder = revision/'reduction'
+    (folder/'products').mkdir(parents=True)
+    frames = [dict(role='science', metadata={'OBJECT': n}) for n in ('AT2026a','SN2026b')]
+    (revision/'observing-log.json').write_text(json.dumps(dict(frames=frames)))
+    page = EpochPage(tmp_path); page.night = '2026-12-03'
+    cards = ''; results = []
+    for i, name in enumerate(('AT2026a','SN2026b')):
+        product = folder/'products'/f'{name}.fits'; product.write_bytes(b'fits'+bytes([i]))
+        native = folder/f'{name}-2d.fits'; native.write_bytes(b'2d'+bytes([i]))
+        results.append(dict(object=name, product=str(product), native_spec2d=str(native),
+                            native_spec2d_sha256=digest(native.read_bytes())))
+        cards += f'<article id="spectrum-{i}"><h3>{name} · Gr11</h3><p>Target identity unverified</p>'
+        for fn, data in [(product.name,product.read_bytes()), (name+'.asci',b'1 nan'),
+                         ('FitSpectrum_'+name+'.jpg',b'jpg'), ('FitTrace_'+name+'.jpg',b'trace'),
+                         ('record.json',b'{}'), ('plot.pdf',b'pdf')]: cards += link(fn,data)
+        cards += '</article>'
+        cards += f'<article><h3>{name} / Redshift evidence</h3>'+link('FitQC_'+name+'.jpg',b'host')+'</article>'
+    return page, revision, [(folder,dict(results=results))], cards
+
+
+def test_exact_layout_and_no_extras(saved):
+    config = collect_downloads(*saved)
+    assert len(config['targets']) == 2
+    for target in config['targets']:
+        names = {f['name'] for f in target['files']}
+        assert len(names) == 6
+        assert {n.split('/')[0] for n in names if '/' in n} == {'_extraction','_hostemission'}
+        assert all(Path(n).suffix in {'.fits','.asci','.jpg'} for n in names)
+        assert target['warnings'] == ['Target identity unverified']
+    html = render_spectrum_download(*saved)
+    assert 'Download selected ZIP' in html
+
+
+def test_do_not_export_old_result_absent_from_display(saved):
+    page, revision, groups, _ = saved
+    assert collect_downloads(page, revision, groups, '<p>Latest attempt failed</p>')['targets'] == []
+
+
+def test_changed_2d_rejected(saved):
+    Path(saved[2][0][1]['results'][0]['native_spec2d']).write_bytes(b'changed')
+    with pytest.raises(ValueError, match='checksum changed'): collect_downloads(*saved)
+
+
+@pytest.mark.parametrize('name', ['../bad', 'bad\\name', '.', 'a\x00b'])
+def test_unsafe_names(name):
+    with pytest.raises(ValueError): safe_name(name)
+
+
+@pytest.mark.parametrize('selection', [[0], [0,1]])
+def test_browser_zip_readable_and_byte_exact(saved, tmp_path, selection):
+    node = shutil.which('node')
+    if not node: pytest.skip('Node unavailable')
+    config = collect_downloads(*saved)
+    payload = tmp_path/'config.json'; payload.write_text(json.dumps(config))
+    script = Path(__file__).parents[1]/'src/efospec/web/spectrum_download.js'
+    harness = tmp_path/'run.cjs'
+    harness.write_text("const fs=require('fs');eval(fs.readFileSync(process.argv[2],'utf8'));"
+                       "const c=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));"
+                       "const r=EFOSpecSpectrumDownload.build(c,JSON.parse(process.argv[4]));"
+                       "r.blob.arrayBuffer().then(b=>{fs.writeFileSync(process.argv[5],Buffer.from(b));console.log(r.name)});")
+    out = tmp_path/'result.zip'
+    run = subprocess.run([node,str(harness),str(script),str(payload),json.dumps(selection),str(out)],
+                         capture_output=True,text=True,check=True)
+    assert 'collaborator' not in run.stdout
+    expected = {(t['name']+'/' if len(selection)>1 else '')+f['name']:base64.b64decode(f['data'])
+                for i in selection for t in [config['targets'][i]] for f in t['files']}
+    with zipfile.ZipFile(out) as z:
+        assert z.testzip() is None
+        assert set(z.namelist()) == set(expected)
+        for name,data in expected.items(): assert z.read(name) == data

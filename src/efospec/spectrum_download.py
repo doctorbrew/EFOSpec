@@ -1,0 +1,161 @@
+"""Offline ZIP downloads of the science products actually displayed in a report."""
+import base64
+import hashlib
+from html import escape
+from html.parser import HTMLParser
+import json
+from pathlib import Path
+import re
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+class Articles(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.current = None
+        self.articles = []
+        self.heading = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'article':
+            self.current = dict(title='', text=[], files=[], id=attrs.get('id', ''))
+        if self.current is not None:
+            if tag == 'h3':
+                self.heading = True
+            if tag == 'a' and attrs.get('download'):
+                self.current['files'].append((attrs['download'], attrs.get('href', '')))
+
+    def handle_data(self, data):
+        if self.current is not None:
+            self.current['text'].append(data)
+            if self.heading:
+                self.current['title'] += data
+
+    def handle_endtag(self, tag):
+        if tag == 'h3':
+            self.heading = False
+        if tag == 'article' and self.current is not None:
+            self.articles.append(self.current)
+            self.current = None
+
+
+def safe_name(name):
+    if not name or name in {'.', '..'} or re.search(r'[/\\\x00-\x1f]', name):
+        raise ValueError('Unsafe download filename')
+    return name
+
+
+def collect_downloads(page, revision, groups, sections):
+    """Use displayed downloads, never rediscover an older successful reduction."""
+    frames = page.read(revision/'observing-log.json').get('frames', [])
+    names = sorted({f.get('metadata', {}).get('OBJECT', '') for f in frames if f.get('role') == 'science'})
+    parser = Articles()
+    parser.feed(sections)
+    results = []
+    for name in filter(None, names):
+        safe_name(name)
+        files = {}
+        warnings = []
+        spectra = 0
+        def add(filename, data):
+            if filename in files and files[filename] != data:
+                raise ValueError('Conflicting filenames: '+filename)
+            files[filename] = data
+        def read(path):
+            path = Path(path).resolve()
+            path.relative_to(page.root)
+            return path.read_bytes()
+        cards = [a for a in parser.articles if
+                 a['title'].startswith(name+' ·') or a['title'].startswith(name+' /')]
+        for index, card in enumerate(cards):
+            science = 'spectrum' in card['id'] and 'counts' not in card['id']
+            if not science and not any(word in card['title'].lower() for word in
+                                      ('redshift', 'host', 'acquisition', 'catalogue')):
+                continue
+            assets = []
+            for filename, href in card['files']:
+                safe_name(filename)
+                if Path(filename).suffix.lower() not in {'.fits', '.asci', '.jpg'}:
+                    continue
+                if not href.startswith('data:') or ';base64,' not in href:
+                    continue
+                assets.append((filename, base64.b64decode(href.split(';base64,', 1)[1], validate=True)))
+            if science and not any(n.endswith('.fits') for n, _ in assets):
+                continue
+            if science:
+                spectra += 1
+                warnings.extend(t for t in card['text'] if any(w in t.lower() for w in
+                    ('warning', 'unverified', 'provisional', 'unvalidated', 'pending')))
+            # Keep each exposure's original filenames, including identical figure names.
+            # Prefix collisions deterministically instead of overwriting another exposure.
+            for filename, data in assets:
+                folder = '' if science and (filename.endswith(('.fits', '.asci')) or
+                                              filename.startswith('FitSpectrum_')) else (
+                    '_extraction/' if science else '_hostemission/')
+                dest = folder+filename
+                if dest in files and files[dest] != data:
+                    dest = folder+f'{index+1}_'+filename
+                add(dest, data)
+            if not science:
+                continue
+            hashes = {digest(data) for n, data in assets if n.endswith('.fits')}
+            # Attach 2D data only from the same saved result as the displayed FITS.
+            matched = False
+            for folder, run in groups:
+                for result in run.get('results', []):
+                    if result.get('object') != name:
+                        continue
+                    product = Path(folder)/'products'/Path(result.get('product', '')).name
+                    if not product.is_file() or digest(read(product)) not in hashes:
+                        continue
+                    matched = True
+                    native = result.get('native_spec2d')
+                    expected = result.get('native_spec2d_sha256')
+                    if native and expected:
+                        data = read(native)
+                        if digest(data) != expected:
+                            raise ValueError('Saved 2D spectrum checksum changed: '+Path(native).name)
+                        add('_extraction/'+safe_name(Path(native).name), data)
+                    else:
+                        warnings.append('No checksum-verified 2D FITS is available for this exposure.')
+                    break
+                if matched:
+                    break
+            if not matched:
+                warnings.append('No matching saved reduction for an additional 2D FITS attachment.')
+        if spectra:
+            results.append(dict(name=name, spectra=spectra, warnings=list(dict.fromkeys(warnings)), files=[
+                dict(name=n, data=base64.b64encode(b).decode('ascii'), sha256=digest(b))
+                for n, b in files.items()]))
+    return dict(night=page.night, targets=results)
+
+
+def render_spectrum_download(page, revision, groups, sections):
+    payload = collect_downloads(page, revision, groups, sections)
+    rows = []
+    for i, target in enumerate(payload['targets']):
+        warnings = ' '.join(target['warnings'])
+        rows.append(f'<label class="spectrum-download-choice"><input type="checkbox" value="{i}"> '
+                    f'{escape(target["name"])} — {target["spectra"]} spectrum/spectra'
+                    f'</label><p class="qc-status-bad">{escape(warnings)}</p>' if warnings else
+                    f'<label class="spectrum-download-choice"><input type="checkbox" value="{i}"> '
+                    f'{escape(target["name"])} — {target["spectra"]} spectrum/spectra</label>')
+    config = json.dumps(payload).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+    script = (Path(__file__).parent/'web/spectrum_download.js').read_text()
+    return ('<div id="spectrum-download"><p>Select one or several targets to download their saved products. '
+            'Each target contains FITS, ASCII and spectrum JPGs, with only '
+            '<code>_extraction</code> and <code>_hostemission</code> subfolders for available diagnostics. '
+            'Multiple targets are grouped into separate target folders in one ZIP.</p>'
+            '<p class="caption">Plots are JPG only. No PDFs, JSON, manifests or text notes are included. '
+            'Saved masks, units, source names and scientific status are unchanged. '
+            'Review the warnings in this log before sharing. Nothing is uploaded or sent.</p>'
+            '<div style="display:grid;gap:8px">'+(''.join(rows) or '<p>No saved science spectra available.</p>')+
+            '</div><p><button type="button" id="spectrum-download-build">Download selected ZIP</button></p>'
+            '<p id="spectrum-download-status" role="status" aria-live="polite">No targets selected.</p>'
+            '<noscript>JavaScript is required to build the ZIP.</noscript></div>'
+            '<script type="application/json" id="spectrum-download-payload">'+config+'</script>'
+            '<script>'+script+'</script>')

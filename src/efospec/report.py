@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from .progress import streaming_run, unique_log
 import sys
 from urllib.parse import quote
 
@@ -282,8 +283,8 @@ def build_report(run_directory, *, plot_python=None, render_plots=True):
                   or os.environ.get('EPESSTO_PLOT_PYTHON') or sys.executable)
         script = Path(__file__).resolve().parents[2]/'scripts/preview_spectrum_style.py'
         try:
-            with (run/'report-generation.log').open('w') as log:
-                completed = subprocess.run([str(python), str(script), '--run', str(run), '--no-legacy'],
+            with unique_log(run,'report-generation.log') as log:
+                completed = streaming_run([str(python), str(script), '--run', str(run), '--no-legacy'],
                                            stdout=log, stderr=subprocess.STDOUT, check=False)
             if completed.returncode:
                 error = (f'Plot renderer exited with status {completed.returncode}. '
@@ -293,8 +294,8 @@ def build_report(run_directory, *, plot_python=None, render_plots=True):
     if render_plots and any((run/'checks').glob('*/check.json')):
         python = plot_python or os.environ.get('EFOSPEC_PLOT_PYTHON') or sys.executable
         try:
-            with (run/'check-plots.log').open('w') as log:
-                completed=subprocess.run([str(python),'-m','efospec.check_plots',str(run)],
+            with unique_log(run,'check-plots.log') as log:
+                completed=streaming_run([str(python),'-m','efospec.check_plots',str(run)],
                     stdout=log,stderr=subprocess.STDOUT,check=False)
             if completed.returncode:
                 error=(error+' ' if error else '')+'Wavelength check plotting failed; see check-plots.log.'
