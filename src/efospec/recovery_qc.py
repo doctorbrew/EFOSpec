@@ -178,9 +178,9 @@ def acquisition_images(exposure, output):
                 x,y=galaxy['x'],galaxy['y']
                 if not (ax.get_xlim()[0]<x<ax.get_xlim()[1] and ax.get_ylim()[0]<y<ax.get_ylim()[1]):continue
                 color=ANNOTATION_COLORS['galaxy']
-                ax.scatter([x],[y],s=100,facecolors='none',edgecolors=[color],linewidths=1.8)
+                ax.scatter([x],[y],s=400,facecolors='none',edgecolors=[color],linewidths=1.8)
                 ax.annotate(labels[galaxy['id']],(x,y),xytext=(12,0),textcoords='offset points',
-                            color=TEXT_COLORS['galaxy'],fontsize=15,clip_on=True,bbox=LABEL_BOX)
+                            color=TEXT_COLORS['galaxy'],fontsize=24,clip_on=True,bbox=LABEL_BOX)
         draw_target_position((full,detail),target)
         for ax in (full,detail):
             ax.set_xlabel('Acquisition raw x');ax.set_ylabel('Acquisition raw y')
