@@ -25,7 +25,10 @@ def test_2d_flux_unit_matches_stored_scaling(tmp_path, monkeypatch):
 
 def test_import_preserves_selected_plot_backend():
     import subprocess,sys
-    result=subprocess.run([sys.executable,'-c',"import matplotlib; matplotlib.use('Agg'); import ntt; print(matplotlib.get_backend())"],capture_output=True,text=True,check=True)
+    from pathlib import Path
+    environment = os.environ.copy()
+    environment['PYTHONPATH'] = str(Path(ntt.__file__).resolve().parents[1]) + os.pathsep + environment.get('PYTHONPATH', '')
+    result=subprocess.run([sys.executable,'-c',"import matplotlib; matplotlib.use('Agg'); import ntt; print(matplotlib.get_backend())"],capture_output=True,text=True,check=True,env=environment)
     assert result.stdout.strip().lower()=='agg'
 
 
