@@ -51,3 +51,6 @@ Test_data_GR20
 /docs/roadmap/
 /manuals_pessto/
 /docs/references/pessto/
+
+# Separate native PyRAF development environment.
+.venv-pyraf/

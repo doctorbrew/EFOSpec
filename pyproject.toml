@@ -26,6 +26,8 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Exercise this checkout's legacy sources without changing the scientific runtime.
+pythonpath = ["trunk/src"]
 
 [tool.coverage.run]
 source = ["efospec"]
