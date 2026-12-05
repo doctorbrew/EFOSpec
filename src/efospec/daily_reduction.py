@@ -7,7 +7,8 @@ import traceback
 
 import numpy as np
 
-from .inventory import inventory, sha256
+from .inventory import sha256
+from .night_selection import associated_standard_exclusions, reduction_inventory
 from .native_calibration import calibration_key, save_json
 from .native_calibrations import validate_associations
 from .native_readiness import assess_native_readiness
@@ -53,12 +54,13 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     compact = date.fromisoformat(night).strftime('%Y%m%d')
     if date.fromisoformat(night).isoformat() != night:
         raise ValueError('observing date must be YYYY-MM-DD')
-    inv = inventory([str(Path(input_dir).resolve())])
+    inv = reduction_inventory(input_dir)
     readiness = assess_native_readiness(inv)
     if inv['errors'] or inv['identity_conflicts'] or readiness['invalid_inputs']:
         raise ValueError('resolve invalid raw inventory before daily reduction')
+    excluded = associated_standard_exclusions(inv, input_dir, night)
     frames = [f for f in inv['frames'] if f['role'] in {'science','standard_candidate'}
-              and 'duplicate_of' not in f]
+              and 'duplicate_of' not in f and f['path'] not in excluded]
     requested = [f for f in frames if not targets or f['metadata']['OBJECT'] in targets]
     if not requested or (targets and set(targets)-{f['metadata']['OBJECT'] for f in requested}):
         raise ValueError('no matching requested exposures')
@@ -79,6 +81,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     run = dict(schema_version=1, night=night, status='EXPERIMENTAL', execution_status='running',
         method='native_raw_calibration_daily_standards', flux_calibration='same-night',
         input_dir=str(Path(input_dir).resolve()), output_dir=str(output), targets=targets,
+        excluded_associated_standards=excluded,
         python=sys.executable, pypeit_version=pypeit.__version__, source_sha256=snapshot_sources(output),
         results=[], errors=[], skipped=[], standards=[], held_out=[], held_out_errors=[],
         counts=[], exposure_states=[], review_counts=[], review_counts_errors=[],
@@ -243,6 +246,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     save_json(directory/'extraction.json', counts)
                 save_json(output/'run.json', run)
         save_json(output/'run.json', run)
+        progress(f"Exposure {state['object']}: {state['status']}; {state.get('product','no product')}")
 
     # Distinct exposures only. These diagnostics do not certify the absolute scale.
     from .native_acceptance import standard_recovery
