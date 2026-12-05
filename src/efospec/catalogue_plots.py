@@ -11,6 +11,7 @@ GALAXY_COLOR = ANNOTATION_COLORS['galaxy']
 
 def place_labels(fig):
     """Place tags beside markers, with clear space around all text and dots."""
+    from matplotlib.collections import PathCollection
     from matplotlib.text import Annotation, Text
     from matplotlib.transforms import Bbox
     fig.canvas.draw()
@@ -22,6 +23,8 @@ def place_labels(fig):
                         key=lambda label: label.get_gid() == 'catalogue-galaxy-label')
         markers = []
         for collection in ax.collections:
+            if not isinstance(collection, PathCollection):
+                continue
             radius = max(8., np.sqrt(max(collection.get_sizes(), default=0))/2 + 3.)
             for xy in collection.get_offsets():
                 x, y = ax.transData.transform(xy)
