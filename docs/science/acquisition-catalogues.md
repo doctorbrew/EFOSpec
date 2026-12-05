@@ -61,8 +61,10 @@ are retained and checked; spectral extraction and accepted products are unchange
 
 ## Reports and saved data
 
-Acquisition plots also mark the named observing-block target with an open circle
-and print its RA/Dec and coordinate frame. The circle and target label have no white halo or stroke. Coordinates come from `ESO TEL TARG
+Acquisition plots mark the named observing-block target with a blue cross-hair.
+A compact symbol legend identifies the SN/transient and red galaxy circles;
+no source name is written beside the transient. Source RA/Dec remains in the
+nightly HTML and saved coordinate record. Coordinates come from `ESO TEL TARG
 ALPHA/DELTA`, with the target name, mean-coordinate flag and equinox checked;
 the offset telescope-pointing `RA/DEC` is never substituted. FK5 coordinates are
 transformed to ICRS before projection through the accepted image solution.
@@ -85,7 +87,7 @@ house plot style is used, including 300-dpi JPGs.
 Each revision contains `catalogues.json`; each acquisition contains `field.json`,
 `astrometry/`, `catalogues/`, and its PDF/JPG/PNG overlays. The full response keeps
 unclassified sources even though only galaxy candidates are plotted. Images use
-plain `Galaxy 1`, `Galaxy 2`, … tags, numbered identically across both panels and
+compact `1`, `2`, … tags, numbered identically across both panels and
 the report table. One shared legend below the panels, titled **NED galaxy candidates**
 for these NED-only results, shows
 `Galaxy 1: <catalogue name> [z=..., <original redshift code>]`, preserving the
@@ -93,18 +95,26 @@ NED flag exactly as saved (including case and uncertainty markers). Missing
 names, redshifts or codes are stated explicitly. Positional neighbours do not
 supply a redshift to another source. The nightly table retains its spec/phot
 summary. Acquisition
-images use `gray_r` (higher signals drawn darker), preserving the original
-pixel values and intensity stretch. The second panel frames all in-image galaxy candidates and the registered OB target, with margins where the detector permits. If no galaxies are available it shows the target vicinity, or the full field when no target is registered. It is not a detector-centre zoom.
+images use `RdBu_r`, matching the host-emission evidence plots, with a shared
+symmetric arcsinh scale around the clipped background median. A counts colourbar
+is labelled in raw ADU. The acquisition EXPTIME appears beside Acquisition in
+the plot and report figure heading. Numerical pixel values remain unchanged.
+The second panel shows a 200 × 200 detector-pixel square centred on the registered
+OB target, shifted inside detector edges (smaller only for smaller images).
+Its exact bounds are outlined on the full acquisition image. Without a registered
+target, it explicitly labels a galaxy-centred or image-centred fallback.
+The SN marker has four separate N/S/E/W arms with an open centre so the point
+source stays visible; the symbol legend uses the same marker.
 
 Markers use `xkcd:dodger blue` for the SN and `xkcd:red` for galaxy candidates.
-SN text is `xkcd:red` and galaxy text is black. Labels have rounded, borderless
+Galaxy number labels use the galaxy colour. Labels have rounded, borderless
 white boxes with `alpha=0.8`; the text stays
 opaque, and the open markers retain no halo. The shared legend uses matching
 galaxy symbols. Numbered labels and marker shapes preserve catalogue identity.
 Tags and their boxes
 are placed fully to the left or right of their markers. Placement reserves space
 around every label and catalogue marker, keeps text inside the image, and shifts
-crowded labels vertically. No connecting lines are drawn. It refuses an
+crowded labels vertically. Long label offsets may use faint connectors. It refuses an
 overlapping placement when no clear position is available. All ticks use the mandatory 30% enlargement (18 → 23.4 pt).
 If another catalogue supplies galaxies, the shared legend names those catalogues too.
 The galaxy-only presentation revisions are retained under
@@ -133,3 +143,13 @@ References: [Astrometry.net](https://astrometry.net/doc/readme.html),
 [SDSS access tools](https://www.sdss4.org/dr17/data_access/tools/),
 [IRSA AllWISE queries](https://irsa.ipac.caltech.edu/docs/program_interface/astropy_TAP.html),
 [AllWISE column definitions](https://irsa.ipac.caltech.edu/data/WISE/docs/release/AllWISE/expsup/sec2_1a.html).
+
+To refresh saved acquisition plots without querying catalogues or reducing spectra:
+
+```sh
+python scripts/refresh_acquisition_plots.py 2026-12-03
+python scripts/build_epoch_fieldnotes.py 2026-12-03
+```
+
+A new `QC/catalogue-display-UTC/` revision retains the previous pointer and
+records input hashes; earlier figures and catalogue evidence remain unchanged.

@@ -34,7 +34,8 @@ def load_failed(exposure, raw_name):
         rec=json.loads(p.read_text())
         if rec.get('setup')==frame['setup'] and all(rec['associations'][k]['sha256']==association[k]['sha256'] for k in ('bias','flat','arc')):groups.append(p)
     if not groups:raise ValueError('No matching saved native calibration group')
-    bundle=load_calibrations(sorted(groups)[0].parent);image=process_exposure(frame,bundle)
+    bundle=load_calibrations(sorted(groups)[0].parent)
+    image=process_exposure(frame,bundle,legacy_gain_replay=True)
     # Locate the exact saved crop, rather than assuming a detector origin or grid.
     positions=np.argwhere(image.image==data[ny//2,nx//2]);windows=[]
     for yy,xx in positions:

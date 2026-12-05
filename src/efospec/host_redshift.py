@@ -20,6 +20,7 @@ GROUPS={
     'SII':([6718.29,6732.67],[0,1],[1.,1.]),
 }
 ANCHORS={'OII':3728.5,'Hgamma':4341.68,'Hbeta':4862.68,'OIII':5008.240,'Halpha_NII':6564.61,'SII':6724.}
+TERRESTRIAL_WINDOWS=((5560,5600),(6280,6330),(6345,6385),(6850,6960),(7580,7720))
 
 
 def extract_2d_line_spectrum(arrays, *, radius=20.):
@@ -117,7 +118,7 @@ def measure_redshift(wave,flux,error,*,fwhm,zmin=-.003,zmax=1.):
     wave,flux,error=[np.asarray(v,float) for v in (wave,flux,error)]
     if wave.shape!=flux.shape or flux.shape!=error.shape or np.any(np.diff(wave)<=0):raise ValueError('invalid redshift spectrum')
     flux=flux.copy();error=error.copy()
-    for lo,hi in [(5560,5600),(6280,6330),(6345,6385),(6850,6960),(7580,7720)]:
+    for lo,hi in TERRESTRIAL_WINDOWS:
         blocked=(wave>lo)&(wave<hi);flux[blocked]=np.nan;error[blocked]=np.nan
     good=np.isfinite(flux)&np.isfinite(error)&(error>0)
     if good.sum()<100:return dict(status='insufficient_data',z=None,solutions=[])
@@ -127,7 +128,7 @@ def measure_redshift(wave,flux,error,*,fwhm,zmin=-.003,zmax=1.):
     significance=gaussian_filter1d(residual/sigma,kernel)*np.sqrt(2*np.sqrt(np.pi)*kernel)
     significance[~good]=0
     # Fixed terrestrial features cannot serve as galaxy evidence.
-    for lo,hi in [(5560,5600),(6280,6330),(6345,6385),(6850,6960),(7580,7720)]:
+    for lo,hi in TERRESTRIAL_WINDOWS:
         significance[(wave>lo)&(wave<hi)]=0
     # A nondetection is distinct from lines that cannot establish a redshift.
     # Reuse the search statistic; do not lower the multi-line acceptance gates.

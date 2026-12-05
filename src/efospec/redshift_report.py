@@ -102,8 +102,12 @@ def redshift_cells(record, *, standard=False, previous_revision=False):
     z=spectral.get('z_heliocentric');z_error=spectral.get('z_heliocentric_error')
     if z is not None and math.isfinite(z):
         detail='provisional wavelength' if not spectral['wavelength_validated'] else 'line-system candidate'
+        if spectral.get('method')=='halpha_nii_complex':
+            detail+='; Hα+[N II] complex, provisional'
         # A literal sign survives html.escape; an entity would be double-escaped.
         value=f'{z:.4f}'+(f' ± {z_error:.4f}' if z_error is not None and math.isfinite(z_error) else '')
+        if spectral.get('method')=='halpha_nii_complex':
+            value=f'{z:.5f}'+(f' ± {z_error:.5f}' if z_error is not None and math.isfinite(z_error) else '')
         text=f'{value} ({detail})'
     else:
         text={'reduction_unavailable':'Not measured: reduction failed','no_host_lines':'No Host Lines Found',
@@ -118,19 +122,20 @@ def redshift_section(page, records, *, include_intro=True):
     # The enclosing section already carries the heading.
     content='<p>NED and spectral estimates are independent. '
     content+='NED identifies the nearest catalogue galaxy within 30 arcsec of the telescope pointing; the host association is unconfirmed. '
-    content+='The spectral search uses near-trace 2D emission, requires at least three matching line groups and checks spatial consistency. '
+    content+='The primary spectral search requires three matching line groups and spatial consistency. A separate provisional route fits Hα+[N II] with a fixed 3:1 nitrogen ratio, significant [N II] evidence over Hα alone, and localized off-trace 2D emission. '
     content+='Both redshifts use the heliocentric frame. Provisional wavelengths have an unknown systematic error; no line system means no reliable estimate, not a redshift of zero.</p>'
     if not include_intro:content=''
     from .naming import source_order
     for record in sorted(records.values(),key=source_order):
         spectral=record['spectral'];cells=redshift_cells(record)
-        title=record['object']+' / Redshift evidence';anchor='redshift-'+Path(record['raw']).stem
-        figures=[Path(p) for p in record['figures'] if p.endswith('.jpg')]
+        title=record['object']+' / Host Emission Lines or Redshift from NED';anchor='redshift-'+Path(record['raw']).stem
+        from .report_display import display_figures
+        saved_figures=display_figures(page, 'redshift', record['record_path'], record['figures'])
+        figures=[Path(p) for p in saved_figures if p.endswith('.jpg')]
         links=[page.download(Path(record['record_path']),'Measurements and provenance')]
-        links.extend(page.download(Path(p),'Figure PDF') for p in record['figures'] if p.endswith('.pdf'))
+        links.extend(page.download(Path(p),'Figure PDF') for p in saved_figures if p.endswith('.pdf'))
+        links.extend(page.download(Path(p),'Line-profile diagnostics') for p in saved_figures if p.endswith('redshift-profiles.json'))
         content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
-        if record.get('retained_from'):
-            content+='<p class="caption">Saved 2D evidence retained with its unchanged spectrum from '+escape(str(Path(record['retained_from']).relative_to(page.root)))+'. No new line fit was performed.</p>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
         if spectral['status']=='reduction_unavailable':
             content+='<p class="qc-status-bad">Spectral search blocked: '+escape(spectral['reason'])+'.</p>'
@@ -139,7 +144,15 @@ def redshift_section(page, records, *, include_intro=True):
             difference=abs(float(candidate['metadata']['z'])-spectral['z_heliocentric'])
             if difference>.005:
                 content+='<p class="qc-status-bad">The catalogue and spectral estimates differ. Check the catalogue measurement method and source association before assigning a host redshift.</p>'
-        if spectral.get('z') is not None:
+        if spectral.get('method')=='halpha_nii_complex' and spectral.get('z') is not None:
+            sol=spectral['solutions'][0];fit=sol['groups'][0]
+            content+='<p class="qc-status-bad">Provisional Hα+[N II] complex redshift: one blended complex, not three independent line groups. '
+            content+='The fit shares redshift and width and fixes [N II] 6584/6548 = 3. '
+            content+=f'Hα S/N {fit["halpha_snr"]:.1f}; [N II] 6584 S/N {fit["nii6584_snr"]:.1f}; '
+            content+=f'Δχ² versus Hα alone {fit["delta_chi2_over_halpha_only"]:.1f}. '
+            content+=f'Formal uncertainty in topocentric z: {sol["z_stat_error"]:.2g}. '
+            content+='This is conditional on the line identity and ratio; wavelength, background and model systematics are excluded.</p>'
+        elif spectral.get('z') is not None:
             sol=spectral['solutions'][0]
             content+='<p>Matched groups: '+escape(', '.join(sol['consistent_groups']))
             content+=f" ({sol['number_of_groups']} independent narrow groups)."
@@ -150,4 +163,6 @@ def redshift_section(page, records, *, include_intro=True):
             content+='); the larger of the two is quoted. Excludes wavelength, background and resampling systematics.</p>'
         content+='<p>'+ ' · '.join(links)+'</p>'
         content+=page.figure(figures[0] if figures else None,title,full_width=True)+'</article>'
+        from .trace_comparison_report import trace_comparison_cards
+        content+=trace_comparison_cards(page,source=record)
     return content

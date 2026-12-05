@@ -41,11 +41,11 @@ def test_dense_host_overlay_caps_nearest_candidates_at_ten(tmp_path,monkeypatch)
     rows=[dict(id=f'N{i}',name=f'Candidate {i}',catalogue='NED',galaxy_candidate=True,
                ra=10.+i*.0001,dec=0.,x=10.+10.*(i%9),y=10.+10.*(i//9),metadata={'z':.01,'zflag':'SLS'}) for i in range(81)]
     def inspect(fig,*args,**kwargs):
-        for ax in fig.axes:
+        for ax in fig.axes[:2]:
             assert len(ax.texts)==10
-            assert all(t.get_text().startswith('Galaxy ') for t in ax.texts)
+            assert all(t.get_text().isdigit() for t in ax.texts)
         assert len(fig.legends[0].get_texts())==10
-        assert all(t.get_text().startswith('G') for t in fig.legends[0].get_texts())
+        assert all(t.get_text().split(':')[0].isdigit() for t in fig.legends[0].get_texts())
     monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
     monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
     raw=tmp_path/'dense.fits';fits.writeto(raw,np.ones((100,100)),header=fits.Header({'RA':10.,'DEC':0.}))
@@ -53,6 +53,8 @@ def test_dense_host_overlay_caps_nearest_candidates_at_ten(tmp_path,monkeypatch)
     plot_catalogue_field(np.ones((100,100)),field,tmp_path)
     assert len(field['display_geometry']['galaxy_labels'])==10
     assert [s['id'] for s in field['sources']]==[f'N{i}' for i in range(10)]
+    plot_catalogue_field(np.ones((100,100)),field,tmp_path)
+    assert field['candidate_selection']['available']==81
 
 
 def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_methods(tmp_path,monkeypatch):
@@ -74,18 +76,20 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
         fig.canvas.draw()
         renderer=fig.canvas.get_renderer()
         point=fig.dpi/72
+        assert len(fig.axes)==3 and fig.axes[-1].get_ylabel()=='Counts (ADU)'
+        assert fig.axes[0].images[0].norm is fig.axes[1].images[0].norm
         assert len(fig.legends)==1
         legend=fig.legends[0]
         assert legend.get_title().get_text()=='NED galaxy candidates'
         assert [t.get_text() for t in legend.get_texts()]==[
             'Galaxy 1: Name N1 [z=0.014023, SLS]','Galaxy 2: Name N2 [z=0.2, PUN]']
-        for ax in fig.axes:
-            assert ax.images[0].get_cmap().name=='gray_r'
+        for ax in fig.axes[:2]:
+            assert ax.images[0].get_cmap().name=='RdBu_r'
             assert sum(len(c.get_offsets()) for c in ax.collections)==2
             labels=[t.get_text() for t in ax.texts]
-            assert labels==['Galaxy 1','Galaxy 2']
+            assert labels==['1','2']
             assert all(t.get_bbox_patch().get_facecolor()==(1.,1.,1.,.8) for t in ax.texts)
-            assert ax.get_legend() is None
+            assert (ax.get_legend() is not None)==(ax is fig.axes[0])
             assert not ax.get_legend_handles_labels()[1]
             boxes=[]
             for label in ax.texts:

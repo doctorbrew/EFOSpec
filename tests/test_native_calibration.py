@@ -18,7 +18,8 @@ def test_full_profile_builds_bias_without_requiring_a_bias(tmp_path):
     assert bias.image.shape==(1024,1024)
     good = bias.select_flag(invert=True)
     assert good.mean() > .99
-    np.testing.assert_allclose(bias.image[good],200.*.91)
+    # Raw bias is ADU; the native master is electrons (CONAD=1.10 e-/ADU).
+    np.testing.assert_allclose(bias.image[good],200.*1.10)
     assert np.all(bias.ivar[good]>0)
 
 

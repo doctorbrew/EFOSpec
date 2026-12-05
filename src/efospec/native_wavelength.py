@@ -1,7 +1,7 @@
 """Experimental raw-arc identification with physical EFOSC2 constraints.
 
 No archive arc spectra, IRAF pixel IDs, or legacy polynomial coefficients.
-Reference selection: ESO EFOSC2 manual v4.2, Table 17 (air wavelengths).
+Reference selection: ESO Table 17 for broad grisms; identified HeI/ArI for Gr18.
 Actual fit wavelengths: PypeIt/NIST HeI+ArI lists in vacuum Angstroms.
 """
 from itertools import combinations
@@ -13,7 +13,7 @@ ESO_MANUAL = 'https://www.eso.org/sci/facilities/lasilla/instruments/efosc/doc/m
 ESO_GRISMS = 'https://www.eso.org/sci/facilities/lasilla/instruments/efosc/inst/Efosc2Grisms.html'
 # Range and dispersion are approximate instrument priors, not fitted solutions.
 GRISMS = {'Gr11': (3380., 7520., 4.08), 'Gr13': (3685., 9315., 5.54),
-          'Gr16': (6015., 10320., 4.24)}
+          'Gr16': (6015., 10320., 4.24), 'Gr18': (4700., 6770., 2.00)}
 # Conservative acceptance bound, distinct from the wider hypothesis search.
 # A 300-A bound admitted blue ghost IDs in a real Gr11/slit1.5 arc despite
 # small RMS and plausible red sky lines. Never use extrapolation as delivery.
@@ -26,11 +26,16 @@ ESO_AIR = np.array([3888.646,3948.979,3964.729,4044.420,4158.590,4200.674,
     9122.967,9194.638,9224.499,9354.22,9657.78,9784.50,10830.30])
 
 
-def physical_lines():
+def physical_lines(grism=None):
     from astropy import units as u
     from pypeit.core.wave import airtovac
     from pypeit.core.wavecal import waveio
     table = waveio.load_line_lists(['HeI', 'ArI'], include_unknown=False)[0]
+    # Gr18 resolves weak ArI lines omitted from the broad-grism ESO subset.
+    # Use identified atomic lines only, never PypeIt's unknown-line list.
+    if grism == 'Gr18':
+        table.sort('wave')
+        return table
     vacuum = airtovac(ESO_AIR*u.AA).value
     # This tolerance associates published rounded values with NIST entries;
     # it is not a tolerance for fitting an arc or accepting a solution.
@@ -92,19 +97,24 @@ def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlin
     """
     from pypeit.core import arc
     from pypeit.core.wavecal import wv_fitting
-    if grism not in GRISMS or (grism == 'Gr16' and filter_name != 'OG530') or (
+    if grism not in GRISMS or (grism == 'Gr18' and filter_name != 'Free') or (grism == 'Gr16' and filter_name != 'OG530') or (
             grism != 'Gr16' and filter_name not in {'Free','GG495'}):
         raise ValueError('unsupported native calibration setup')
     spectrum = np.asarray(spectrum, dtype=float)
     if spectrum.ndim != 1 or not np.isfinite(spectrum).all() or len(spectrum) != 1024:
         raise ValueError('native arc fitting requires a finite 1024-pixel spectrum')
     low, high, nominal = GRISMS[grism]
-    lines = physical_lines()
+    lines = physical_lines(grism)
     refs = np.asarray(lines['wave'])
     keep = (refs > low-150) & (refs < high+150)
     if filter_name == 'GG495': keep &= refs > 4950.
     lines, refs = lines[keep], refs[keep]
-    detected = arc.detect_lines(spectrum, sigdetect=10., fwhm=fwhm, nonlinear_counts=nonlinear_counts)
+    # Gr18's narrow profiles need a whole-pixel detection envelope. Rounding
+    # down the effective continuum/centroid windows loses weak resolved ArI
+    # peaks (measured FWHM 3.31 pixels in the 2026-12-03 arc). This affects
+    # detection only; retain the measured resolution and all acceptance gates.
+    detection_fwhm = float(np.ceil(fwhm)) if grism == 'Gr18' else fwhm
+    detected = arc.detect_lines(spectrum, sigdetect=10., fwhm=detection_fwhm, nonlinear_counts=nonlinear_counts)
     peaks = detected[2][detected[5]]
     if len(peaks) < 10:
         raise ValueError('insufficient unsaturated native arc peaks')
@@ -171,10 +181,13 @@ def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlin
         grid = np.linspace(lower,upper,101)/1023.
         if np.max(abs(alternative.pypeitfit.eval(grid)-fit.pypeitfit.eval(grid))) > nominal:
             raise WavelengthAmbiguityError('competing native wavelength identifications require review')
-    qa.update(method='bounded_physical_line_consensus', physical_reference=ESO_MANUAL,
+    qa.update(method='bounded_physical_line_consensus',
+              physical_reference=('PypeIt/NIST HeI and ArI line lists' if grism == 'Gr18' else ESO_MANUAL),
               instrument_prior=ESO_GRISMS,
-              reference_selection='ESO Table 17 matched to PypeIt/NIST HeI+ArI within 0.6 A',
-              fwhm_detection_pixel=float(fwhm), nonlinear_limit_electron=float(nonlinear_counts))
+              reference_selection=('PypeIt/NIST HeI+ArI identified lines, including weak ArI' if grism == 'Gr18'
+                                   else 'ESO Table 17 matched to PypeIt/NIST HeI+ArI within 0.6 A'),
+              fwhm_detection_pixel=float(detection_fwhm), measured_fwhm_pixel=float(fwhm),
+              nonlinear_limit_electron=float(nonlinear_counts))
     return fit, qa
 
 
@@ -194,7 +207,7 @@ def reidentify_raw_arc(spectrum, grism, template_fit, template_spectrum, *,
             or not np.isfinite(spectrum).all() or not np.isfinite(template_spectrum).all()):
         raise ValueError('native reidentification requires finite 1024-pixel spectra')
     used = np.asarray(template_fit.pypeitfit.gpm, dtype=bool)
-    lines = physical_lines()
+    lines = physical_lines(grism)
     peaks, _, pattern = autoid.reidentify(spectrum, template_spectrum,
         template_fit.wave_soln, lines, 1,
         det_arxiv={'0': np.asarray(template_fit.pixel_fit)[used]},

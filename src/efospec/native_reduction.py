@@ -75,9 +75,11 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
     from .extraction import extract_spectra
     if red_counts_only and (frame['setup']['grism'], frame['setup']['filter']) != ('Gr16','OG530'):
         raise ValueError('red counts-only diagnostics require Gr16/OG530')
-    if arc_only_review and (frame['role']!='science' or frame['setup']['grism'] not in {'Gr11','Gr13'}
-                            or frame['setup']['filter'] not in {'Free','GG495'}):
-        raise ValueError('optical arc-only review requires a Gr11/Gr13 Free/GG495 science exposure')
+    from .setup_support import nightly_route
+    if arc_only_review and (frame['role']!='science' or nightly_route(frame['setup'])[0] != 'optical'):
+        raise ValueError('optical arc-only review requires a supported optical science exposure')
+    from .progress import progress
+    progress(f"Calibration: {'build from raw' if cached is None else 'verify and reuse '+str(cached)}; {frame['path']}")
     if cached is None:
         bundle=build_calibrations(frame,associations,directory/'calibration')
     else:
@@ -88,6 +90,9 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
                 for role in ('bias','flat','arc')):
             raise ValueError('cached native group does not match the selected raw associations')
     image=process_exposure(frame,bundle)
+    from .cosmic_evidence import save_cosmic_evidence
+    group=bundle['parameters']['scienceframe'] if frame['role']=='science' else bundle['parameters']['calibrations']['standardframe']
+    cosmic=save_cosmic_evidence(image,frame,group['process'],directory/'native')
     if not np.isfinite(position) or not 100<position<920:
         raise ValueError('source position must be a raw zero-based spatial pixel inside the slit')
     if type(spatial_half_width) is not int or not 50 <= spatial_half_width <= 200:
@@ -109,6 +114,7 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
             for k in ('ivar','rn2img','base_var','img_scale')}
     planes['bad_pixels']=image.fullmask.flagged()[cut].copy()
     data=image.image[cut].copy()
+    progress(f'Extraction window raw x=[{xlo},{xhi}), y=[{ylo},{yhi}); bad pixels={planes["bad_pixels"].sum()}')
     # Retain calibrated pixels even if wavelength validation stops before
     # source finding. No zero sky image is presented as a fitted background.
     (directory/'native').mkdir(parents=True,exist_ok=True)
@@ -226,7 +232,7 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
                                      'review': background_review}
     return dict(bundle=bundle,engine=engine,frame=frame,basename=basename,data=data,
                 waveair=waveair,detector=image.detector,processed=planes,xlo=xlo,ylo=ylo,position=position,
-                arc=arc,shift=shift,sky=sky)
+                arc=arc,shift=shift,sky=sky,cosmic_evidence=cosmic)
 
 
 def reduce_pair(input_dir, science, standard, output, *, science_position=548., standard_position=548.,

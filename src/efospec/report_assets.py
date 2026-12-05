@@ -14,7 +14,7 @@ import re
 
 DATA_URL=re.compile(r'data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/]*={0,2})')
 EXTENSIONS={'image/jpeg':'.jpg','image/png':'.png','application/pdf':'.pdf',
-            'application/json':'.json','text/plain':'.txt','text/csv':'.csv'}
+            'application/json':'.json','text/plain':'.txt','text/csv':'.csv','text/html':'.html'}
 DOWNLOAD_LINK=re.compile(r'(<a\b[^>]*\bdownload="[^"]*"[^>]*\bhref=")(report-assets/[a-f0-9]+\.[a-z]+)("[^>]*>)')
 DOWNLOAD_SCRIPT='''
 window.efospecReportPayloads = Object.create(null);

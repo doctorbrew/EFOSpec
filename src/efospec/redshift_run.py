@@ -34,17 +34,31 @@ def ned_candidate(header,directory):
 
 def heliocentric(z,header,error=None):
     from astropy.utils import iers
-    iers.conf.auto_download=False
+    # PypeIt's wave module disables this global age guard on import.
+    # Keep EFOSpec's correction bounded without changing the caller's config.
+    max_age=iers.conf.auto_max_age
+    if max_age is None:
+        max_age=iers.conf.__class__.auto_max_age.defaultvalue
     coord=SkyCoord(header['RA']*u.deg,header['DEC']*u.deg,frame='fk5',equinox='J2000').icrs
     location=EarthLocation.from_geodetic(header['ESO TEL GEOLON']*u.deg,header['ESO TEL GEOLAT']*u.deg,
                                         header['ESO TEL GEOELEV']*u.m)
     time=Time(header['MJD-OBS']+header['EXPTIME']/2/86400,format='mjd',scale='utc')
-    with warnings.catch_warnings(record=True) as captured:
-        correction=coord.radial_velocity_correction(kind='heliocentric',obstime=time,location=location).to_value(u.km/u.s)
+    with iers.conf.set_temp('auto_max_age',max_age), iers.conf.set_temp('auto_download',False), warnings.catch_warnings(record=True) as captured:
+        refreshed=False
+        try:
+            correction=coord.radial_velocity_correction(kind='heliocentric',obstime=time,location=location).to_value(u.km/u.s)
+        except ValueError as exc:
+            if 'predictive values' not in str(exc):raise
+            # Refresh expired Earth-orientation predictions, retaining Astropy's
+            # freshness checks. Never suppress the age limit or invent a shift.
+            with iers.conf.set_temp('auto_download',True):
+                correction=coord.radial_velocity_correction(kind='heliocentric',obstime=time,location=location).to_value(u.km/u.s)
+            refreshed=True
     factor=1+correction/299792.458
     converted=dict(z_heliocentric=float((1+z)*factor-1),
         correction_km_s=float(correction),mid_exposure_mjd=float(time.mjd),
-        warnings=[str(w.message) for w in captured],method='Astropy heliocentric optical correction; multiplicative in 1+z')
+        warnings=[str(w.message) for w in captured],iers_refreshed=refreshed,
+        correction_method='Astropy heliocentric optical correction; multiplicative in 1+z')
     # The correction is multiplicative in 1+z, so the line-fit error scales with
     # the same factor. The correction's own error is far below it and omitted.
     if error is not None:
@@ -159,6 +173,8 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                 spectral['spatial_validation']=spatial
                 if spectral['z'] is not None and not spatial['passed']:
                     spectral.update(status='spatially_inconsistent',z=None)
+            from .halpha_redshift import add_complex_candidate
+            spectral=add_complex_candidate(spectral,extracted,fwhm)
             header=fits.getheader(result['raw'])
             wavelength_validated=wavelength_accepted(result['sky_flexure'])
             spectral['wavelength_validated']=wavelength_validated
@@ -170,6 +186,8 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                 minimum_independent_groups=3,minimum_line_snr=5.,minimum_delta_chi2=30.,
                 search_range=[-.003,1.],redshift_error='fit covariance with unresolved-blend centroid floors; excludes wavelength and background systematics')
             spectral['wavelength_systematic_error']=None
+            from .halpha_redshift import COMPLEX_RULES
+            spectral['method_parameters']['alternative_halpha_nii_complex']=COMPLEX_RULES.copy()
             spectral['wavelength_warning']='unknown wavelength systematic error' if not wavelength_validated else 'sky check passed; full calibration covariance unavailable'
             if spectral['z'] is not None:
                 spectral.update(heliocentric(spectral['z'],header,
@@ -181,6 +199,10 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                 images=str(image),images_sha256=sha256(image),spectral=spectral,
                 ned=ned_candidate(header,directory/'catalogue'),reference_frame='heliocentric',
                 input_wavelength_medium='air',fit_wavelength_medium='vacuum',host_identified=False)
+            # Optional diagnostic: only extract a pair after a localized nearby
+            # 2D feature passes the gate. Its conditional z never enters spectral.
+            from .host_comparison import run_comparison
+            record['host_comparison']=run_comparison(root,night,record,arrays,extracted,fwhm)
             np.savez_compressed(directory/'line-spectrum.npz',**extracted)
             record['diagnostic_arrays']=str(directory/'line-spectrum.npz')
             record['diagnostic_arrays_sha256']=sha256(directory/'line-spectrum.npz')

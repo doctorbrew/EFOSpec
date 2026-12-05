@@ -56,16 +56,17 @@ def test_acquisition_has_exact_zoom_box_and_shared_clipped_stretch(tmp_path, mon
     monkeypatch.setattr('efospec.figure_style.save_qc', lambda fig,*a,**kw: figures.append(fig))
     exposure = SimpleNamespace(frame={'path':str(raw)}, result={'object':'SNtest'})
     record, = acquisition_images(exposure, tmp_path)
-    full, zoom = figures[0].axes
-    assert full.images[0].get_cmap().name == zoom.images[0].get_cmap().name == 'RdBu'
+    full, zoom = figures[0].axes[:2]
+    assert full.images[0].get_cmap().name == zoom.images[0].get_cmap().name == 'RdBu_r'
     assert full.images[0].norm is zoom.images[0].norm
     assert record['slit_orientation']['kind'] == 'orientation_only'
     assert record['slit_overlay_on_zoom_only'] is True
-    # No catalogue or registered target: show the full field without inventing
-    # a detector-centre target or silently excluding candidate positions.
-    assert record['zoom_raw_bounds_xy'] == [-.5,599.5,-.5,499.5]
-    assert full.patches[0].get_width() == 600
-    assert full.patches[0].get_height() == 500
+    # A missing target uses an explicitly labelled image-centre view, no marker.
+    assert record['zoom_raw_bounds_xy'] == [199.5,399.5,149.5,349.5]
+    assert 'target unregistered' in zoom.get_title()
+    assert not full.collections and not zoom.collections
+    assert full.patches[0].get_width() == 200
+    assert full.patches[0].get_height() == 200
 
 
 def test_bright_percentile_extends_only_the_upper_limit_for_a_saturating_trace():
@@ -106,11 +107,11 @@ def test_documented_slit_direction_is_confined_to_separate_acquisition_zoom(tmp_
     figures=[]
     monkeypatch.setattr('efospec.figure_style.save_qc',lambda fig,*a,**kw:figures.append(fig))
     record, = acquisition_images(SimpleNamespace(frame={'path':str(raw)},result={'object':'SNtest'}),tmp_path)
-    full,zoom=figures[0].axes
+    full,zoom=figures[0].axes[:2]
     assert not full.artists and len(zoom.artists)==1
     assert not full.lines and not zoom.lines
     assert full.get_subplotspec().colspan.start == 0
     assert zoom.get_subplotspec().colspan.start == 1
     assert record['slit_orientation']['detector_angle_deg']==0.
-    assert zoom.get_xlim()==(-.5,599.5)
-    assert zoom.get_ylim()==(-.5,499.5)
+    assert zoom.get_xlim()==(199.5,399.5)
+    assert zoom.get_ylim()==(149.5,349.5)

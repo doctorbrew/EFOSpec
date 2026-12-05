@@ -54,7 +54,7 @@ def fit_response_curve(wave, counts, ivar, good, metadata, standard):
         initial_continuum_samples=int(fit_mask.sum()),residual_scale_mag=float(scatter)),zp,accepted
 
 
-def build_response(frame, spectrum, output, standard=None):
+def build_response(frame, spectrum, output, standard=None, *, wavelength_limits=None):
     from pypeit.core import flux_calib
     from pypeit import dataPaths
     h=frame['metadata']
@@ -83,6 +83,16 @@ def build_response(frame, spectrum, output, standard=None):
     header=fits.Header({'MJD-OBS':h['MJD-OBS'],'FLUXCAL':'NATIVE','STDNAME':standard['name'],
                         'WAVEMED':'vacuum','LONGITUD':longitude,'LATITUDE':latitude,
                         'EXTFILE':extinct,'EXPTIME':h['EXPTIME'],'AIRMASS':h['ESO TEL AIRM START']})
+    from .detector_units import gain_e_per_adu
+    detector=getattr(spectrum,'DETECTOR',None)
+    count_gain=float(detector['gain'][0]) if detector is not None else gain_e_per_adu(h)
+    header['GAINEPAD']=(count_gain,'Numerical count conversion used, e-/ADU')
+    if wavelength_limits is not None:
+        limits=np.asarray(wavelength_limits,float)
+        if limits.shape!=(2,) or not np.isfinite(limits).all() or limits[0]>=limits[1]:
+            raise ValueError('invalid standard wavelength support limits')
+        header['ARCLO']=float(limits[0]);header['ARCHI']=float(limits[1])
+        header['WAVEREV']=bool(np.any(valid & ((wave<limits[0])|(wave>limits[1]))))
     output=Path(output)
     fits.HDUList([fits.PrimaryHDU(header=header),fits.BinTableHDU.from_columns([
         fits.Column(name='WAVE',format='D',array=wave),fits.Column(name='ZEROPOINT',format='D',array=zp),
@@ -93,6 +103,7 @@ def build_response(frame, spectrum, output, standard=None):
         'selection':'explicit raw standard, physical reference matched within 100 arcsec',
         'standard_raw':frame['path'],'standard_sha256':frame['sha256'],
         'standard_name':standard['name'],'reference_file':str(standard['cal_file']),
+        'gain_e_per_adu':count_gain,
         'reference_library':standard['std_source'],
         'fit_parameters':{'resolution':400.,'nresln':20.,'hydrogen_mask_wid_angstrom':40.,
                           'mask_helium_lines':True},
@@ -106,31 +117,42 @@ def build_response(frame, spectrum, output, standard=None):
         'limitations':['Narrow-slit throughput and time-variable transparency remain uncorrected.',
                        'Response fit uncertainty is not included in the statistical spectrum errors.',
                        'Telluric absorption is not corrected.']}
+    if wavelength_limits is not None:
+        record['arc_supported_vacuum_angstrom']=limits.tolist()
+        record['wavelength_extrapolated_response_samples']=int(np.sum(valid & ((wave<limits[0])|(wave>limits[1]))))
     output.with_suffix('.json').write_text(json.dumps(record,indent=2)+'\n')
     return record
 
 
-def response_factor(waveair, path, exposure, airmass):
-    """Electrons/pixel to cgs F_lambda per air Angstrom; mask unsupported response."""
+def response_factor(waveair, path, exposure, airmass, *, coverage_policy=None, return_flags=False):
+    """Electrons/pixel to cgs F_lambda per air Angstrom, with explicit support.
+
+    Historical calls remain strict. Review callers can request bounded response
+    extrapolation and must retain the returned calibration flags in exports.
+    """
     from pypeit.core import flux_calib
     from pypeit.core.atmextinction import AtmosphericExtinction
     from pypeit.core.wave import airtovac
     from pypeit.core.wavecal.wvutils import get_delta_wave
+    from .spectral_coverage import CoveragePolicy, INVALID, STANDARD_WAVE_EXTRAPOLATED, evaluate_response
+    policy=coverage_policy or CoveragePolicy()
+    if isinstance(policy,dict):policy=CoveragePolicy(**policy)
+    if not np.isfinite([exposure,airmass]).all() or exposure<=0 or airmass<1:
+        raise ValueError('flux conversion requires positive exposure and airmass >= 1')
     waveair=np.asarray(waveair,dtype=float)
     wavevac=airtovac(waveair*u.AA).value
     with fits.open(path) as hdus:
         table=hdus['RESPONSE'].data;h=hdus[0].header
-        # Evaluate the smooth fit only within its bracket. No extrapolation.
-        valid_ref=table['VALID'] & np.isfinite(table['ZEROPOINT'])
-        lo,hi=table['WAVE'][valid_ref].min(),table['WAVE'][valid_ref].max()
-        valid=(wavevac>=lo)&(wavevac<=hi)&np.isfinite(wavevac)
-        # A fit may have unsupported internal intervals as well as bad edges.
-        # Both interpolation endpoints must be supported; never bridge such gaps.
-        valid &= np.interp(wavevac,table['WAVE'],valid_ref.astype(float),left=0.,right=0.)>=1.-1e-9
+        limits=(h['ARCLO'],h['ARCHI']) if 'ARCLO' in h and 'ARCHI' in h else None
+        zp,valid,flags=evaluate_response(wavevac,table['WAVE'],table['ZEROPOINT'],table['VALID'],
+                                         policy,standard_wave_limits=limits)
+        if policy.wavelength=='arc-bracket':
+            valid &= (flags & STANDARD_WAVE_EXTRAPOLATED)==0
         factor=np.full(wavevac.shape,np.nan)
-        if valid.sum()<2:return factor,np.zeros_like(valid)
-        zp=np.interp(wavevac[valid],table['WAVE'],table['ZEROPOINT'])
-        response=flux_calib.Nlam_to_Flam(wavevac[valid],zp)*1e-17
+        if valid.sum()<2:
+            flags |= INVALID
+            return (factor,np.zeros_like(valid),flags) if return_flags else (factor,np.zeros_like(valid))
+        response=flux_calib.Nlam_to_Flam(wavevac[valid],zp[valid])*1e-17
         extinction=AtmosphericExtinction.from_file(h['EXTFILE'])
         correction=extinction.correction_factor(wavevac[valid],airmass)
         # PypeIt response converts counts/s/vacuum-A to F_lambda(vacuum).
@@ -138,4 +160,6 @@ def response_factor(waveair, path, exposure, airmass):
         dv=get_delta_wave(wavevac,np.ones(wavevac.shape,dtype=bool))
         da=get_delta_wave(waveair,np.ones(waveair.shape,dtype=bool))
         factor[valid]=response*correction/exposure/dv[valid]*(dv[valid]/da[valid])
-    return factor,valid&np.isfinite(factor)&(factor>0)
+    valid &= np.isfinite(factor)&(factor>0)
+    factor[~valid]=np.nan;flags[~valid] |= INVALID
+    return (factor,valid,flags) if return_flags else (factor,valid)

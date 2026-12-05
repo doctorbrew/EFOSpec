@@ -32,12 +32,12 @@ def validate_associations(frame, associations):
     if frame['role'] not in ('science','standard_candidate') or validate_frame(frame):
         raise ValueError('native reduction needs valid raw EFOSC2 science or standard metadata')
     setup=frame['setup']
-    optical = setup['grism'] in ('Gr11','Gr13') and setup['filter'] in ('Free','GG495')
-    red = setup['grism'] == 'Gr16' and setup['filter'] == 'OG530'
-    if (not (optical or red)
-            or setup['binx']!=2 or setup['biny']!=2 or setup['slit'] not in ('slit1.0','slit1.5')):
-        raise ValueError('native calibration enables Gr11/Gr13 Free/GG495 or Gr16/OG530, 2x2, slit1.0/slit1.5 only')
+    from .setup_support import nightly_route
+    route, issue = nightly_route(setup)
+    if route is None:
+        raise ValueError(issue)
     files={frame['path']:'science' if frame['role']=='science' else 'standard'}
+    from .detector_units import gain_e_per_adu
     for role in ('bias','flat','arc'):
         record=associations.get(role,{})
         paths,digests=record.get('files',[]),record.get('sha256',[])
@@ -49,6 +49,8 @@ def validate_associations(frame, associations):
             if (candidate['role']!=role or validate_frame(candidate)
                     or compatibility(frame,candidate,role) or candidate['sha256']!=digest):
                 raise ValueError(f'incompatible or changed raw {role}: {Path(path).name}')
+            if not np.isclose(gain_e_per_adu(candidate['metadata']),gain_e_per_adu(frame['metadata']),rtol=1e-8):
+                raise ValueError(f'raw {role} detector conversion differs from exposure')
             files[path]={'bias':'bias','flat':'pixelflat,trace,illumflat','arc':'arc,tilt'}[role]
     if sha256(Path(frame['path']))!=frame['sha256']:
         raise ValueError('science input changed')
@@ -65,10 +67,13 @@ def build_calibrations(frame, associations, output):
     if __version__!='3.0.0':
         raise ValueError('native calibration is tested with PypeIt 3.0.0')
     files=validate_associations(frame,associations)
+    from .detector_units import gain_e_per_adu
     output=Path(output).resolve()
     output.mkdir(parents=True,exist_ok=False)
     record={'schema_version':1,'mode':'native_raw_only','status':'building',
             'pypeit_version':__version__,'setup':frame['setup'],
+            'gain_e_per_adu':gain_e_per_adu(frame['metadata']),
+            'gain_convention':'ESO CONAD; reciprocal ESO GAIN if CONAD absent',
             'raw_inputs':{p:sha256(Path(p)) for p in files},
             'associations':{role:associations[role] for role in ('bias','flat','arc')}}
     (output/'calibration.json').write_text(json.dumps(record,indent=2)+'\n')
@@ -154,14 +159,26 @@ def build_calibrations(frame, associations, output):
         (output/'calibration.json').write_text(json.dumps(record,indent=2)+'\n')
 
 
-def process_exposure(frame, bundle):
+def process_exposure(frame, bundle, *, legacy_gain_replay=False):
     """Return the full PypeIt image, including propagated variance and masks."""
     from pypeit.images.buildimage import buildimage_fromlist
     if sha256(Path(frame['path']))!=frame['sha256']:
         raise ValueError('raw exposure changed')
     cal,par=bundle['calibrations'],bundle['parameters']
+    from astropy.io import fits
+    from .pypeit_adapter import EFOSpecEFOSC2Spectrograph
+    instrument=bundle['instrument']
+    with fits.open(frame['path']) as hdus:
+        expected=float(instrument.get_detector_par(1,hdus)['gain'][0])
+        old=float(hdus[0].header['ESO DET OUT1 GAIN'])
+    master=float(cal.msbias.detector['gain'][0])
+    if not np.isclose(master,expected,rtol=1e-8,atol=0):
+        if not legacy_gain_replay or not np.isclose(master,old,rtol=1e-8,atol=0):
+            raise ValueError('calibration masters use a different detector gain convention; rebuild from raw inputs in a new revision')
+        instrument=EFOSpecEFOSC2Spectrograph()
+        instrument._legacy_gain_replay=True
     group=par['scienceframe'] if frame['role']=='science' else par['calibrations']['standardframe']
-    return buildimage_fromlist(bundle['instrument'],1,group,[frame['path']],bias=cal.msbias,
+    return buildimage_fromlist(instrument,1,group,[frame['path']],bias=cal.msbias,
         bpm=cal.msbpm,flatimages=cal.flatimages,slits=cal.slits,ignore_saturation=False)
 
 

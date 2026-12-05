@@ -244,6 +244,27 @@ def sharing_data(page, revision, groups, *, output_dir=None):
                 warnings.append(f'{campaign.name}: full report unavailable: {exc}')
     binding = hashlib.sha256(json.dumps(dict(night=page.night, products=allowed,
                                             objects=list(rows)), sort_keys=True).encode()).hexdigest()
+    from .tns_discovery import load_discovery, tns_name
+    try:
+        discovery = load_discovery(page.root, page.night)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        discovery = {}
+        warnings.append('TNS discovery metadata unavailable: '+type(exc).__name__)
+    for row in rows.values():
+        try:
+            row.update(discovery.get(tns_name(row['object']), {}))
+        except ValueError:
+            pass
+    reviewed = page.root/'classifications/slack-summary.json'
+    if reviewed.exists():
+        saved = _read(reviewed)
+        if saved.get('night') == page.night and saved.get('binding') == binding:
+            for name, values in saved.get('objects', {}).items():
+                if name in rows:
+                    rows[name].update({k: values[k] for k in
+                        ('summary_type', 'summary_z', 'lcphase', 'include', 'summary_order') if k in values})
+        else:
+            warnings.append('Saved Slack summary belongs to another spectrum selection; review the summary fields again.')
     return dict(schema='efospec-spectypus-refresh/1', night=page.night, binding=binding,
                 generated_at=datetime.now(timezone.utc).isoformat(), reports=reports,
                 rows=list(rows.values()), images=images, warnings=warnings)
@@ -287,15 +308,14 @@ def render_slack(page, revision, groups, *, output_dir=None):
         'original folder, or import spectypus-refresh.json into a detached copy. '
         'Published pages update only after publication. No reduction or classification is started.</p>'
         '<h3>Slack handover</h3>'
-        '<p>Choose the matches to share, add the survey and light-curve phase, and copy '
-        'the summary. Copy each selected plot separately to paste it as an attachment, '
-        'or download its PNG. Nothing is sent to Slack from this page.</p>'
-        '<p>Saved fits are candidates, not adopted classifications. Multiple spectra or '
-        'fit configurations require an explicit choice. LC phase is independent of the '
-        'template phase. Edits are lost on reload; copy before leaving.</p>'
+        '<p>Review the Type, z, Phase and Survey fields, select the targets to include, and copy '
+        'the aligned summary into Slack. Survey and discovery date come from TNS; phase is '
+        'entered separately. Saved template matches remain available for plot attachments.</p>'
+        '<p>Summary classifications are your reviewed choices. Choosing an attachment does not '
+        'change them. Edits are lost on reload; copy before leaving. Nothing is sent to Slack.</p>'
         '<label for="slack-intro">Slack introduction</label>'
         '<textarea id="slack-intro" rows="2">ePESSTO+ '+escape(page.night)+
-        ' — template matches for review. Comments welcome.</textarea>'
+        ' Summary!</textarea>'
         '<div id="slack-objects"></div>'
         '<label for="slack-text">Slack summary text</label>'
         '<textarea id="slack-text" rows="12" readonly></textarea>'

@@ -41,6 +41,7 @@ def test_verification_preserves_links_evidence_and_exact_spectrum_identity(tmp_p
     assert 'href="https://ned.ipac.caltech.edu/byname?objname=a&amp;x=b"' in html
     assert 'href="javascript:' not in html
     assert 'target="_blank" rel="noopener noreferrer"' in html
+    assert 'byname?objname=%3CGalaxy%3E' in html and 'Search NED' in html
 
 
 def test_acquisition_plot_precedes_tags(tmp_path,monkeypatch):
@@ -53,6 +54,7 @@ def test_acquisition_plot_precedes_tags(tmp_path,monkeypatch):
     preview=root/'preview.png';preview.write_bytes(b'preview')
     wcs=root/'wcs.fits';wcs.write_bytes(b'wcs')
     field=dict(object='ATtest',raw=str(raw),raw_sha256=sha256(raw),status='ok',
+               target_position={'icrs_deg':[10.,-0.5]},
                science_raws=[dict(path=str(science),sha256=sha256(science))],
                figures_sha256={},preview=str(preview),preview_sha256=sha256(preview),
                astrometry=dict(wcs=str(wcs),wcs_sha256=sha256(wcs),matched_stars=10,rms_pixel=1.),
@@ -65,6 +67,29 @@ def test_acquisition_plot_precedes_tags(tmp_path,monkeypatch):
     html=catalogue_qc(page,dict(results=[dict(raw=str(science))]))[0][1]
     assert html.index('ACQUISITION')<html.index('Proposed host: Galaxy')
     assert 'Not assigned' not in html and 'Host review:' not in html
+    assert 'Source RA / Dec (ICRS)' in html
+    assert '00:40:00.00 / -00:30:00.00' in html
+    assert '(10.000000°, -0.500000°)' in html
+
+
+def test_source_coordinates_do_not_substitute_pointing_or_host():
+    from efospec.catalogue_report import source_coordinates
+    for position in (None, [float('nan'), 0.], [10., 91.]):
+        html=source_coordinates({'target_position':{'icrs_deg':position},
+                                 'ra':20.,'dec':30.,'sources':[{'ra':40.,'dec':50.}]})
+        assert 'unavailable' in html and '20.000000' not in html and '40.000000' not in html
+
+
+def test_ned_search_preserves_special_characters():
+    from html import unescape
+    from urllib.parse import parse_qs, urlsplit
+    from efospec.typing_report import ned_search_link
+    name='2MASX J1234+5678 & companion'
+    html=ned_search_link(name)
+    url=unescape(html.split('href="',1)[1].split('"',1)[0])
+    assert parse_qs(urlsplit(url).query)=={'objname':[name]}
+    assert 'rel="noopener noreferrer"' in html
+    assert ned_search_link(None)=='—'
 
 
 def test_astronote_claims_and_review_history_are_not_in_host_evidence():

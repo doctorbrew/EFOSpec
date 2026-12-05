@@ -28,25 +28,18 @@
     return value === '' ? null : row.source.engines[engine][Number(value)];
   }
   function update() {
-    const table = [['obj', 'owner', 'LCphase', 'SNID/SAGE', 'NGSF']];
-    const notes = [];
+    const table = [['Name', 'Type', 'z', 'Phase', 'Survey']];
     for (const row of rows) {
-      const cells = [clean(row.source.object), clean(row.owner.value) || '?', clean(row.phase.value) || '?'];
       for (const engine of Object.keys(labels)) {
         const option = chosen(row, engine);
-        cells.push(option ? option.text : row.source.engines[engine].length ? 'choose match' : 'not available');
         for (const button of row.buttons[engine]) button.disabled = !option?.image;
-        if (option?.rank) notes.push(`${clean(row.source.object)} ${labels[engine]}: ${clean(option.template)}; ${option.mode}, rank ${option.rank}, ${clean(option.spectrum)}.`);
       }
-      table.push(cells);
-      if (row.source.warning) notes.push(`${clean(row.source.object)}: ${clean(row.source.warning)}`);
-      if (row.notes.value.trim()) notes.push(`${clean(row.source.object)}: ${clean(row.notes.value)}`);
+      if (row.include.checked) table.push([clean(row.source.object), clean(row.kind.value) || 'Unclear',
+        clean(row.redshift.value) || '-', clean(row.phase.value) || '-', clean(row.survey.value) || '-']);
     }
     const widths = table[0].map((_, col) => Math.max(...table.map(row => row[col].length)));
     const lines = table.map(row => row.map((cell, col) => cell.padEnd(widths[col])).join('  ').trimEnd());
-    text.value = intro.value.trim() + '\n\n```\n' + lines.join('\n') + '\n```' +
-      '\nTemplate phases and fit redshifts shown; LC phases are entered separately.' +
-      (notes.length ? '\n\n' + notes.join('\n') : '');
+    text.value = intro.value.trim() + '\n\n```\n' + lines.join('\n') + '\n```';
     status.textContent = '';
   }
   async function plot(option) {
@@ -107,14 +100,29 @@
   }
   function render(saved = null) {
   rows.length = 0; root.replaceChildren();
-  for (const source of data.rows) {
+  for (const source of [...data.rows].sort((a,b) => (a.summary_order ?? 999) - (b.summary_order ?? 999))) {
     const card = element('div', '', root); card.className = 'slack-card';
     element('h4', source.object, card);
+    const inclusion = element('label', '', card);
+    const include = element('input', '', inclusion); include.type = 'checkbox'; include.checked = source.include !== false;
+    inclusion.appendChild(document.createTextNode(` Include ${source.object} in summary`));
+    include.addEventListener('change', update);
     const fields = element('div', '', card); fields.className = 'slack-fields';
-    const row = {source, owner: field(fields, `Owner / survey for ${source.object}`, source.owner),
-      phase: field(fields, `LC phase for ${source.object}`, source.lcphase), selects: {}, buttons: {}};
+    const row = {source, include,
+      kind: field(fields, `Type for ${source.object}`, source.summary_type || 'Unclear'),
+      redshift: field(fields, `z for ${source.object}`, source.summary_z || '-'),
+      phase: field(fields, `Phase for ${source.object}`, source.lcphase || '-'),
+      survey: field(fields, `Survey for ${source.object}`, source.survey || '-'), selects: {}, buttons: {}};
+    const discovery = element('p', `TNS discovery (UTC): ${source.discovery_date || 'unavailable'}. `, card);
+    discovery.className = 'caption';
+    if (/^https:\/\/www\.wis-tns\.org\/object\/\d{4}[a-z]+$/.test(source.source_url || '')) {
+      const link = element('a', 'TNS discovery record', discovery);
+      link.href = source.source_url; link.target = '_blank'; link.rel = 'noopener';
+    }
+    const attachments = element('details', '', card);
+    element('summary', 'Saved template matches and plot attachments', attachments);
     for (const [engine, label] of Object.entries(labels)) {
-      const wrap = element('div', '', card); wrap.className = 'slack-match';
+      const wrap = element('div', '', attachments); wrap.className = 'slack-match';
       const title = element('label', `${label} match for ${source.object}`, wrap);
       const select = element('select', '', title); row.selects[engine] = select;
       select.setAttribute('aria-label', `${label} match for ${source.object}`);
@@ -133,11 +141,11 @@
         return button;
       });
     }
-    row.notes = field(card, `Remarks for ${source.object}`);
-    if (source.warning) { const warning = element('p', source.warning, card); warning.className = 'slack-warning'; }
+    if (source.warning) { const warning = element('p', source.warning, attachments); warning.className = 'slack-warning'; }
     if (saved?.has(source.object)) {
       const previous = saved.get(source.object);
-      row.owner.value = previous.owner; row.phase.value = previous.phase; row.notes.value = previous.notes;
+      row.survey.value = previous.survey; row.phase.value = previous.phase;
+      row.kind.value = previous.kind; row.redshift.value = previous.redshift; row.include.checked = previous.include;
       for (const engine of Object.keys(labels)) {
         if (!previous.hadOptions[engine]) continue;
         const index = source.engines[engine].findIndex(option => optionKey(option) === previous.matches[engine]);
@@ -172,7 +180,8 @@
           !/^spectypus-reports\/[a-f0-9]{64}\.html$/.test(report.href)))
       throw Error('Invalid Spectypus snapshot. Existing results have been kept.');
     const saved = new Map(rows.map(row => [row.source.object, {
-      owner: row.owner.value, phase: row.phase.value, notes: row.notes.value,
+      survey: row.survey.value, phase: row.phase.value, kind: row.kind.value,
+      redshift: row.redshift.value, include: row.include.checked,
       hadOptions: Object.fromEntries(Object.keys(labels).map(engine => [engine, row.source.engines[engine].length > 0])),
       matches: Object.fromEntries(Object.keys(labels).map(engine => [engine, optionKey(chosen(row, engine))]))
     }]));

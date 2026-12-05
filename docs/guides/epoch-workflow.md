@@ -28,6 +28,11 @@ python scripts/03_report_epoch.py 2026-10-28
 - `--project-root PATH` selects another project containing `data/` and `runs/`.
 - The engine and reference files always come from the code checkout.
 - Downloads remain explicit: `efospec download DATE --with-calibrations`.
+- New reductions use the corrected [detector gain](../science/detector-gain.md);
+  old masters/responses must be rebuilt before mixing with newly processed counts.
+  Wider spectral coverage uses the separate `efospec coverage-review` command,
+  never an implicit nightly extrapolation. See the
+  [coverage workflow](reduction-cookbook.md#review-wider-spectral-coverage).
 - Downloads print the archive URL before querying and show timeout details and
   per-file failures in the terminal. Connection/TLS and read-inactivity limits
   default to 45 and 90 seconds respectively. For a slow connection, use
@@ -128,7 +133,7 @@ deliberately never masks a run touching the array end. Those samples remain
 plotted; only the viewport changes. Protected candidate and aperture columns are
 never dropped, and `profile-display.json` records the margin.
 
-Acquisition image displays use `RdBu`; spectral 2D and raw spectral detector
+Acquisition image displays use `RdBu_r` with an ADU colourbar; spectral 2D and raw spectral detector
 images use grayscale (`gray_r`). Redshift-evidence cut-outs use `RdBu_r` about
 the clipped median of each panel, so line emission above the local background
 reads red and absorption or over-subtraction reads blue. All retain the arcsinh
@@ -140,7 +145,7 @@ clipping (median/MAD, up to five iterations) estimates the
 colour scale only: all finite image samples remain in the display and numerical
 products are untouched. Residual scales are symmetric about zero; raw/acquisition
 scales about the clipped median, with limits at five robust sigma and a one-sigma
-arcsinh width. Acquisition full/zoom views share one normalization. A yellow
+arcsinh width. Acquisition full/zoom views share one normalization. A thin black
 outline on each full image marks the exact displayed bounds of the right-hand zoom.
 Implementation references: [Astropy sigma clipping](https://docs.astropy.org/en/stable/api/astropy.stats.sigma_clip.html)
 and [Matplotlib invertible colour normalization](https://matplotlib.org/stable/api/_as_gen/matplotlib.colors.FuncNorm.html).
@@ -222,11 +227,24 @@ Ctrl+C. Copy edits before closing or reloading; they are not saved to disk.
 
 ### Copy a Slack handover and match images
 
-The **Science Products → Slack handover** panel prepares a short introduction
-and an aligned `obj / owner / LCphase / SNID/SAGE / NGSF` table. Edit the
-introduction, survey/owner, light-curve phase and per-object remarks. Choose the
-saved match for each tool, then click **Copy Slack summary**. The introduction
-and fields remain editable; the summary preview updates from them.
+The **Science Products → Slack handover** panel prepares `ePESSTO+ DATE Summary!`
+and an aligned `Name / Type / z / Phase / Survey` table inside a Slack code block.
+Edit the reviewed type, redshift (including its source), phase and survey; select
+the targets to include, then click **Copy Slack summary**. Column widths follow
+the entered text. Template details and reduction notes are not appended.
+
+- Fetch the TNS discovery date and credited discovering survey explicitly with
+  `python scripts/fetch_tns_discovery.py 2026-12-03`, using the existing
+  `TNS_API_KEY`, `TNS_BOT_ID` and `TNS_BOT_NAME` environment variables. Rebuild
+  the report afterward. Immutable responses live under that night's
+  `classifications/discovery/`; the renderer reads the checksum-verified
+  `discovery-current.json` selection offline. Survey uses `discovery_data_source`,
+  not the reporting group, alias order or a later follow-up survey. Discovery
+  dates appear beside the editing fields; they do not supply a light-curve phase.
+- Optional reviewed defaults in `classifications/slack-summary.json` are bound
+  to the displayed spectrum selection. A changed selection withholds those
+  defaults for renewed review. Selecting a saved template attachment never
+  changes the reviewed Type, z or Phase fields.
 
 - Results come from saved Spectypus reports below the same night's
   `efospec/classifications/` or explicitly connected external campaigns. A combined
@@ -258,7 +276,7 @@ and fields remain editable; the summary preview updates from them.
   Detached copies can use **Import saved refresh file** with `spectypus-refresh.json`.
   A different night, changed spectra or changed selected reduction is rejected;
   rebuild the nightly log when the reduction itself changes.
-- Refresh preserves AstroNote text, owner, LC phase, remarks and available match
+- Refresh preserves AstroNote text, Type, z, Phase, Survey, target inclusion and available match
   selections. A newly available single configuration defaults to its first saved
   result; multiple configurations still require a choice. Removed selections clear.
 - Automatic synchronization is **local only** and never runs fits, regenerates
@@ -268,7 +286,7 @@ and fields remain editable; the summary preview updates from them.
 - A single configuration starts with its top saved candidate or no-match status.
   Multiple spectra/configurations require an explicit choice. Candidate and
   below-threshold labels are retained; selecting a match does not adopt its class.
-  Survey and LC phase are not guessed. Fitted template phase, fitted redshift and
+  Missing survey metadata and LC phase are not guessed. Fitted template phase, fitted redshift and
   fixed redshift remain distinct from LC phase and measured host redshift.
 - **Copy image** pastes one selected plot as a PNG attachment. **Download PNG**
   is the fallback when the browser blocks image clipboard access. The saved
@@ -578,3 +596,5 @@ python scripts/reduce_epoch.py 2024-11-14
   saved `efospec/` folder back to the original location printed in `cleanup.json`.
   Do not open archived manifests against a replacement run at the old location.
 - Use `--project-root /path/to/EFOSpec` when invoking cleanup from elsewhere.
+
+See [Pipeline progress and spectral diagnostics](pipeline-diagnostics.md) for saved terminal logs, atmospheric wavelength checks, cosmic-ray evidence and manual downloads.

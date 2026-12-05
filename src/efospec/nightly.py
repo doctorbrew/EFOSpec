@@ -11,6 +11,8 @@ from .paths import efospec_root, dated_root
 import re
 import shutil
 import subprocess
+import time
+from .progress import streaming_run, unique_log
 import sys
 import traceback
 from urllib.parse import quote
@@ -27,8 +29,8 @@ def _save(path, value):
 
 
 def _progress(night,output,message):
-    line=f'[{night}] {message}'
-    print(line,flush=True)
+    line=f'[{datetime.now(timezone.utc).isoformat()}] [{night}] {message}'
+    print(line,file=sys.stderr,flush=True)
     with (output/'logs'/f'{night}-workflow.log').open('a') as log:
         log.write(datetime.now(timezone.utc).isoformat()+' '+line+'\n')
 
@@ -46,10 +48,10 @@ def _invoke(arguments, output, log_name):
     environment.update(MPLBACKEND='Agg',OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
     source=str(Path(__file__).resolve().parents[1])
     environment['PYTHONPATH']=source+os.pathsep+environment.get('PYTHONPATH','')
-    with (output/'logs'/log_name).open('w') as log:
+    with unique_log(output/'logs', log_name) as log:
         log.write(f"Observing night: {json.loads((output/'night.json').read_text())['night']}\n")
         log.write('Command: '+json.dumps([sys.executable,'-m','efospec',*arguments])+'\n');log.flush()
-        return subprocess.run([sys.executable,'-m','efospec',*arguments],
+        return streaming_run([sys.executable,'-m','efospec',*arguments],
                               stdout=log,stderr=subprocess.STDOUT,env=environment).returncode
 
 
@@ -149,8 +151,8 @@ def _host_review(state, output):
     environment = os.environ.copy()
     environment['PYTHONPATH'] = str(Path(__file__).resolve().parents[1])+os.pathsep+environment.get('PYTHONPATH', '')
     environment['MPLBACKEND'] = 'Agg'
-    with (output/'logs'/(state['night']+'-host-review.log')).open('w') as log:
-        code = subprocess.run([state.get('plot_python') or sys.executable,
+    with unique_log((output/'logs'/(state['night']+'-host-review.log')).parent, (output/'logs'/(state['night']+'-host-review.log')).name) as log:
+        code = streaming_run([state.get('plot_python') or sys.executable,
             '-m', 'efospec.nightly_host', str(output)], env=environment,
             stdout=log, stderr=subprocess.STDOUT, check=False).returncode
     path = output/'host-review.json'
@@ -168,8 +170,8 @@ def _report(state, output):
     _verify_inputs(state,output)
     comparison_error=False
     if state.get('iraf_comparison'):
-        with (output/'logs'/(state['night']+'-iraf-comparison.log')).open('w') as log:
-            comparison_code=subprocess.run([state.get('plot_python') or sys.executable,
+        with unique_log((output/'logs'/(state['night']+'-iraf-comparison.log')).parent, (output/'logs'/(state['night']+'-iraf-comparison.log')).name) as log:
+            comparison_code=streaming_run([state.get('plot_python') or sys.executable,
                 '-m','efospec.iraf_comparison',str(output)],stdout=log,stderr=subprocess.STDOUT,check=False).returncode
         comparison_error=comparison_code!=0
     args=['report',str(run_dir)]
@@ -178,13 +180,13 @@ def _report(state, output):
     review_counts=json.loads(manifest.read_text()).get('review_counts_run')
     counts_plot_error=False
     if review_counts:
-        with (output/'logs'/(state['night']+'-review-counts-plots.log')).open('w') as log:
-            counts_plot_error=subprocess.run([state.get('plot_python') or sys.executable,
+        with unique_log((output/'logs'/(state['night']+'-review-counts-plots.log')).parent, (output/'logs'/(state['night']+'-review-counts-plots.log')).name) as log:
+            counts_plot_error=streaming_run([state.get('plot_python') or sys.executable,
                 '-m','efospec.filtered_plots',review_counts],stdout=log,stderr=subprocess.STDOUT,check=False).returncode!=0
     native_plot_error=False
     if (output/'native-validation/checks').exists():
-        with (output/'logs'/(state['night']+'-native-plots.log')).open('w') as log:
-            native_plot_error=subprocess.run([state.get('plot_python') or sys.executable,
+        with unique_log((output/'logs'/(state['night']+'-native-plots.log')).parent, (output/'logs'/(state['night']+'-native-plots.log')).name) as log:
+            native_plot_error=streaming_run([state.get('plot_python') or sys.executable,
                 '-m','efospec.check_plots',str(output/'native-validation')],stdout=log,
                 stderr=subprocess.STDOUT,check=False).returncode!=0
     report_path=run_dir/'report.json'
@@ -337,7 +339,9 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
         steps=['log','reduce','report'] if stage=='all' else [stage]
         state['daily_log']=str(root.parent/'index.html')
         _save(output/'night.json',state)
+        _progress(night,output,f'Python {sys.executable}; targets={state.get("targets")}; calibration={state.get("flux_calibration")}')
         for step in steps:
+            started=time.monotonic()
             _progress(night,output,f'{step}: {output}')
             # Retain completed stages if a repeated or out-of-order invocation is rejected.
             if step=='reduce' and (output/'reduction').exists():raise ValueError('reduction already attempted; start with the log step for a new revision')
@@ -351,6 +355,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
             statuses=[v['status'] for v in state['stages'].values()]
             state['status']='failed' if 'failed' in statuses else 'partial' if 'partial' in statuses else 'complete' if all(s in state['stages'] for s in ['log','reduce','report']) else 'prepared'
             _save(output/'night.json',state);_index(state,output)
+            _progress(night,output,f'{step}: {state["stages"][step]["status"]}; elapsed {time.monotonic()-started:.1f} s')
         _progress(night,output,f'{state["status"]}: {state["daily_log"]}')
         return state
     finally:lock.unlink()
@@ -375,6 +380,10 @@ def exit_code(state):
 
 
 def script_main(stage):
+    if not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+        from .progress import supervised
+        return supervised([sys.executable, '-u', str(Path(sys.argv[0]).resolve()), *sys.argv[1:]],
+                          sys.argv[1:], project_root=Path(__file__).resolve().parents[2])
     parser=argparse.ArgumentParser(description=f'EFOSpec dated epoch workflow: {stage}')
     add_arguments(parser);parser.set_defaults(project_root=str(Path(__file__).resolve().parents[2]))
     args=parser.parse_args()

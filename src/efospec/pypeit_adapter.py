@@ -68,7 +68,7 @@ class EFOSpecEFOSC2Spectrograph(NTTEFOSC2Spectrograph):
 
     def raw_header_cards(self):
         return super().raw_header_cards() + ["ESO INS FILT1 NAME", "ESO DET READ SPEED",
-                                           "ESO DET OUT1 GAIN", "ESO DET OUT1 RON",
+                                           "ESO DET OUT1 GAIN", "ESO DET OUT1 CONAD", "ESO DET OUT1 RON",
                                            "ESO DPR TECH", "ESO DPR TYPE", "ESO DPR CATG"]
 
     def get_detector_par(self, det, hdu=None):
@@ -78,7 +78,12 @@ class EFOSpecEFOSC2Spectrograph(NTTEFOSC2Spectrograph):
         if classify(h) not in RAW_ROLES:
             raise ValueError("not an inspected raw EFOSC2 spectroscopy/calibration frame")
         detector = super().get_detector_par(det, hdu=hdu)
-        for key, card in (("gain", "ESO DET OUT1 GAIN"), ("ronoise", "ESO DET OUT1 RON")):
+        from .detector_units import gain_e_per_adu
+        detector['gain'] = np.array([gain_e_per_adu(h)])
+        if getattr(self, '_legacy_gain_replay', False):
+            # Only the explicit saved-master replay path enables this.
+            detector['gain'] = np.array([float(h['ESO DET OUT1 GAIN'])])
+        for key, card in (("ronoise", "ESO DET OUT1 RON"),):
             value = float(h[card])
             if not np.isfinite(value) or value <= 0:
                 raise ValueError(f"invalid {card}")

@@ -3,7 +3,7 @@
 No science/standard pair, legacy calibration, second-order correction or claim
 of independent flux validation is required to retain a standard's extraction.
 """
-from contextlib import redirect_stderr, redirect_stdout
+from .progress import diagnostic_tee
 from datetime import datetime
 import json
 from pathlib import Path
@@ -20,11 +20,13 @@ from .native_readiness import assess_native_readiness
 from .native_reduction import prepare
 
 
-def supported_counts(objects, limits):
+def supported_counts(objects, limits, *, wavelength_coverage='arc-bracket'):
     """Retain measured counts, but never certify wavelengths outside arc IDs."""
     if len(objects) != 1:
         raise ValueError('native counts delivery requires exactly one selected source')
     low, high = np.asarray(limits, float)
+    from .spectral_coverage import CoveragePolicy
+    policy=CoveragePolicy(wavelength=wavelength_coverage)
     if not np.isfinite([low, high]).all() or low >= high:
         raise ValueError('invalid arc reference bracket')
     # SpecObjs implements its own copying protocol; deepcopy recurses through
@@ -35,8 +37,9 @@ def supported_counts(objects, limits):
         wave, counts, ivar = (np.asarray(getattr(spectrum, kind+'_'+key))
                               for key in ('WAVE', 'COUNTS', 'COUNTS_IVAR'))
         valid = (getattr(spectrum, kind+'_MASK') & np.isfinite(wave)
-                 & (wave >= low) & (wave <= high) & np.isfinite(counts)
+                 & np.isfinite(counts)
                  & np.isfinite(ivar) & (ivar > 0))
+        if policy.wavelength=='arc-bracket':valid &= (wave>=low)&(wave<=high)
         if valid.sum() < 100 or np.any(np.diff(wave[valid]) <= 0):
             raise ValueError('insufficient increasing, arc-supported extracted counts')
         setattr(spectrum, kind+'_MASK', valid)
@@ -60,7 +63,7 @@ def free_comparisons(frame, frames):
     return sorted(candidates, key=lambda row: (row['separation_seconds'], row['path']))
 
 
-def export_counts(prepared, directory):
+def export_counts(prepared, directory, *, wavelength_coverage='arc-bracket'):
     from .native_sky import wavelength_accepted
     from pypeit.core.wave import airtovac
     from pypeit.specobjs import SpecObjs
@@ -68,7 +71,9 @@ def export_counts(prepared, directory):
     frame, engine = prepared['frame'], prepared['engine']
     h, setup = frame['metadata'], frame['setup']
     qa = prepared['arc']['shared_acceptance']
-    objects = supported_counts(engine['objects']['primary'], qa['valid_wave_vacuum_angstrom'])
+    from .spectral_coverage import shifted_arc_limits
+    limits=shifted_arc_limits(prepared['arc'],prepared['shift'])
+    objects = supported_counts(engine['objects']['primary'], limits, wavelength_coverage=wavelength_coverage)
     spectrum = objects[0]
     spectrum.DETECTOR = prepared['detector']
     stem = prepared['basename']
@@ -77,7 +82,11 @@ def export_counts(prepared, directory):
                   WAVEMED='vacuum', SPECSYS='TOPOCENT', EPSTATUS='EXPERIMENTAL',
                   FLUXCAL='NONE', FLEXURE=('VALIDATED' if wavelength_accepted(prepared['sky'])
                                           else 'UNMEASURED'), BUNIT='electron',
-                  GRISM=setup['grism'], FILTER=setup['filter'], SLIT=setup['slit'])
+                  GRISM=setup['grism'], FILTER=setup['filter'], SLIT=setup['slit'],
+                  GAINEPAD=float(prepared['detector']['gain'][0]))
+    if wavelength_coverage=='detector-review':
+        header.update(EPSTATUS='PROVISIONAL',WAVEVAL=False,COVPOL='detector-review',
+                      ARCLO=float(limits[0]),ARCHI=float(limits[1]))
     trace_qa=engine.get('trace_geometry',{})
     if trace_qa.get('departure_policy')=='warning_only':
         header.update(TRCDEV=trace_qa['maximum_nonpolynomial_departure_pixels'],
@@ -94,6 +103,10 @@ def export_counts(prepared, directory):
             columns.append(fits.Column(name=kind+'_'+suffix, format='D', unit=unit,
                                        array=getattr(spectrum, kind+'_'+suffix)))
         columns.append(fits.Column(name=kind+'_VALID', format='L', array=getattr(spectrum, kind+'_MASK')))
+        if wavelength_coverage=='detector-review':
+            wave=getattr(spectrum,kind+'_WAVE')
+            columns.append(fits.Column(name=kind+'_WAVE_EXTRAPOLATED',format='L',
+                                       array=(wave<limits[0])|(wave>limits[1])))
     table = directory/'products'/(stem+'_counts.fits')
     fits.HDUList([fits.PrimaryHDU(header=fits.Header(header)),
                   fits.BinTableHDU.from_columns(columns, name='COUNTS')]).writeto(table, checksum=True)
@@ -102,7 +115,9 @@ def export_counts(prepared, directory):
     ascii_path = table.with_suffix('.asci')
     np.savetxt(ascii_path, np.column_stack([spectrum.OPT_WAVE, spectrum.OPT_COUNTS,
                sigma, spectrum.OPT_MASK.astype(int)]), fmt=['%.8f', '%.8e', '%.8e', '%d'],
-               header='vacuum_wavelength_A optimal_electrons statistical_sigma_electrons valid')
+               header=('PROVISIONAL wavelength extrapolation review; VALID is extraction validity only.\n'
+                       if wavelength_coverage=='detector-review' else '')+
+                      'vacuum_wavelength_A optimal_electrons statistical_sigma_electrons valid')
     diagnostics, arrays = engine['diagnostic_context'], engine['arrays']
     two_d = write_spec2d(directory/'native'/('spec2d_'+stem+'.fits'),
         diagnostics['science'], diagnostics['slits'], airtovac(prepared['waveair']*u.AA).value,
@@ -115,6 +130,9 @@ def export_counts(prepared, directory):
         trace=spectrum.TRACE_SPAT, raw_x_origin=prepared['xlo'], raw_y_origin=prepared['ylo'],
         **engine['selection'])
     files = [native, table, ascii_path, Path(two_d), image]
+    if prepared.get('cosmic_evidence'):
+        mask=Path(prepared['cosmic_evidence']['mask_file'])
+        files.extend([mask, mask.with_suffix('.json')])
     record = {'raw': frame['path'], 'raw_sha256': frame['sha256'], 'object': h['OBJECT'],
         'date_obs': h['DATE-OBS'], 'setup': setup, 'status': 'counts_extracted',
         'native_spec1d': str(native), 'native_spec2d': two_d, 'product': str(table),
@@ -125,15 +143,18 @@ def export_counts(prepared, directory):
         'science_validated': False, 'sky_flexure': prepared['sky'],
         'selection': engine['source_selection'], 'background': engine['background_fit'],
         'trace_geometry': trace_qa,
+        'cosmic_evidence': prepared.get('cosmic_evidence'),
         'valid_samples': int(spectrum.OPT_MASK.sum()),
         'calibration_directory': str(prepared['bundle']['directory']),
         'calibration_manifest_sha256': sha256(prepared['bundle']['directory']/'calibration.json'),
         'raw_spatial_origin': prepared['xlo'], 'raw_spectral_origin': prepared['ylo'],
         'median_trace_raw_pixel': float(np.median(spectrum.TRACE_SPAT)+prepared['xlo'])}
+    record['wavelength_coverage']=wavelength_coverage
+    record['shifted_arc_support_vacuum_angstrom']=limits.tolist()
     return record, objects
 
 
-def fit_standard_response(frame, objects, directory):
+def fit_standard_response(frame, objects, directory, *, wavelength_limits=None):
     """A missing reference or failed response must not discard extracted counts."""
     from .standard_reference import standard_reference
     from .native_flux import build_response
@@ -142,7 +163,8 @@ def fit_standard_response(frame, objects, directory):
     try:
         reference = standard_reference(frame, directory/'physical-references')
         stage = 'response_fit'
-        response = build_response(frame, objects[0], directory/'response.fits', reference)
+        response = build_response(frame, objects[0], directory/'response.fits', reference,
+                                  wavelength_limits=wavelength_limits)
         closure, _ = standard_recovery(frame, objects[0], response['path'], reference)
         return {'status': 'response_built_unvalidated', 'response': response,
                 'training_closure': closure, 'independent_flux_validation': False}
@@ -234,7 +256,7 @@ def _reduce_counts_night(input_dir, output, *, night, position=548., spatial_hal
     for frame in sorted(frames, key=lambda f: f['metadata']['MJD-OBS']):
         directory = output/'exposures'/Path(frame['path']).stem
         directory.mkdir(parents=True)
-        with (directory/'execution.log').open('w') as stream, redirect_stdout(stream), redirect_stderr(stream):
+        with (directory/'execution.log').open('w') as stream, diagnostic_tee(stream):
             try:
                 association = associations[frame['path']]
                 selected = association['raw_calibrations']

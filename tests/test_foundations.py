@@ -22,7 +22,7 @@ def raw_header(**changes):
         "DPR CATG": "SCIENCE", "DPR TYPE": "OBJECT", "DPR TECH": "SPECTRUM",
         "INS GRIS1 NAME": "Gr#13", "INS FILT1 NAME": "Free", "INS SLIT1 NAME": "slit#1.0",
         "DET WIN1 BINX": 2, "DET WIN1 BINY": 2, "DET READ SPEED": "fastL",
-        "DET OUT1 GAIN": 0.91, "DET OUT1 RON": 7.8, "TEL AIRM START": 1.1,
+        "DET OUT1 GAIN": 0.91, "DET OUT1 CONAD": 1.10, "DET OUT1 RON": 7.8, "TEL AIRM START": 1.1,
     }.items():
         header["HIERARCH ESO " + key] = value
     header.update(changes)

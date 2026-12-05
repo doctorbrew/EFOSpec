@@ -36,6 +36,13 @@ def write_raw(root, name, **changes):
 
 @unittest.skipUnless(PYPEIT_AVAILABLE, "requires PypeIt 3.0.0")
 class PypeItAdapterTests(unittest.TestCase):
+    def test_gain_uses_electrons_per_adu_not_inverse_header_card(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = write_raw(directory, 'gain.fits', **{'ESO DET OUT1 CONAD': 1.10})
+            with fits.open(path) as hdus:
+                detector = EFOSpecEFOSC2Spectrograph().get_detector_par(1, hdus)
+            self.assertEqual(float(detector['gain'][0]), 1.10)
+
     def test_extraction_engine_imports_in_runtime(self):
         # Metadata imports alone do not exercise PypeIt's display dependency.
         # Fresh runtimes must also support the imports used by rapid extraction.
@@ -86,7 +93,7 @@ class PypeItAdapterTests(unittest.TestCase):
             det, raw, hdu, _, datamask, _ = instrument.get_rawimage(str(path), 1)
             try:
                 self.assertEqual(float(det["ronoise"][0]), 7.8)
-                self.assertEqual(float(det["gain"][0]), 0.91)
+                self.assertEqual(float(det["gain"][0]), 1.10)
                 self.assertEqual(raw.shape, (1030, 1030))
                 self.assertEqual(np.count_nonzero(datamask), 1024*1024)
             finally:
