@@ -104,7 +104,7 @@ class ReportTests(unittest.TestCase):
     def test_renderer_failure_keeps_products_and_writes_honest_html(self):
         product = self.run/'products/a_f.fits'
         before = sha256(product)
-        with patch('efospec.report.subprocess.run') as process:
+        with patch('efospec.report.streaming_run') as process:
             process.return_value.returncode = 1
             status = build_report(self.run, plot_python='/chosen/python')
             self.assertEqual(process.call_args.args[0][0], '/chosen/python')
@@ -114,7 +114,7 @@ class ReportTests(unittest.TestCase):
         self.assertTrue((self.run/'index.html').is_file())
 
     def test_html_only_does_not_start_a_renderer(self):
-        with patch('efospec.report.subprocess.run') as process:
+        with patch('efospec.report.streaming_run') as process:
             self.assertEqual(build_report(self.run, render_plots=False)['status'], 'complete')
             process.assert_not_called()
 
@@ -156,7 +156,7 @@ class ReportTests(unittest.TestCase):
         ]
         for variables, explicit, expected in cases:
             with self.subTest(variables=variables, explicit=explicit):
-                with patch.dict(os.environ, variables, clear=True), patch('efospec.report.subprocess.run') as process:
+                with patch.dict(os.environ, variables, clear=True), patch('efospec.report.streaming_run') as process:
                     process.return_value.returncode = 0
                     build_report(self.run, plot_python=explicit)
                     self.assertEqual(process.call_args.args[0][0], expected)
@@ -166,7 +166,7 @@ class ReportTests(unittest.TestCase):
         self.manifest['errors'] = [{'object': 'SNfailed', 'error': 'No source'}]
         self.manifest['skipped'] = [{'path': 'Gr16.fits', 'reason': 'Unsupported grism'}]
         (self.run/'run.json').write_text(json.dumps(self.manifest))
-        with patch('efospec.report.subprocess.run') as process:
+        with patch('efospec.report.streaming_run') as process:
             build_report(self.run)
             process.assert_not_called()
         html = (self.run/'index.html').read_text()

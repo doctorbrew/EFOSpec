@@ -58,7 +58,7 @@ def test_nightly_extracts_before_response_selection_and_retains_counts_on_failur
         f['setup'].update(grism=grism, filter=filter_name)
         f['metadata'].update(OBJECT=name)
         frames.append(f)
-    monkeypatch.setattr(daily, 'inventory', lambda *a: dict(frames=frames,errors=[],identity_conflicts=[]))
+    monkeypatch.setattr(daily, 'reduction_inventory', lambda *a: dict(frames=frames,errors=[],identity_conflicts=[]))
     monkeypatch.setattr(daily, 'assess_native_readiness', lambda *a: dict(invalid_inputs=[],exposures=[
         dict(path=f['path'],setup=f['setup'],raw_calibrations={}) for f in frames]))
     monkeypatch.setattr(daily, 'calibration_key', lambda a: 'setup')

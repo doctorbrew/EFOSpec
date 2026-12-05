@@ -3,7 +3,7 @@
 Experimental response splices are saved only here and never selected for science.
 """
 import argparse
-from contextlib import redirect_stdout, redirect_stderr
+from .progress import diagnostic_tee
 import json
 from pathlib import Path
 
@@ -125,7 +125,7 @@ def audit(run_path, output, *, night, measure_sky=False):
         scope='Diagnostic review; no slit-loss, atmospheric or science-order correction adopted.')
     save_json(output/'audit.json',report)
     objects={};references={}
-    with (output/'execution.log').open('w') as stream, redirect_stdout(stream),redirect_stderr(stream):
+    with (output/'execution.log').open('w') as stream, diagnostic_tee(stream):
         for s in standards:
             f=s['frame'];key=f['path']
             obj=SpecObjs.from_fitsfile(s['counts']['native_spec1d'])[0];objects[key]=obj

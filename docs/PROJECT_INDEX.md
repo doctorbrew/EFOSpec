@@ -49,3 +49,5 @@ Scientific limitations belong in their existing validation documents; this index
 
 - [Pipeline progress and spectral diagnostics](guides/pipeline-diagnostics.md): saved terminal output, final-spectrum telluric checks and pre-trace cosmic masks.
 - [4 December integration evidence](history/pipeline-diagnostics-2026-12-04.md): completed tasks and remaining scientific validation limits.
+
+- [3 December spectral-check trials](history/spectral-checks-2026-12-03.md): historical paired-aperture and host-line evidence, including the fixed-target replay script.
