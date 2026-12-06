@@ -30,6 +30,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Automatic nightly light curves and explicit ARGUS retrieval | [Light curves](guides/lightcurves.md) |
 | Review host association and adopted redshift | [Typing metadata](guides/typing-metadata.md) |
 | Check 2D host emission, Hα/[N II] redshift and paired apertures | [Host emission checks](guides/host-emission-checks.md) |
+| Investigate nearby galaxy light with optional matched spatial apertures | [Nearby-light diagnostic](guides/nearby-light.md) |
 | Understand calibration and extraction responsibilities | [Pipeline stages](science/pipeline-stages.md) |
 | Understand raw masters and same-night flux responses | [Raw calibration](science/native-raw-run.md), [daily standards](science/daily-standard-calibration.md) |
 | Review response extrapolation and wider spectral coverage | [Coverage policy and command](science/spectral-coverage.md), [4 December evidence](history/spectral-coverage-2026-12-04.md) |

@@ -12,6 +12,9 @@ def main(argv=None):
         return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
+    nearby = commands.add_parser('nearby-light', help='Opt-in main/nearby spatial apertures using the unchanged saved PypeIt sky')
+    from .nearby_light import add_arguments as nearby_arguments
+    nearby_arguments(nearby)
     sharing = commands.add_parser('share-spectrum', help='Package a prepared collaborator spectrum folder')
     from .collaborator_package import add_arguments as sharing_arguments
     sharing_arguments(sharing)
@@ -217,6 +220,9 @@ def main(argv=None):
         command.add_argument("--arc", action="append", default=[], help="Explicit raw arc; repeatable")
     args = parser.parse_args(argv)
     try:
+        if args.command == 'nearby-light':
+            from .nearby_light import execute
+            return execute(args)
         if args.command == 'share-spectrum':
             from .collaborator_package import execute
             return execute(args)

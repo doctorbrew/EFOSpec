@@ -1,5 +1,9 @@
 # Host emission checks
 
+For an explicitly selected main/nearby spatial comparison using the unchanged
+saved PypeIt sky, use [`efospec nearby-light`](nearby-light.md). That optional
+diagnostic stays in a separate folder and is never part of the automatic nightly stage.
+
 The nightly host stage now supports two redshift routes: the existing blind
 three-group search and a provisional Hα+[N II] alternative when that search
 finds no reliable system. The alternative requires localized line emission

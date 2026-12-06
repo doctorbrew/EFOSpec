@@ -9,6 +9,8 @@
 - **Collaborator ZIP:** `efospec share-spectrum FOLDER --night YYYY-MM-DD --target OBJECT`;
   [layout, preparation and checks](docs/guides/spectrum-downloads.md).
 - **Scope:** experimental EFOSC2 archive/raw-only reduction; PypeIt 3.0.0.
+- **Nearby galaxy light (opt-in):** `efospec nearby-light DATE --run RUN --target OBJECT --offset PIXELS`;
+  [matched apertures, placement trials and replay](docs/guides/nearby-light.md). Never runs automatically.
 - **Native calibration:** [raw inputs and remaining work](docs/science/native-calibration.md).
 
 ## Download raw data
