@@ -61,6 +61,28 @@ def test_changed_2d_rejected(saved):
     with pytest.raises(ValueError, match='checksum changed'): collect_downloads(*saved)
 
 
+def test_acquisition_name_and_coverage_flags(saved):
+    page, revision, groups, cards = saved
+    result = groups[0][1]['results'][0]
+    quality = Path(result['product']).with_suffix('.quality.asci')
+    quality.write_bytes(b'# flags\n4000 4 4 4 4\n')
+    result['calibration_coverage'] = {'quality_ascii': str(quality)}
+    cards += ('<article><h3>AT2026a / Acquisition catalogues</h3>' +
+              link('FitQC_AT2026a_catalogues.jpg', b'acquisition') + '</article>')
+    target = collect_downloads(page, revision, groups, cards)['targets'][0]
+    files = {f['name']: base64.b64decode(f['data']) for f in target['files']}
+    assert files['_hostemission/FitQC_AT2026a_acquisition.jpg'] == b'acquisition'
+    assert not any('_catalogues.' in n for n in files)
+    assert files[quality.name] == quality.read_bytes()
+
+
+def test_missing_declared_coverage_flags_rejected(saved):
+    result = saved[2][0][1]['results'][0]
+    result['calibration_coverage'] = {'quality_ascii': str(Path(result['product']).with_suffix('.quality.asci'))}
+    with pytest.raises(OSError):
+        collect_downloads(*saved)
+
+
 @pytest.mark.parametrize('name', ['../bad', 'bad\\name', '.', 'a\x00b'])
 def test_unsafe_names(name):
     with pytest.raises(ValueError): safe_name(name)

@@ -23,6 +23,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Download, reduce, publish and locate nightly outputs | [Epoch workflow](guides/epoch-workflow.md) |
 | Finish a spectrum, apply provisional flux and keep earlier spectra in the nightly HTML | [Reduction cookbook](guides/reduction-cookbook.md) |
 | Package public/private spectra for WISeREP | [Delivery guide](guides/wiserep-delivery.md) |
+| Share a clean spectrum ZIP from the nightly log or a prepared folder | [Collaborator sharing](guides/spectrum-downloads.md) |
 | Copy and edit the nightly ePESSTO+ TNS AstroNote draft | [Nightly report draft](guides/epoch-workflow.md#copy-a-tns-astronote-draft) |
 | Copy the Slack handover and selected SNID/NGSF plots | [Nightly sharing](guides/epoch-workflow.md#copy-a-slack-handover-and-match-images) |
 | Edit source/aperture/background in the desktop app | [Desktop guide](guides/desktop.md) |
@@ -47,7 +48,6 @@ The active package lives in `src/efospec/`. `trunk/` is an independent preserved
 legacy engine and a reference-data dependency, not a second active implementation.
 Scientific limitations belong in their existing validation documents; this index does not redefine them.
 
-- [Download spectra](guides/spectrum-downloads.md): offline single/multiple-target ZIP downloads from nightly HTML.
 - [Pipeline progress and spectral diagnostics](guides/pipeline-diagnostics.md): saved terminal output, final-spectrum telluric checks and pre-trace cosmic masks.
 - [4 December integration evidence](history/pipeline-diagnostics-2026-12-04.md): completed tasks and remaining scientific validation limits.
 

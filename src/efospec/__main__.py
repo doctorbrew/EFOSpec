@@ -12,6 +12,9 @@ def main(argv=None):
         return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
+    sharing = commands.add_parser('share-spectrum', help='Package a prepared collaborator spectrum folder')
+    from .collaborator_package import add_arguments as sharing_arguments
+    sharing_arguments(sharing)
     coverage = commands.add_parser('coverage-review', help='Compare bounded spectral coverage in a separate provisional revision')
     from .coverage_review import add_arguments as coverage_arguments
     coverage_arguments(coverage)
@@ -214,6 +217,9 @@ def main(argv=None):
         command.add_argument("--arc", action="append", default=[], help="Explicit raw arc; repeatable")
     args = parser.parse_args(argv)
     try:
+        if args.command == 'share-spectrum':
+            from .collaborator_package import execute
+            return execute(args)
         if args.command == 'coverage-review':
             from .coverage_review import execute
             return execute(args)

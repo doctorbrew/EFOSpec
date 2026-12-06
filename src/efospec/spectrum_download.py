@@ -49,6 +49,16 @@ def safe_name(name):
     return name
 
 
+def sharing_name(filename, folder=''):
+    """The common collaborator layout; rename only the exported acquisition JPG."""
+    safe_name(filename)
+    if folder not in ('', '_extraction/', '_hostemission/'):
+        raise ValueError('Unknown sharing folder')
+    if folder == '_hostemission/' and filename.endswith('_catalogues.jpg'):
+        filename = filename.removesuffix('_catalogues.jpg') + '_acquisition.jpg'
+    return folder + filename
+
+
 def collect_downloads(page, revision, groups, sections):
     """Use displayed downloads, never rediscover an older successful reduction."""
     frames = page.read(revision/'observing-log.json').get('frames', [])
@@ -96,9 +106,9 @@ def collect_downloads(page, revision, groups, sections):
                 folder = '' if science and (filename.endswith(('.fits', '.asci')) or
                                               filename.startswith('FitSpectrum_')) else (
                     '_extraction/' if science else '_hostemission/')
-                dest = folder+filename
+                dest = sharing_name(filename, folder)
                 if dest in files and files[dest] != data:
-                    dest = folder+f'{index+1}_'+filename
+                    dest = sharing_name(f'{index+1}_'+filename, folder)
                 add(dest, data)
             if not science:
                 continue
@@ -113,6 +123,12 @@ def collect_downloads(page, revision, groups, sections):
                     if not product.is_file() or digest(read(product)) not in hashes:
                         continue
                     matched = True
+                    quality = result.get('calibration_coverage', {}).get('quality_ascii')
+                    if quality:
+                        quality = Path(quality)
+                        if not quality.is_absolute():
+                            quality = Path(folder)/quality
+                        add(safe_name(quality.name), read(quality))
                     native = result.get('native_spec2d')
                     expected = result.get('native_spec2d_sha256')
                     if native and expected:

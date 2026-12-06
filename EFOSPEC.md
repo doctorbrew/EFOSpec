@@ -6,6 +6,8 @@
 - **Desktop GUI:** [PySide6 controls and usage](docs/guides/desktop.md).
 - **Browser editor:** [experimental prototype and recipe replay](docs/development/gui.md); not the desktop app.
 - **Webpage:** read-only nightly log, separate from extraction controls.
+- **Collaborator ZIP:** `efospec share-spectrum FOLDER --night YYYY-MM-DD --target OBJECT`;
+  [layout, preparation and checks](docs/guides/spectrum-downloads.md).
 - **Scope:** experimental EFOSC2 archive/raw-only reduction; PypeIt 3.0.0.
 - **Native calibration:** [raw inputs and remaining work](docs/science/native-calibration.md).
 
