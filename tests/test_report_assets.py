@@ -118,7 +118,8 @@ def test_figures_load_in_an_html_viewer_without_a_filesystem_base(tmp_path):
 
 
 @pytest.mark.parametrize('entry', ['index.html','index-portable.html'])
-def test_each_enlarged_figure_downloads_original_bytes(tmp_path, entry):
+@pytest.mark.parametrize('embedded', [False, True])
+def test_each_enlarged_figure_downloads_original_bytes(tmp_path, entry, embedded):
     from efospec.epoch_report import EpochPage, SCRIPT
     from playwright.sync_api import sync_playwright
     renderer = EpochPage(tmp_path)
@@ -134,8 +135,17 @@ def test_each_enlarged_figure_downloads_original_bytes(tmp_path, entry):
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         context = browser.new_context(offline=True, accept_downloads=True)
-        page = context.new_page();page.goto((tmp_path/entry).as_uri())
+        page = context.new_page()
+        page.set_default_timeout(3000)
+        if embedded:
+            page.set_content((tmp_path/entry).read_text())
+        else:
+            page.goto((tmp_path/entry).as_uri())
         for index, original in enumerate(originals):
+            with page.expect_download() as card_download:
+                page.locator('figure a[download]').nth(index).click()
+            assert card_download.value.suggested_filename == original.name
+            assert Path(card_download.value.path()).read_bytes() == original.read_bytes()
             page.locator('.enlarge').nth(index).click()
             with page.expect_download() as event:
                 page.locator('dialog a[download]').click()

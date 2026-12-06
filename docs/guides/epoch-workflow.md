@@ -89,7 +89,9 @@ selected parent reduction and raw exposure before appearing in the main report.
 
 The opening page embeds lightweight figure previews, so figures also work
 in HTML viewers without access to neighbouring files. Full-resolution figures
-and scientific products remain unchanged. Downloads use the sibling
+and scientific products remain unchanged. Each **Save figure** button includes
+the original image bytes and works without sibling files, including in the
+enlarged-image view. Other downloads use the sibling
 `report-assets/` folder: open the report in Chrome or Safari with that folder
 alongside to download files. For a single-file offline copy including downloads,
 use `index-portable.html`, also linked from the footer. It can exceed 100 MB;

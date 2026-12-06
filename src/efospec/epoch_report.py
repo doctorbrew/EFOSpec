@@ -81,7 +81,8 @@ class EpochPage:
         return (f'<figure class="{css_class}"><figcaption>{_text(title)}</figcaption>'
                 f'<button class="{button_class}"{sizing} type="button" aria-label="Enlarge {_text(title)}">'
                 f'<img loading="lazy" src="{url}" alt="{_text(title)}"></button>'
-                + self.download(path, "Save figure") + "</figure>")
+                + self.download(path, "Save figure").replace(
+                    '<a ', '<a class="save-figure" data-inline-download ', 1) + "</figure>")
 
     def empty_figure(self, title, reason):
         return ('<figure class="plot"><figcaption>'+_text(title)+'</figcaption>'
@@ -755,6 +756,8 @@ EPOCH_CSS = """
     .qc-plots>.full-width{grid-column:1 / -1}
     .enlarge{display:block;padding:0;border:0;background:transparent;width:100%;cursor:zoom-in}.enlarge:focus-visible{outline:3px solid var(--forest)}
     .enlarge.fixed-ratio{background:white}.enlarge.fixed-ratio img{width:100%;height:100%;object-fit:contain}
+    .save-figure{display:inline-flex;align-items:center;margin:12px 14px 14px;padding:8px 14px;border:1px solid var(--forest);border-radius:8px;background:var(--panel);color:var(--forest);font:inherit;line-height:1.3;text-decoration:none}
+    .save-figure:hover{background:#eef0e8}.save-figure:focus-visible{outline:3px solid var(--forest);outline-offset:3px}
     .plots .plot-image{aspect-ratio:auto}td{white-space:normal}dialog{max-width:95vw;max-height:95vh;padding:10px;border:1px solid var(--line);border-radius:8px}dialog img{display:block;max-width:100%;height:auto}dialog button{position:sticky;top:0;padding:10px 18px;cursor:pointer}dialog::backdrop{background:#172c43bb}
     @media(max-width:800px){.plots{grid-template-columns:1fr;overflow:visible}.qc-plots{grid-template-columns:1fr}.plot{min-width:0}h1{font-size:30px}.intro{display:block}}
     """

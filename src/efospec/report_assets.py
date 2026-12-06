@@ -101,7 +101,19 @@ def write_report_bundle(destination, html):
             return 'data:image/webp;base64,'+base64.b64encode(encoded).decode()
         return 'report-assets/'+name
 
-    compact=DATA_URL.sub(relocate,html)
+    # Figure downloads must also work in embedded viewers with no sibling-file
+    # access. Protect their exact original payloads from asset relocation and
+    # image-preview conversion; ordinary science downloads remain lazy assets.
+    inline_urls=[]
+    def preserve_inline(match):
+        def remember(url):
+            inline_urls.append(url.group(0))
+            return f'__EFOSPEC_INLINE_DOWNLOAD_{len(inline_urls)-1}__'
+        return DATA_URL.sub(remember,match.group(0))
+    prepared=re.sub(r'<a\b[^>]*\bdata-inline-download(?:\s|=)[^>]*>',preserve_inline,html)
+    compact=DATA_URL.sub(relocate,prepared)
+    compact=re.sub(r'__EFOSPEC_INLINE_DOWNLOAD_(\d+)__',
+                   lambda match:inline_urls[int(match.group(1))],compact)
     def download_payload(match):
         relative=match.group(2);name=Path(relative).name;record=records[name]
         key=record['sha256'];script_path=assets/(key+'.js')
@@ -119,7 +131,7 @@ def write_report_bundle(destination, html):
     note=(f'<p class="caption" data-report-assets="local">'
           f'<a href="{portable.name}">'
           'Self-contained report</a>. '
-          'Figures are included in this page. For file downloads, open the report '
+          'Figures and Save figure downloads are included in this page. For other file downloads, open the report '
           'in Chrome or Safari with its report-assets folder alongside.</p>')
     compact=compact.replace('</footer>',note+'</footer>',1) if '</footer>' in compact else compact.replace('</body>',note+'</body>',1)
     # T3 binds out-of-workspace previews to a file's device/inode. Replacing
