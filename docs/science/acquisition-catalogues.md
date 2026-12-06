@@ -109,8 +109,8 @@ OB target, shifted inside detector edges (smaller only for smaller images).
 Its exact bounds are outlined on the full acquisition image. Without a registered
 target, it explicitly labels a galaxy-centred or image-centred fallback.
 The SN marker has four separate N/S/E/W arms with an open centre so the point
-source stays visible; the larger blue crosshair has a white outline for contrast.
-The symbol legend uses the same marker. Dashed mid-X and mid-Y lines mark the
+source stays visible; the crosshair is blue only, without an outline.
+The symbol legend uses the same marker. Single solid 1-point mid-X and mid-Y lines mark the
 zoom midpoint; these are coordinate references, not a measured slit centre.
 
 Markers use `xkcd:dodger blue` for the SN and `xkcd:red` for galaxy candidates.
@@ -120,8 +120,9 @@ opaque, and the open galaxy markers retain no halo. The shared boxed legend uses
 two columns and matching galaxy symbols. Numbered labels and marker shapes preserve catalogue identity.
 Tags and their boxes
 are placed fully to the left or right of their markers. Placement reserves space
-around every label and catalogue marker, keeps text inside the image, and shifts
-crowded labels vertically. Long label offsets may use faint connectors. It refuses an
+around every label and catalogue marker, keeps text inside the image, and tries
+the nearest offsets first. Every galaxy tag has a connector to its own marker,
+so crowded full-frame labels remain unambiguous beside the zoom. It refuses an
 overlapping placement when no clear position is available. All ticks use the mandatory 30% enlargement (18 → 23.4 pt).
 If another catalogue supplies galaxies, the shared legend names those catalogues too.
 The galaxy-only presentation revisions are retained under

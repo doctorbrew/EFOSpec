@@ -118,7 +118,6 @@ def target_position(raw, object_name, astrometry=None):
 def draw_target_position(axes, record, *, compact=False):
     """Mark the target with a cross-hair; optionally retain coordinate provenance."""
     from matplotlib.offsetbox import AnchoredText
-    import matplotlib.patheffects as effects
     from .acquisition_display import ANNOTATION_COLORS, crosshair_marker
     if 'ra_hms' not in record:
         return
@@ -143,7 +142,6 @@ def draw_target_position(axes, record, *, compact=False):
         if not (xlim[0] <= x <= xlim[1] and ylim[0] <= y <= ylim[1]):
             continue
         color=ANNOTATION_COLORS['target']
-        marker = ax.scatter([x], [y], s=1000, marker=crosshair_marker(), color=color,
+        ax.scatter([x], [y], s=1000, marker=crosshair_marker(), color=color,
                    linewidths=3.2, zorder=20,
                    gid='acquisition-target-marker')
-        marker.set_path_effects([effects.Stroke(linewidth=6.2,foreground='white'),effects.Normal()])

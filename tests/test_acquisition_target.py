@@ -80,7 +80,9 @@ def test_crosshair_uses_rotated_wcs_zero_based_pixels_without_source_text(tmp_pa
         path=marker.get_paths()[0]
         assert list(path.codes)==[Path.MOVETO,Path.LINETO]*4
         assert marker.get_sizes()[0]>=1000 and marker.get_zorder()==20
-        assert marker.get_path_effects()
+        assert not marker.get_path_effects()
+        from matplotlib.colors import to_rgba
+        np.testing.assert_allclose(marker.get_edgecolors()[0], to_rgba('xkcd:dodger blue'))
         assert np.all(np.linalg.norm(path.vertices,axis=1)>=.2)
         assert not ax.texts
     assert sha256(raw)==before

@@ -42,9 +42,12 @@ def place_labels(fig):
             steps = int(ax.bbox.height / (line_step*point)) + 1
             offsets = [0] + [sign*i*line_step for i in range(1, steps+1) for sign in (1,-1)]
             found = False
-            positions = ((side*distance, dy) for distance in
+            # Search nearest placements first. Exhausting every vertical offset
+            # at dx=16 can put a tag beside an entirely different galaxy.
+            positions = sorted(((side*distance, dy) for distance in
                          [16] + list(range(32, int(ax.bbox.width/point)+1, 16))
-                         for dy in offsets for side in (preferred, -preferred))
+                         for dy in offsets for side in (preferred, -preferred)),
+                         key=lambda pos: pos[0]**2 + pos[1]**2)
             for dx, dy in positions:
                 label.set_position((dx, dy))
                 side = -1 if dx < 0 else 1
@@ -62,21 +65,21 @@ def place_labels(fig):
                     break
             if not found:
                 raise ValueError('No non-overlapping side placement for '+label.get_text())
-            if abs(dx)>16 or abs(dy)>line_step:
+            if label.get_gid() == 'catalogue-galaxy-label' or abs(dx)>16 or abs(dy)>line_step:
                 # Axes coordinates keep the connector aligned at PDF/JPG DPI.
                 from matplotlib.lines import Line2D
                 x, y = ax.transData.transform(label.xy)
                 end = (min(max(x, box.x0), box.x1), min(max(y, box.y0), box.y1))
                 points = ax.transAxes.inverted().transform([(x, y), end])
                 ax.add_artist(Line2D(points[:,0], points[:,1], transform=ax.transAxes,
-                                    color=label.get_color(), linewidth=.6, alpha=.5, zorder=2))
+                                    color=label.get_color(), linewidth=1, alpha=.9, zorder=2,
+                                    gid='catalogue-label-connector'))
 
 
 
 @house_style
 def plot_catalogue_field(data, field, output):
     import matplotlib.pyplot as plt
-    import matplotlib.patheffects as effects
     from matplotlib.lines import Line2D
     from .recovery_qc import _image
     from .acquisition_slit import draw_slit_orientation
@@ -112,8 +115,8 @@ def plot_catalogue_field(data, field, output):
     field['display_geometry']={'panels':['Acquisition field',title],'bounds_xy':bounds,
                                'framing':'200 by 200 detector pixels centred on the registered target; shifted inside detector edges, or limited by image size'}
     field['display_geometry']['galaxy_labels'] = labels
-    field['annotation_contrast']={'policy':'fixed source colours; white-outlined target crosshair and translucent white label boxes',
-                                  'colors':ANNOTATION_COLORS,'text_colors':TEXT_COLORS,'label_box':LABEL_BOX,'target_halo':True}
+    field['annotation_contrast']={'policy':'single-colour blue target crosshair; nearby galaxy tags with explicit connectors',
+                                  'colors':ANNOTATION_COLORS,'text_colors':TEXT_COLORS,'label_box':LABEL_BOX,'target_halo':False}
     normalization = image_normalization(data, cmap='gray_r', bright_percentile=99.)
     field['image_display'] = normalization[1]
     field['acquisition_exptime_seconds'] = header.get('EXPTIME')
@@ -137,8 +140,7 @@ def plot_catalogue_field(data, field, output):
                         gid='catalogue-galaxy-label')
     field['display_geometry']['zoom_raw_bounds_xy'] = mark_zoom_region(axes[0], axes[1], label=None)
     mid_x=np.mean(axes[1].get_xlim());mid_y=np.mean(axes[1].get_ylim())
-    midpoint_style=dict(color='.25',ls='--',lw=1.2,zorder=3,
-                        path_effects=[effects.Stroke(linewidth=2.8,foreground='white'),effects.Normal()])
+    midpoint_style=dict(color='.25',ls='-',lw=1,zorder=3)
     axes[1].axvline(mid_x,gid='zoom-mid-x',**midpoint_style)
     axes[1].axhline(mid_y,gid='zoom-mid-y',**midpoint_style)
     field['display_geometry']['zoom_midpoint_xy']=[float(mid_x),float(mid_y)]
@@ -146,7 +148,7 @@ def plot_catalogue_field(data, field, output):
     field['slit_orientation'] = draw_slit_orientation(axes[1])
     draw_target_position(axes, field['target_position'], compact=True)
     acquisition_legend(axes[0], field['target_position'])
-    style.styled_legend(axes[1],handles=[Line2D([],[],color='.4',ls='--',lw=1.2,label='Zoom mid-X / mid-Y')],
+    style.styled_legend(axes[1],handles=[Line2D([],[],color='.25',ls='-',lw=1,label='Zoom mid-X / mid-Y')],
                         loc='lower left',shadow=False)
     color_ax = fig.add_axes([.93, legend_height/height, .018, 1-1.1/height-legend_height/height], label='<colorbar>')
     colorbar = fig.colorbar(image, cax=color_ax, extend='both')

@@ -109,6 +109,10 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
         midlines={line.get_gid():line for line in fig.axes[1].lines}
         assert list(midlines['zoom-mid-x'].get_xdata())==[49.5,49.5]
         assert list(midlines['zoom-mid-y'].get_ydata())==[49.5,49.5]
+        for key in ('zoom-mid-x', 'zoom-mid-y'):
+            assert midlines[key].get_linewidth() == 1
+            assert midlines[key].get_linestyle() == '-'
+            assert not midlines[key].get_path_effects()
     monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
     monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
     raw=tmp_path/'test.fits'
@@ -301,3 +305,40 @@ def test_acquisition_qc_to_offline_report_preserves_raw_data_and_rejects_tamperi
     assert 'Test galaxy' in (root/'index.html').read_text()
     Path(field['astrometry']['wcs']).write_bytes(b'changed')
     with pytest.raises(ValueError,match='WCS changed'):build_epoch_page(night,tmp_path)
+
+
+def test_crowded_full_field_labels_stay_with_the_same_galaxy_as_zoom(tmp_path, monkeypatch):
+    """The old vertical-first search put label 1 beside galaxy 2 in the wide view."""
+    from efospec.catalogue_plots import plot_catalogue_field
+    rows = [dict(id='N1', name='Near target', catalogue='NED', galaxy_candidate=True,
+                 ra=10., dec=0., x=558., y=487., metadata={'z':None}),
+            dict(id='N2', name='Upper galaxy', catalogue='NED', galaxy_candidate=True,
+                 ra=10.001, dec=0., x=550., y=570., metadata={'z':None})]
+    target = dict(status='projected', icrs_deg=[10., 0.], pixel_xy=[553., 479.],
+                  ra_hms='00:40:00', dec_dms='+00:00:00', frame='icrs')
+    def inspect(fig, *args, **kwargs):
+        fig.canvas.draw()
+        renderer = fig.canvas.get_renderer()
+        for ax in fig.axes[:2]:
+            labels = {a.get_text(): a for a in ax.texts}
+            assert set(labels) == {'1', '2'}
+            centres = [ax.transData.transform([r['x'], r['y']]) for r in rows]
+            for i, row in enumerate(rows):
+                label = labels[str(i+1)]
+                np.testing.assert_array_equal(label.xy, [row['x'], row['y']])
+                box = label.get_bbox_patch().get_window_extent(renderer)
+                centre = np.array([(box.x0+box.x1)/2, (box.y0+box.y1)/2])
+                assert np.argmin([np.linalg.norm(centre-p) for p in centres]) == i
+            connectors = [line for line in ax.lines if line.get_gid() == 'catalogue-label-connector']
+            assert len(connectors) == 2
+            for connector, point in zip(connectors, centres):
+                start = ax.transAxes.transform([connector.get_xdata()[0], connector.get_ydata()[0]])
+                np.testing.assert_allclose(start, point)
+    monkeypatch.setattr('efospec.catalogue_plots.save_qc', inspect)
+    monkeypatch.setattr('efospec.acquisition_target.target_position', lambda *args: target)
+    raw = tmp_path/'crowded.fits'
+    data = np.ones((1030, 1030))
+    fits.writeto(raw, data)
+    field = dict(object='SNtest', raw=str(raw), sources=rows, astrometry=dict(matched_stars=10, rms_pixel=.5))
+    plot_catalogue_field(data, field, tmp_path)
+    assert field['display_geometry']['galaxy_labels'] == {'N1':'1', 'N2':'2'}
