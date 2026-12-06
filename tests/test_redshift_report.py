@@ -162,6 +162,20 @@ def test_redshift_selection_rejects_ambiguous_inputs(tmp_path,failure):
         selected_science([(folders[0],dict(results=[row])),(folders[1],dict(results=[other]))],manuals)
 
 
+def test_allwise_summary_keeps_unclassified_counterpart_and_counts_target_cone():
+    from efospec.catalogue_report import nearest_catalogue_redshift,sources_in_target_cone
+    field=dict(target_position=dict(icrs_deg=[10.,0.]))
+    rows=[dict(name='Jclosest',ra=10.+2.3/3600,dec=0.,galaxy_candidate=False,metadata=dict(ext_flg=0)),
+          dict(name='outside',ra=10.+31/3600,dec=0.,galaxy_candidate=False,metadata={})]
+    query=dict(catalogue='AllWISE',status='ok',rows=rows)
+    label=nearest_catalogue_redshift(query,field)
+    assert 'Jclosest (2.3 arcsec)' in label
+    assert 'redshift not supplied by AllWISE' in label
+    assert len(sources_in_target_cone(query,field))==1
+    assert not any(row['galaxy_candidate'] for row in rows)
+    assert sources_in_target_cone(dict(query,status='unavailable'),field) is None
+
+
 def test_catalogue_summary_uses_nearest_galaxy_without_borrowing_redshift():
     from efospec.catalogue_report import nearest_catalogue_redshift,field_redshifts
     from types import SimpleNamespace

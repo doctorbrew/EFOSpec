@@ -44,6 +44,11 @@ are retained and checked; spectral extraction and accepted products are unchange
   or an extension flag alone is not a galaxy classification.
 - Search the solved image's enclosing cone, then retain projected positions
   inside the detector. Preserve image orientation and FITS/pixel conventions.
+- The report summary counts all catalogue rows within 30 arcsec of the registered
+  target, rather than all rows in that enclosing cone. Its NED match is the nearest
+  classified galaxy; its AllWISE match is the nearest infrared counterpart,
+  without requiring a galaxy flag or borrowing a NED redshift. AllWISE rows in
+  this query do not supply redshifts.
 - Rank NED galaxy candidates by angular separation from the registered OB target;
   retain at most 10 for matching displays, legends and tables. Keep full query
   responses for provenance. Proximity does not establish host identity.
@@ -95,8 +100,8 @@ NED flag exactly as saved (including case and uncertainty markers). Missing
 names, redshifts or codes are stated explicitly. Positional neighbours do not
 supply a redshift to another source. The nightly table retains its spec/phot
 summary. Acquisition
-images use `RdBu_r`, matching the host-emission evidence plots, with a shared
-symmetric arcsinh scale around the clipped background median. A counts colourbar
+images use `gray_r` with a shared arcsinh scale around the clipped background
+median and an upper limit covering the 99th pixel percentile. A counts colourbar
 is labelled in raw ADU. The acquisition EXPTIME appears beside Acquisition in
 the plot and report figure heading. Numerical pixel values remain unchanged.
 The second panel shows a 200 × 200 detector-pixel square centred on the registered
@@ -104,13 +109,15 @@ OB target, shifted inside detector edges (smaller only for smaller images).
 Its exact bounds are outlined on the full acquisition image. Without a registered
 target, it explicitly labels a galaxy-centred or image-centred fallback.
 The SN marker has four separate N/S/E/W arms with an open centre so the point
-source stays visible; the symbol legend uses the same marker.
+source stays visible; the larger blue crosshair has a white outline for contrast.
+The symbol legend uses the same marker. Dashed mid-X and mid-Y lines mark the
+zoom midpoint; these are coordinate references, not a measured slit centre.
 
 Markers use `xkcd:dodger blue` for the SN and `xkcd:red` for galaxy candidates.
 Galaxy number labels use the galaxy colour. Labels have rounded, borderless
 white boxes with `alpha=0.8`; the text stays
-opaque, and the open markers retain no halo. The shared legend uses matching
-galaxy symbols. Numbered labels and marker shapes preserve catalogue identity.
+opaque, and the open galaxy markers retain no halo. The shared boxed legend uses
+two columns and matching galaxy symbols. Numbered labels and marker shapes preserve catalogue identity.
 Tags and their boxes
 are placed fully to the left or right of their markers. Placement reserves space
 around every label and catalogue marker, keeps text inside the image, and shifts

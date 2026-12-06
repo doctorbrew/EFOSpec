@@ -50,7 +50,7 @@
   These are diagnostic scatter measures, not calibrated noise errors. The sky
   substitution reduces extreme negative residuals but does not improve every
   scatter measure or wavelength interval; no replacement extraction is adopted.
-- All 13 main spectra and three host overviews use P5–P95 display limits with
+- The first display revision used P5–P95 limits for all 13 main spectra and three host overviews, with
   8% padding. Samples and close-up line fits are unchanged. The report explains
   the two extraction methods and flags the archived partial sums.
 - Local evidence and reproducibility scripts:
@@ -58,3 +58,18 @@
   (`audit.py`, `audit.json`, `comparison.npz`, `refresh.py`, figure metadata
   and original-file checksums). The comparison plot retains the full amplitude
   range within 7000–9000 Å rather than hiding sky residuals with percentile limits.
+
+## Subsequent display and catalogue-summary refinement
+
+- The user selected P1–P99 limits instead, with no percentile annotation inside
+  the plots. The original PypeIt primary FITS/ASCII spectra remain unchanged.
+- Six acquisition overlays use `gray_r`, larger outlined target crosshairs,
+  dashed zoom-midpoint references and boxed two-column galaxy legends. Saved
+  WCS solutions, target positions, catalogue responses and original figures
+  remain preserved in earlier revisions.
+- AllWISE did return `J001103.13-510311.0`, 2.308 arcsec from AT2026alij. The old
+  summary wrongly required its `galaxy_candidate` flag, which is deliberately
+  false for AllWISE-only positions. The summary now displays the nearest infrared
+  counterpart without relabelling it as a classified galaxy. Both NED and AllWISE
+  have three sources within 30 arcsec for this target; the former 120/119 counts
+  described the larger image-field query, not that target cone.

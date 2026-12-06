@@ -32,24 +32,33 @@ def source_coordinates(field):
     dms = sky.dec.to_string(unit=u.deg, sep=':', precision=2, pad=True, alwayssign=True)
     return ('<p class="source-coordinates"><strong>Source RA / Dec (ICRS):</strong> '
             +_text(hms+' / '+dms)+f' ({ra:.6f}°, {dec:+.6f}°)'
-            +'</p><p class="caption">Observing-block target position; independent catalogue verification is not implied.</p>')
+            +'</p>')
+
+
+def sources_in_target_cone(query, field):
+    """Use the registered target and 30 arcsec, not the full image query cone."""
+    from astropy.coordinates import SkyCoord
+    from astropy import units as u
+    position=field.get('target_position',{}).get('icrs_deg')
+    if not position or query['status']=='unavailable':return None
+    target=SkyCoord(*position,unit='deg');matches=[]
+    for row in query['rows']:
+        distance=float(target.separation(SkyCoord(row['ra']*u.deg,row['dec']*u.deg)).arcsec)
+        if distance<=30:matches.append((distance,row))
+    return matches
 
 
 def nearest_catalogue_redshift(query, field):
-    """Nearest catalogue galaxy within 30 arcsec; never borrow a farther z."""
-    from astropy.coordinates import SkyCoord
-    from astropy import units as u
+    """NED galaxy or AllWISE positional counterpart; never borrow a farther z."""
     from .field_catalogues import redshift_label
-    position=field.get('target_position',{}).get('icrs_deg')
-    if not position or query['status']=='unavailable':return '—'
-    target=SkyCoord(*position,unit='deg');matches=[]
-    for row in query['rows']:
-        if not row.get('galaxy_candidate'):continue
-        distance=float(target.separation(SkyCoord(row['ra']*u.deg,row['dec']*u.deg)).arcsec)
-        if distance<=30:matches.append((distance,row))
-    if not matches:return 'No galaxy within 30 arcsec'
+    matches=sources_in_target_cone(query,field)
+    if matches is None:return '—'
+    wise=query.get('catalogue')=='AllWISE'
+    if not wise:matches=[(d,r) for d,r in matches if r.get('galaxy_candidate')]
+    if not matches:return 'No source within 30 arcsec' if wise else 'No galaxy within 30 arcsec'
     distance,row=min(matches,key=lambda item:item[0])
-    return f"{redshift_label(row)}; {row['name']} ({distance:.1f} arcsec)"
+    label='— redshift not supplied by AllWISE' if wise else redshift_label(row)
+    return f"{label}; {row['name']} ({distance:.1f} arcsec)"
 
 
 def field_redshifts(page, field):
@@ -95,14 +104,14 @@ def catalogue_qc(page, run, retained=()):
         for query in field.get('queries',[]):
             label=_text(query['status'].replace('_',' '))
             if query['status'] in ('unavailable','truncated'):label='<span class="qc-status-bad">'+label+'</span>'
-            status.append([_text(query['catalogue']),label,'—' if query['status']=='unavailable' else len(query['rows']),_text(nearest_catalogue_redshift(query,field))])
+            cone=sources_in_target_cone(query,field)
+            status.append([_text(query['catalogue']),label,'—' if cone is None else len(cone),_text(nearest_catalogue_redshift(query,field))])
         from .redshift_report import redshift_cells
         for record in measurements.values():
             spectral=record['spectral'];groups=spectral['solutions'][0]['number_of_groups'] if spectral.get('solutions') else 0
             status.append(['2D spectrum · Host lines',_text(spectral['status'].replace('_',' ')),
                            f'{groups} matching groups',redshift_cells(record)[1]])
-        content += _table(['Source','Query status','Sources in search cone','Best-match redshift'],status)
-        content += '<p class="caption">Catalogue match: nearest galaxy within 30 arcsec of the registered target. 2D emission is measured independently; host association is unconfirmed.</p>'
+        content += _table(['Source','Query status','Sources in Search Cone (30″)','Best-match redshift'],status)
         selection=field.get('candidate_selection')
         if selection:
             content += '<p class="caption">Showing '+str(selection['selected'])+' of '+str(selection['available'])+' NED galaxy candidates: nearest to the target, maximum 10. SDSS matching is disabled.</p>'
@@ -128,7 +137,7 @@ def catalogue_qc(page, run, retained=()):
         a=field['astrometry']
         if sha256(Path(a['wcs']))!=a['wcs_sha256']:raise ValueError('catalogue WCS changed')
         content += '<p>Local astrometry: '+str(a['matched_stars'])+f' matched stars; RMS {a["rms_pixel"]:.2f} pixels. '
-        content += 'Catalogue positions and nearby counterparts are provisional; no host or spectral-trace identity is assigned.</p>'
+        content += '</p>'
         exposure = field.get('acquisition_exptime_seconds')
         acquisition_title = field['object']+' / Acquisition'
         if exposure is not None:

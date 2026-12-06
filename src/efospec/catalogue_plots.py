@@ -76,6 +76,7 @@ def place_labels(fig):
 @house_style
 def plot_catalogue_field(data, field, output):
     import matplotlib.pyplot as plt
+    import matplotlib.patheffects as effects
     from matplotlib.lines import Line2D
     from .recovery_qc import _image
     from .acquisition_slit import draw_slit_orientation
@@ -99,7 +100,7 @@ def plot_catalogue_field(data, field, output):
         policy='Nearest NED galaxies to the registered target by angular separation; SDSS excluded.')
     galaxies = [s for s in field['sources'] if s['galaxy_candidate']]
     labels = galaxy_labels(field['sources'])
-    ncol = 1
+    ncol = 2
     legend_rows = (len(galaxies) + ncol - 1) // ncol
     legend_height = 2.0 + .42 * legend_rows
     height = 9 + legend_height
@@ -111,13 +112,13 @@ def plot_catalogue_field(data, field, output):
     field['display_geometry']={'panels':['Acquisition field',title],'bounds_xy':bounds,
                                'framing':'200 by 200 detector pixels centred on the registered target; shifted inside detector edges, or limited by image size'}
     field['display_geometry']['galaxy_labels'] = labels
-    field['annotation_contrast']={'policy':'fixed source colours with translucent white label boxes',
-                                  'colors':ANNOTATION_COLORS,'text_colors':TEXT_COLORS,'label_box':LABEL_BOX,'halos':False}
-    normalization = image_normalization(data, cmap='RdBu_r', bright_percentile=99., symmetric=True)
+    field['annotation_contrast']={'policy':'fixed source colours; white-outlined target crosshair and translucent white label boxes',
+                                  'colors':ANNOTATION_COLORS,'text_colors':TEXT_COLORS,'label_box':LABEL_BOX,'target_halo':True}
+    normalization = image_normalization(data, cmap='gray_r', bright_percentile=99.)
     field['image_display'] = normalization[1]
     field['acquisition_exptime_seconds'] = header.get('EXPTIME')
     for ax, limits, title in zip(axes, bounds, [acquisition_title(header), title]):
-        image = _image(ax, data, normalization=normalization, cmap='RdBu_r')
+        image = _image(ax, data, normalization=normalization, cmap='gray_r')
         ax.set(xlim=limits[:2], ylim=limits[2:], xlabel='Acquisition x pixel', ylabel='Acquisition y pixel', title=title)
         for catalogue, marker in [('NED','o')]:
             rows = [r for r in field['sources'] if r['catalogue']==catalogue
@@ -135,9 +136,18 @@ def plot_catalogue_field(data, field, output):
                         color=TEXT_COLORS['galaxy'], fontsize=15, clip_on=True, bbox=LABEL_BOX,
                         gid='catalogue-galaxy-label')
     field['display_geometry']['zoom_raw_bounds_xy'] = mark_zoom_region(axes[0], axes[1], label=None)
+    mid_x=np.mean(axes[1].get_xlim());mid_y=np.mean(axes[1].get_ylim())
+    midpoint_style=dict(color='.25',ls='--',lw=1.2,zorder=3,
+                        path_effects=[effects.Stroke(linewidth=2.8,foreground='white'),effects.Normal()])
+    axes[1].axvline(mid_x,gid='zoom-mid-x',**midpoint_style)
+    axes[1].axhline(mid_y,gid='zoom-mid-y',**midpoint_style)
+    field['display_geometry']['zoom_midpoint_xy']=[float(mid_x),float(mid_y)]
+    field['display_geometry']['midpoint_lines']='Zoom mid-X and mid-Y references, not a measured slit centre'
     field['slit_orientation'] = draw_slit_orientation(axes[1])
     draw_target_position(axes, field['target_position'], compact=True)
     acquisition_legend(axes[0], field['target_position'])
+    style.styled_legend(axes[1],handles=[Line2D([],[],color='.4',ls='--',lw=1.2,label='Zoom mid-X / mid-Y')],
+                        loc='lower left',shadow=False)
     color_ax = fig.add_axes([.93, legend_height/height, .018, 1-1.1/height-legend_height/height], label='<colorbar>')
     colorbar = fig.colorbar(image, cax=color_ax, extend='both')
     colorbar.set_label('Counts (ADU)', fontsize=22)
@@ -151,12 +161,11 @@ def plot_catalogue_field(data, field, output):
                       label=galaxy_legend_label(s, labels[s['id']])) for s in galaxies]
     if handles:
         style.styled_legend(fig, handles=handles, title=legend_title, title_fontsize=20,
-                            ncol=ncol, loc='lower center', bbox_to_anchor=(.5,.5/height),
+                            ncol=ncol, frameon=True, fancybox=True, loc='lower center', bbox_to_anchor=(.5,.5/height),
                             columnspacing=1.3)
     astrometry = field['astrometry']
     fig.suptitle(field['object']+' / Potential host galaxies\n'+Path(field['raw']).name, fontsize=20)
-    fig.text(.5,.015,f"Astrometry: {astrometry['matched_stars']} matched stars; RMS {astrometry['rms_pixel']:.2f} pixels. "
-             'Catalogue positions only; host association unconfirmed.', ha='center',fontsize=14)
+    fig.text(.5,.015,f"Astrometry: {astrometry['matched_stars']} matched stars; RMS {astrometry['rms_pixel']:.2f} pixels.", ha='center',fontsize=14)
     place_labels(fig)
     save_qc(fig, output, 'catalogues', field['object'])
     plt.close(fig)

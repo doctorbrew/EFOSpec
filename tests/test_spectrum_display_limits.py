@@ -16,6 +16,12 @@ def test_percentile_limits_handle_nan_flat_and_physical_flux_units():
         spectrum_limits([np.nan])
 
 
+def test_one_to_ninetynine_view_retains_small_line_peak_but_not_single_extreme():
+    from efospec.spectrum_display import spectrum_limits
+    low,high=spectrum_limits(np.r_[np.ones(194),np.full(5,4.),100.])
+    assert low < 1 < 4 < high < 10
+
+
 def test_spectrum_view_ignores_isolated_extremes_but_keeps_samples():
     from scripts.preview_spectrum_style import draw_spectrum
     import matplotlib.pyplot as plt
@@ -30,6 +36,7 @@ def test_spectrum_view_ignores_isolated_extremes_but_keeps_samples():
         low,high=ax.get_ylim()
         assert .8 < low < 1.1 and 1.9 < high < 2.2
         np.testing.assert_array_equal(ax.lines[0].get_ydata(),bands[0]/1e-16)
+        assert not any('view' in t.get_text() or 'clipped' in t.get_text() for t in ax.texts)
     finally:
         plt.close(fig)
 

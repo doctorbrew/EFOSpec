@@ -80,16 +80,17 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
         assert fig.axes[0].images[0].norm is fig.axes[1].images[0].norm
         assert len(fig.legends)==1
         legend=fig.legends[0]
+        assert legend._ncols==2 and legend.get_frame_on()
         assert legend.get_title().get_text()=='NED galaxy candidates'
         assert [t.get_text() for t in legend.get_texts()]==[
             '1: Name N1 [z=0.014023, SLS]','2: Name N2 [z=0.2, PUN]']
         for ax in fig.axes[:2]:
-            assert ax.images[0].get_cmap().name=='RdBu_r'
+            assert ax.images[0].get_cmap().name=='gray_r'
             assert sum(len(c.get_offsets()) for c in ax.collections)==2
             labels=[t.get_text() for t in ax.texts]
             assert labels==['1','2']
             assert all(t.get_bbox_patch().get_facecolor()==(1.,1.,1.,.8) for t in ax.texts)
-            assert (ax.get_legend() is not None)==(ax is fig.axes[0])
+            assert ax.get_legend() is not None
             assert not ax.get_legend_handles_labels()[1]
             boxes=[]
             for label in ax.texts:
@@ -105,6 +106,9 @@ def test_host_overlay_excludes_unclassified_sources_and_preserves_redshift_metho
                 boxes.append(box)
                 from efospec.acquisition_display import TEXT_COLORS
                 assert label.get_color() == TEXT_COLORS['galaxy'] and not label.get_path_effects()
+        midlines={line.get_gid():line for line in fig.axes[1].lines}
+        assert list(midlines['zoom-mid-x'].get_xdata())==[49.5,49.5]
+        assert list(midlines['zoom-mid-y'].get_ydata())==[49.5,49.5]
     monkeypatch.setattr('efospec.catalogue_plots.save_qc',inspect)
     monkeypatch.setattr('efospec.acquisition_target.target_position',lambda *a: {'status':'unregistered','icrs_deg':[10.,0.]})
     raw=tmp_path/'test.fits'

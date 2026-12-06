@@ -42,7 +42,7 @@ New host searches reject incomplete apertures rather than treating partial
 sums as complete spectra. Archived searches remain unchanged; the report
 flags their incomplete-aperture samples, which can create artificial dips.
 
-Full-spectrum views use P5–P95 flux/count limits with 8% padding; uncertainty
+Full-spectrum views use P1–P99 flux/count limits with 8% padding; uncertainty
 sets the fallback range for constant spectra. All samples remain in the plot
 and downloads, but extremes may lie outside the displayed limits. Narrow
 line-profile panels retain their own limits, and IRAF comparison plots include

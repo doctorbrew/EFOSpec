@@ -115,8 +115,7 @@ def draw_spectrum(ax, result, wave, bands, comparison=None, legacy_data=None, te
     styled_legend(ax, handles=handles, ncol=2 if telluric else len(handles),
                   columnspacing=1.1, borderpad=0.55,**legend_options)
     ax.text(0.5, 0.035,
-            ('Original ' if telluric else '')+rf"Median SNR = {result['median_native_snr_4000_8500']:.1f} per pixel"
-            + ('; full comparison range' if comparison else '; P5--P95 view; extremes clipped'),
+            ('Original ' if telluric else '')+rf"Median SNR = {result['median_native_snr_4000_8500']:.1f} per pixel",
             transform=ax.transAxes, color='0.35', fontsize=16, ha='center', va='bottom',
             bbox=dict(facecolor='white',edgecolor='none',alpha=.85,pad=3))
     mark_sky_lines(ax)
@@ -274,7 +273,7 @@ def render_spectrum(result, run, *, no_legacy=False, legacy_root=None, suffix=""
         'legacy_samples_above_display': 0 if not comparison else int(
             ((old_wave >= ax.get_xlim()[0]) & (old_wave <= ax.get_xlim()[1])
              & (old_bands[0]/1e-16 > ax.get_ylim()[1])).sum()),
-        'ylim_policy': 'P5-P95 flux with 8 percent padding; flat spectra use median uncertainty; include full visible IRAF comparison when present. Samples unchanged.',
+        'ylim_policy': 'P1-P99 flux with 8 percent padding; flat spectra use median uncertainty; include full visible IRAF comparison when present. Samples unchanged.',
         'input_sha256': before,
         'outputs': [str(pdf), str(jpg)],
     }
