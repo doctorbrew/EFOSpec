@@ -8,6 +8,19 @@ from efospec.inventory import sha256
 from efospec.report_display import display_figures
 
 
+def test_archived_partial_aperture_warning_does_not_change_saved_counts(tmp_path):
+    from efospec.redshift_report import extraction_caption
+    path=tmp_path/'counts.npz'
+    residual=np.ones((4,9));residual[2,4]=np.nan
+    np.savez(path,rectified_sky_subtracted=residual,rectified_variance=np.ones((4,9)),
+             aperture_radius_pixels=2.,trace=np.full(4,4.),valid=np.ones(4,bool),counts=[5,5,4,5])
+    before=sha256(path)
+    caption=extraction_caption(dict(diagnostic_arrays=str(path)))
+    assert '1 of 4 samples with incomplete apertures' in caption
+    assert 'not the delivered spectrum' in caption
+    assert sha256(path)==before
+
+
 def test_display_revision_is_bound_to_evidence_and_figure_bytes(tmp_path):
     root=tmp_path/'2026-12-03'/'efospec';qc=root/'QC';qc.mkdir(parents=True)
     evidence=qc/'result.json';evidence.write_text('{}')

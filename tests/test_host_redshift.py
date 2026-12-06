@@ -90,3 +90,17 @@ def test_rectification_removes_common_sky_and_uses_vacuum_coordinates():
     assert np.nanmax(abs(result['counts']))<1e-7
     assert np.all(result['wave_vacuum']>w)
     assert np.all(result['sigma'][result['valid']]>0)
+
+
+def test_missing_aperture_pixels_cannot_create_a_false_absorption_feature():
+    w=np.linspace(4000,7500,100);x=np.arange(200)
+    data=np.full((100,200),500.)
+    data[:,abs(x-100)<=20]+=10.
+    mask=np.zeros_like(data,int);mask[50,90:100]=1
+    arrays=dict(data=data,ivar=np.ones_like(data),waveair=np.broadcast_to(w[:,None],data.shape),
+                trace=np.full(100,100.),mask=mask,spatial_origin=349)
+    result=extract_2d_line_spectrum(arrays)
+    assert not result['valid'][50]
+    assert np.isnan(result['counts'][50]) and np.isnan(result['sigma'][50])
+    assert result['valid'][40]
+    assert result['counts'][40]==pytest.approx(410.)

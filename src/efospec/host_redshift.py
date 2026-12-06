@@ -51,15 +51,20 @@ def extract_2d_line_spectrum(arrays, *, radius=20.):
     nsky=np.sum(off&np.isfinite(image),axis=1)
     sky_var=1.2533**2*np.nanmedian(np.where(off,var,np.nan),axis=1)/np.maximum(nsky,1)
     residual=image-sky[:,None]
-    aperture=(abs(x[None,:]-trace[:,None])<=radius)&np.isfinite(residual)&np.isfinite(var)
+    geometry=abs(x[None,:]-trace[:,None])<=radius
+    aperture=geometry&np.isfinite(residual)&np.isfinite(var)
     n=aperture.sum(axis=1)
     flux=np.where(aperture,residual,0).sum(axis=1)
     error=np.sqrt(np.where(aperture,var,0).sum(axis=1)+n**2*sky_var)
-    valid=(n>=radius)&(nsky>=20)&np.isfinite(error)&(error>0)
+    # Missing pixels must not turn a flat source into an absorption trough.
+    # Do not scale partial sums: the spatial light distribution is unknown.
+    complete=(n==geometry.sum(axis=1))&(trace-radius>=0)&(trace+radius<=nx-1)
+    valid=complete&(n>0)&(nsky>=20)&np.isfinite(error)&(error>0)
     flux[~valid]=np.nan;error[~valid]=np.nan
     return dict(wave_vacuum=grid,counts=flux,sigma=error,rectified_sky_subtracted=residual,
                 rectified_variance=var,trace=trace,spatial_pixel=x+int(arrays['spatial_origin']),
-                valid=valid,aperture_radius_pixels=radius,sky=sky)
+                valid=valid,aperture_radius_pixels=radius,sky=sky,
+                aperture_pixels=n,expected_aperture_pixels=geometry.sum(axis=1))
 
 
 def fit_group(wave,flux,error,z0,name,fwhm):

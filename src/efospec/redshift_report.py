@@ -117,6 +117,29 @@ def redshift_cells(record, *, standard=False, previous_revision=False):
     return [escape(ned_text),f'<a href="#{escape(anchor)}">{escape(text)} ↓</a>']
 
 
+def extraction_caption(record):
+    """Explain the independent extraction and flag archived partial sums."""
+    import numpy as np
+    radius=20.;partial=total=0
+    if record.get('diagnostic_arrays'):
+        with np.load(record['diagnostic_arrays']) as a:
+            radius=float(a['aperture_radius_pixels'])
+            geometry=abs(np.arange(a['rectified_sky_subtracted'].shape[1])[None,:]-a['trace'][:,None])<=radius
+            pixels=geometry&np.isfinite(a['rectified_sky_subtracted'])&np.isfinite(a['rectified_variance'])
+            valid=np.asarray(a['valid'],bool)&np.isfinite(a['counts'])
+            partial=int(np.sum(valid&(pixels.sum(axis=1)<geometry.sum(axis=1))))
+            total=int(valid.sum())
+    note=(f'<p class="caption">Independent host-search diagnostic: ±{radius:g} spatial pixels, '
+          'row-wise spatial-median sky, counts and vacuum wavelengths. The main Spectrum card '
+          'uses the delivered extraction, PypeIt sky subtraction, flux calibration and air wavelengths. '
+          'These are different extractions of the same exposure; the host-search curve is not the delivered spectrum.</p>')
+    if partial:
+        note+=(f'<p class="qc-status-bad">Archived host search includes {partial} of {total} samples with incomplete apertures. '
+               'Partial sums can create artificial dips, in addition to sky residuals. This saved diagnostic and its '
+               'measurements are preserved; new searches reject incomplete apertures. Percentile display limits do not repair these residuals.</p>')
+    return note
+
+
 def redshift_section(page, records, *, include_intro=True):
     if not records:return ''
     # The enclosing section already carries the heading.
@@ -137,6 +160,8 @@ def redshift_section(page, records, *, include_intro=True):
         links.extend(page.download(Path(p),'Line-profile diagnostics') for p in saved_figures if p.endswith('redshift-profiles.json'))
         content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
+        if figures:
+            content+=extraction_caption(record)
         if spectral['status']=='reduction_unavailable':
             content+='<p class="qc-status-bad">Spectral search blocked: '+escape(spectral['reason'])+'.</p>'
         candidate=record['ned'].get('candidate')

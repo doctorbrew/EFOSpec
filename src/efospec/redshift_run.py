@@ -183,6 +183,8 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                 'raw-arc-only' if result.get('evidence_kind')=='review_counts' else 'three-line')
             spectral['diagnostic_6363_error']=result['sky_flexure'].get('diagnostic_6363_error')
             spectral['method_parameters']=dict(nominal_fwhm_angstrom=fwhm,aperture_radius_pixels=20.,
+                aperture_policy='Complete unmasked aperture only; reject partial sums',
+                sky_method='Row-wise spatial median beyond 40 pixels from trace; independent of delivered PypeIt sky',
                 minimum_independent_groups=3,minimum_line_snr=5.,minimum_delta_chi2=30.,
                 search_range=[-.003,1.],redshift_error='fit covariance with unresolved-blend centroid floors; excludes wavelength and background systematics')
             spectral['wavelength_systematic_error']=None

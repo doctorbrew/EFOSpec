@@ -38,6 +38,30 @@ def epoch_page(tmp_path):
     return tmp_path, root, product
 
 
+def test_spectrum_display_revision_keeps_trace_and_profile(epoch_page,monkeypatch):
+    from efospec.epoch_report import EpochPage
+    _,root,product=epoch_page
+    run=root/'nightly/revision-1/reduction'
+    figure=root/'QC/new-spectrum.jpg';figure.parent.mkdir()
+    Image.new('RGB',(32,24),'white').save(figure)
+    pointer=dict(night='2026-10-28',spectrum={str(product.resolve()):dict(
+        parent_sha256=sha256(product),figures={str(figure):sha256(figure)})})
+    save(root/'QC/report-display-current.json',pointer)
+    seen=[]
+    def capture(self,path,*args,**kwargs):
+        seen.append(path)
+        return ''
+    monkeypatch.setattr(EpochPage,'figure',capture)
+    manifest=json.loads((run/'run.json').read_text())
+    manifest['errors']=[]
+    EpochPage(root).spectra(run,manifest)
+    assert seen==[figure,run/'style-preview/FitTrace_target.jpg',run/'style-preview/FitSpatialProfile_target.jpg']
+    pointer['spectrum'][str(product.resolve())]['parent_sha256']='stale'
+    save(root/'QC/report-display-current.json',pointer);seen.clear()
+    EpochPage(root).spectra(run,manifest)
+    assert seen[0]==run/'style-preview/FitSpectrum_target.jpg'
+
+
 def test_pending_response_counts_show_actual_stage_and_direct_anchor(epoch_page):
     from efospec.epoch_report import EpochPage
     project, root, product=epoch_page

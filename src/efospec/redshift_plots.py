@@ -82,8 +82,10 @@ def plot_redshift(record, extracted, directory):
     ax.fill_between(wave,flux-error,flux+error,color=COLORS[0],alpha=.15)
     finite=flux[np.isfinite(flux)]
     if len(finite):
-        low,high=np.percentile(finite,[1,99.7]);span=max(high-low,1.)
-        ax.set_ylim(low-.1*span,high+.2*span)
+        from .spectrum_display import spectrum_limits
+        ax.set_ylim(*spectrum_limits(flux,error))
+    ax.text(.99,.96,'P5--P95 view; extremes clipped',transform=ax.transAxes,
+            ha='right',va='top',fontsize=16,color='.35')
     ax.set_xlim(wave.min(),wave.max());ax.set_ylabel('Counts (electrons)')
     ax.tick_params(axis='x',which='both',labelbottom=False,labeltop=False)
     ax.set_title('Extracted 1-D Spectrum')

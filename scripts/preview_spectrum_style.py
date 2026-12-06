@@ -80,24 +80,25 @@ def draw_spectrum(ax, result, wave, bands, comparison=None, legacy_data=None, te
     good = np.isfinite(wave) & np.isfinite(bands[0]) & np.isfinite(bands[3])
     if not good.any():
         raise ValueError(f"no finite spectrum to plot: {result['product']}")
-    lower, upper = (bands[0][good]-bands[3][good])/1e-16, (bands[0][good]+bands[3][good])/1e-16
-    low, high = min(0., float(lower.min())), float(upper.max())
+    from efospec.spectrum_display import spectrum_limits
+    low, high = spectrum_limits(bands[0][good]/1e-16,bands[3][good]/1e-16)
     if telluric:
         supported=np.isfinite(corrected[0])&np.isfinite(corrected[3])
         if supported.any():
-            low=min(low,float(np.min((corrected[0][supported]-corrected[3][supported])/1e-16)))
-            high=max(high,float(np.max((corrected[0][supported]+corrected[3][supported])/1e-16)))
+            after_low,after_high=spectrum_limits(corrected[0][supported]/1e-16,corrected[3][supported]/1e-16)
+            low=min(low,after_low);high=max(high,after_high)
     ax.set_xlim(np.floor(wave[good].min()/100)*100, np.ceil(wave[good].max()/100)*100)
     if comparison:
         # Include every finite legacy sample visible on this wavelength axis.
-        # Native uncertainty remains included; neither spectrum is rescaled.
+        # Neither spectrum is rescaled.
         visible = (np.isfinite(old_wave) & np.isfinite(old_bands[0])
                    & (old_wave >= ax.get_xlim()[0]) & (old_wave <= ax.get_xlim()[1]))
         if visible.any():
             low = min(low, float(np.min(old_bands[0][visible]/1e-16)))
             high = max(high, float(np.max(old_bands[0][visible]/1e-16)))
-    span = max(high-low, 0.01)
-    ax.set_ylim(low-0.16*span, high+0.25*span)
+        padding=.08*(high-low)
+        low-=padding;high+=padding
+    ax.set_ylim(low, high)
     ax.set_xlabel(r'Observed air wavelength [$\AA$]', labelpad=10)
     ax.set_ylabel(r'$F_\lambda$ [$10^{-16}\,\mathrm{erg}\,\mathrm{s}^{-1}'
                   r'\,\mathrm{cm}^{-2}\,\AA^{-1}$]', labelpad=13)
@@ -108,14 +109,16 @@ def draw_spectrum(ax, result, wave, bands, comparison=None, legacy_data=None, te
     if result.get('flux_policy') == 'provisional_offnight_standard':
         suffix='\nProvisional flux: off-night standard ('+result['sensitivity']['night']+')'
     ax.set_title(rf"{display_label} (EFOSC2 / {result['grism']} $\cdot$ {result['exptime_s']:.0f}\,s)"+suffix,
-                 loc='center', pad=17, fontsize=28)
+                 loc='center', pad=17 if telluric else 52, fontsize=28)
     handles = [native, uncertainty] + telluric_handles + ([legacy] if comparison else [])
-    legend_options=dict(loc='upper center',bbox_to_anchor=(.5,-.24)) if telluric else dict(loc='upper right')
+    legend_options=dict(loc='upper center',bbox_to_anchor=(.5,-.24)) if telluric else dict(loc='lower center',bbox_to_anchor=(.5,1.005))
     styled_legend(ax, handles=handles, ncol=2 if telluric else len(handles),
                   columnspacing=1.1, borderpad=0.55,**legend_options)
     ax.text(0.5, 0.035,
-            ('Original ' if telluric else '')+rf"Median SNR = {result['median_native_snr_4000_8500']:.1f} per pixel",
-            transform=ax.transAxes, color='0.35', fontsize=18, ha='center', va='bottom')
+            ('Original ' if telluric else '')+rf"Median SNR = {result['median_native_snr_4000_8500']:.1f} per pixel"
+            + ('; full comparison range' if comparison else '; P5--P95 view; extremes clipped'),
+            transform=ax.transAxes, color='0.35', fontsize=16, ha='center', va='bottom',
+            bbox=dict(facecolor='white',edgecolor='none',alpha=.85,pad=3))
     mark_sky_lines(ax)
 
 
@@ -271,7 +274,7 @@ def render_spectrum(result, run, *, no_legacy=False, legacy_root=None, suffix=""
         'legacy_samples_above_display': 0 if not comparison else int(
             ((old_wave >= ax.get_xlim()[0]) & (old_wave <= ax.get_xlim()[1])
              & (old_bands[0]/1e-16 > ax.get_ylim()[1])).sum()),
-        'ylim_policy': 'Native flux plus uncertainty and all visible finite IRAF flux samples, with outward padding',
+        'ylim_policy': 'P5-P95 flux with 8 percent padding; flat spectra use median uncertainty; include full visible IRAF comparison when present. Samples unchanged.',
         'input_sha256': before,
         'outputs': [str(pdf), str(jpg)],
     }

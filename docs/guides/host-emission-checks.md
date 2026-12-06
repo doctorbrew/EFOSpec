@@ -33,6 +33,24 @@ at the conditional redshift. Saved JSON, arrays and PDF figures are downloadable
 No extraction or fitting occurs during report regeneration. The newest attempt
 per exposure takes precedence, including failures; changed inputs are not shown.
 
+The wide host-search overview is an independent count extraction within ±20
+spatial pixels, using a row-wise spatial-median sky estimate and vacuum
+wavelengths. It is not the delivered, flux-calibrated extraction shown in the
+main Spectrum card, which uses the saved PypeIt sky and air wavelengths. The
+wide aperture and different background can retain stronger sky residuals.
+New host searches reject incomplete apertures rather than treating partial
+sums as complete spectra. Archived searches remain unchanged; the report
+flags their incomplete-aperture samples, which can create artificial dips.
+
+Full-spectrum views use P5–P95 flux/count limits with 8% padding; uncertainty
+sets the fallback range for constant spectra. All samples remain in the plot
+and downloads, but extremes may lie outside the displayed limits. Narrow
+line-profile panels retain their own limits, and IRAF comparison plots include
+the full comparison range. This is display scaling, not sky-residual removal.
+Hash-bound `spectrum` and `redshift` entries in
+`QC/report-display-current.json` can select presentation revisions without
+changing products, original plots or measured redshifts.
+
 Recheck one saved exposure, then regenerate its named night:
 
 ```sh

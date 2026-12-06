@@ -32,3 +32,29 @@
   calibrated. No flux-calibrated host-line luminosities or deblending are claimed.
 - Original automatic redshift decisions remain unchanged. Supplemental cards
   are hash-bound and retained on report-only rebuilds.
+
+## AT2026alij overview discrepancy and display revision
+
+- The host-search overview and main Spectrum card share the same raw exposure,
+  saved 2D arrays and parent product. The overview is a separate ±20-pixel
+  count sum with spatial-median sky; the primary is an optimal, flux-calibrated
+  PypeIt extraction. Vacuum versus air wavelengths also differ.
+- The archived host sum includes 151 incomplete apertures among 940 valid
+  samples, with as little as half the expected aperture. This can produce
+  artificial absorption. The pipeline now rejects partial apertures in new
+  searches; historical counts, fits and acceptance decisions remain intact.
+- In 8000–9000 Å vacuum, the minimum is −1649 electrons for the host search,
+  −437 for a controlled replay substituting only the saved PypeIt sky, and
+  −229 for the native optimal extraction. The corresponding 95th percentiles
+  of absolute 21-sample high-pass residuals are 1272, 774 and 466 electrons.
+  These are diagnostic scatter measures, not calibrated noise errors. The sky
+  substitution reduces extreme negative residuals but does not improve every
+  scatter measure or wavelength interval; no replacement extraction is adopted.
+- All 13 main spectra and three host overviews use P5–P95 display limits with
+  8% padding. Samples and close-up line fits are unchanged. The report explains
+  the two extraction methods and flags the archived partial sums.
+- Local evidence and reproducibility scripts:
+  `runs/2026-12-05/efospec/QC/spectrum-display-audit-20261206/`
+  (`audit.py`, `audit.json`, `comparison.npz`, `refresh.py`, figure metadata
+  and original-file checksums). The comparison plot retains the full amplitude
+  range within 7000–9000 Å rather than hiding sky residuals with percentile limits.

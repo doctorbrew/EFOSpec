@@ -159,7 +159,12 @@ class EpochPage:
             title += self.exposure_time(result, frames)
             cards = []
             for prefix, name in [('FitSpectrum_', 'Spectrum'), ('FitTrace_', '2D spectrum before and after sky subtraction'), ('FitSpatialProfile_', 'Spatial profile')]:
-                images = [p for p in outputs if p.name.startswith(prefix) and p.suffix == '.jpg']
+                figure_paths = [p for p in outputs if p.name.startswith(prefix)]
+                if prefix == 'FitSpectrum_' and not pair and product.is_file():
+                    from .report_display import display_figures
+                    figure_paths = [Path(p) for p in display_figures(self,'spectrum',product,
+                        {str(p):None for p in figure_paths})]
+                images = [p for p in figure_paths if p.suffix == '.jpg']
                 cards.append(self.figure(images[0] if len(images) == 1 else None, title+' / '+name))
             downloads = ' · '.join(filter(None, [self.download(product, 'FITS'), self.download(product.with_suffix('.asci'), 'ASCII')]))
             if pair:
