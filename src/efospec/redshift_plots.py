@@ -74,39 +74,31 @@ def plot_redshift(record, extracted, directory):
     wave=extracted['wave_vacuum'];flux=extracted['counts'];error=extracted['sigma']
     groups=profile_groups(spectral, extracted)
     fig=plt.figure(figsize=(max(19, 6*len(groups)),17 if groups else 10))
-    grid=fig.add_gridspec(3 if groups else 2,max(1,len(groups)),hspace=.6,wspace=.4)
-    ax=fig.add_subplot(grid[0,:]);ax.plot(wave,flux,color=COLORS[0],lw=.8)
+    grid=fig.add_gridspec(2 if groups else 1,max(1,len(groups)),
+                          height_ratios=(2,1) if groups else (1,),hspace=.6,wspace=.4)
+    pair=grid[0,:].subgridspec(2,1,hspace=.10)
+    spectrum_ax=fig.add_subplot(pair[0])
+    ax=spectrum_ax;ax.plot(wave,flux,color=COLORS[0],lw=.8)
     ax.fill_between(wave,flux-error,flux+error,color=COLORS[0],alpha=.15)
     finite=flux[np.isfinite(flux)]
     if len(finite):
         low,high=np.percentile(finite,[1,99.7]);span=max(high-low,1.)
         ax.set_ylim(low-.1*span,high+.2*span)
     ax.set_xlim(wave.min(),wave.max());ax.set_ylabel('Counts (electrons)')
-    ax.set_xlabel(r'Observed vacuum wavelength ($\mathrm{\AA}$)')
-    z=spectral.get('z_heliocentric');z_error=spectral.get('z_heliocentric_error')
-    detail={'no_host_lines':'No Host Lines Found',
-            'no_reliable_line_system':'Insufficient matching lines',
-            'insufficient_data':'Insufficient data',
-            'spatially_inconsistent':'Spatial check failed',
-            'ambiguous':'Ambiguous line system'}.get(spectral['status'],spectral['status'].replace('_',' '))
-    if z is not None:
-        detail=(f'Candidate heliocentric z = {z:.5f}'
-                +(rf' $\pm$ {z_error:.5f}' if z_error is not None else ''))
-        identified=[LINE_LABELS.get(g['group'],g['group']) for g in groups if g['display_identified']]
-        if identified:detail+=' / '+' + '.join(identified)
-    ax.set_title(record['object']+' / '+detail)
+    ax.tick_params(axis='x',which='both',labelbottom=False,labeltop=False)
+    ax.set_title('Extracted 1-D Spectrum')
     x=extracted['spatial_pixel'];trace=extracted['trace']+x[0]
-    ax=fig.add_subplot(grid[1,:]);columns=abs(x-np.median(trace))<=30
+    ax=fig.add_subplot(pair[1],sharex=spectrum_ax);columns=abs(x-np.median(trace))<=30
     image=extracted['rectified_sky_subtracted'][:,columns].T
     ax.pcolormesh(wave,x[columns],image,shading='nearest',cmap=EVIDENCE_CMAP,
                   norm=_evidence_norm(image),rasterized=True)
     ax.plot(wave,trace,color=COLORS[1],ls='--',lw=3)
     ax.set_xlim(wave.min(),wave.max())
     ax.set_xlabel(r'Observed vacuum wavelength ($\mathrm{\AA}$)');ax.set_ylabel('Spatial pixel (raw -99)')
-    ax.set_title('2D Emission near the Extracted Trace')
+    ax.set_title('Pre-Processed 2-D Spectrum',pad=4)
     for i,group in enumerate(groups):
         from matplotlib.ticker import FixedLocator, MaxNLocator
-        ax=fig.add_subplot(grid[2,:] if len(groups)==1 else grid[2,i]);w=np.array(group['wave']);f=np.array(group['counts']);e=np.array(group['sigma'])
+        ax=fig.add_subplot(grid[1,:] if len(groups)==1 else grid[1,i]);w=np.array(group['wave']);f=np.array(group['counts']);e=np.array(group['sigma'])
         ax.plot(w,f,color=COLORS[0],lw=1.2);ax.fill_between(w,f-e,f+e,color=COLORS[0],alpha=.2)
         ax.plot(w,group['model'],color=COLORS[1],lw=2)
         title=LINE_LABELS.get(group['group'],group['group'])+f" - SNR {group['snr']:.1f}"

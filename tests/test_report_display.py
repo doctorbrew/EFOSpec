@@ -37,7 +37,7 @@ def test_redshift_layout_retains_overview_and_only_adds_reported_line_candidate(
     def inspect(fig,*args,**kwargs):
         assert len(fig.axes)==(3 if candidate else 2)
         assert fig.axes[0].get_xlim()==fig.axes[1].get_xlim()==(6000,7000)
-        assert fig.axes[1].get_title()=='2D Emission near the Extracted Trace'
+        assert fig.axes[1].get_title()=='Pre-Processed 2-D Spectrum'
         assert fig.axes[1].lines[0].get_linewidth()==3
         return tmp_path/'figure'
     monkeypatch.setattr(redshift_plots,'save_qc',inspect)

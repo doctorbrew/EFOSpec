@@ -163,6 +163,8 @@ def redshift_section(page, records, *, include_intro=True):
             content+='); the larger of the two is quoted. Excludes wavelength, background and resampling systematics.</p>'
         content+='<p>'+ ' · '.join(links)+'</p>'
         content+=page.figure(figures[0] if figures else None,title,full_width=True)+'</article>'
+        from .near_trace_report import near_trace_card
+        content+=near_trace_card(page,record)
         from .trace_comparison_report import trace_comparison_cards
         content+=trace_comparison_cards(page,source=record)
     return content

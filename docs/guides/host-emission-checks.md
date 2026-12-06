@@ -51,3 +51,27 @@ AT2026alet on 2026-12-03 passes the constrained route: topocentric z=0.0278747,
 heliocentric z=0.0278308, formal σz≈0.0000579 and Δχ²=63.3 versus Hα alone.
 The paired extraction does not establish a significant width excess at the
 transient position.
+
+## Near-trace diagnostic reviews
+
+Saved follow-up line reviews can appear below the original automatic evidence,
+including when the automatic group-count or spatial gate fails. The dated
+`QC/near-trace-lines-current.json` pointer selects immutable measurement records;
+the renderer verifies their night, exposure, parent evidence, spectra, arrays
+and figure hashes before displaying them. A changed parent or product withholds
+the review. Report regeneration never performs the fits.
+
+These cards show local line profiles, continuum-subtracted 2D cut-outs, spatial
+profiles, observed vacuum wavelengths and explicitly diagnostic redshifts.
+They do not change automatic acceptance, adopted metadata or classification
+inputs. Coincident Balmer emission is not automatically host emission, and
+observed widths are not intrinsic widths. The [5 December review](../history/host-lines-2026-12-05.md)
+records the three-source analysis and its local reproducibility scripts. Those
+dated scripts and data remain under ignored `runs/`; this report feature does
+not automatically run a new near-trace line search.
+
+`efospec.near_trace_plots.plot_review` renders saved fits with paired 1D/2D
+wavelength panels and separate spatial profiles. Presentation revisions use
+the `near_trace` entries in `QC/report-display-current.json`, bound to the
+measurement-record hash. The upper wavelength labels are hidden; the lower
+panel supplies the shared wavelength axis.
