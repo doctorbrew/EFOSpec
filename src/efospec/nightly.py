@@ -181,6 +181,25 @@ def _host_review(state, output):
     return json.loads(path.read_text())
 
 
+def _lightcurves(state, output):
+    """Run optional context in the plotting environment before the final report."""
+    environment = os.environ.copy()
+    environment['PYTHONPATH'] = str(Path(__file__).resolve().parents[1])+os.pathsep+environment.get('PYTHONPATH', '')
+    environment['MPLBACKEND'] = 'Agg'
+    name = state['night']+'-lightcurves.log'
+    try:
+        with unique_log(output/'logs', name) as log:
+            code = streaming_run([state.get('plot_python') or sys.executable,
+                '-m', 'efospec.nightly_lightcurves', str(output)], env=environment,
+                stdout=log, stderr=subprocess.STDOUT, check=False).returncode
+        path = output/'lightcurves.json'
+        if not code and path.is_file():
+            return json.loads(path.read_text())
+    except (OSError, ValueError):
+        pass
+    return {'status':'unavailable', 'error':'Light-curve worker failed; see '+name}
+
+
 def _report(state, output):
     run_dir=output/'reduction';manifest=run_dir/'run.json'
     if not manifest.is_file() or state['stages'].get('reduce',{}).get('status') not in {'complete','partial'}:
@@ -288,7 +307,7 @@ def _index(state, output):
 
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
-              iraf_comparison=False):
+              iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None):
     night=_date(night)
     if flux_calibration not in {None,'same-night','archive'}:raise ValueError('unknown flux calibration policy')
     if stage not in {'all','log','reduce','report'}:raise ValueError('unknown epoch stage')
@@ -322,6 +341,9 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                    'native_calibrations':str(Path(native_calibrations).resolve()) if native_calibrations else None,
                    'targets':targets,'flux_calibration':flux_calibration or 'same-night',
                    'iraf_comparison':bool(iraf_comparison),
+                   'skip_lightcurves':bool(skip_lightcurves),
+                   'argus_repo':str(Path(argus_repo).expanduser().resolve()) if argus_repo else None,
+                   'argus_python':str(argus_python) if argus_python else None,
                    'stages':{},'status':'running'}
             if calibration_groups:
                 if state['flux_calibration']!='same-night':raise ValueError('native calibration groups require same-night flux policy')
@@ -364,6 +386,14 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
             # Retain completed stages if a repeated or out-of-order invocation is rejected.
             if step=='reduce' and (output/'reduction').exists():raise ValueError('reduction already attempted; start with the log step for a new revision')
             state['stages'][step]={'status':'running'};_save(output/'night.json',state)
+            if step == 'report' and stage == 'all':
+                if state.get('skip_lightcurves'):
+                    state['lightcurves'] = {'status':'skipped'}
+                else:
+                    _progress(night, output, 'Fetching light curves for selected science targets')
+                    state['lightcurves'] = _lightcurves(state, output)
+                    _progress(night, output, 'Light curves: '+state['lightcurves']['status'])
+                _save(output/'night.json', state)
             try:state['stages'][step]={'log':_log,'reduce':_reduce,'report':_report}[step](state,output)
             except Exception as exc:
                 state['stages'][step]={'status':'failed','error':str(exc)}
@@ -380,6 +410,9 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
 
 
 def add_arguments(parser):
+    parser.add_argument('--skip-lightcurves',action='store_true',help='Skip automatic ARGUS retrieval in a full nightly run')
+    parser.add_argument('--argus-repo',help='ARGUS checkout (default: EFOSPEC_ARGUS_REPO or ~/Work/PyCharm/ARGUS)')
+    parser.add_argument('--argus-python',help='ARGUS Python (default: EFOSPEC_ARGUS_PYTHON or ARGUS .venv/bin/python)')
     parser.add_argument('--iraf-comparison',action='store_true',
                         help='Compare matched IRAF flux products found recursively beside the raw data; no reduction changes')
     parser.add_argument('night',help='One observing date, YYYY-MM-DD (noon UTC to following noon)')
@@ -408,5 +441,6 @@ def script_main(stage):
     try:return exit_code(run_epoch(args.night,stage=stage,project_root=args.project_root,plot_python=args.plot_python,
                                   native_calibrations=args.native_calibrations,targets=args.target,
                                   reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
-                                  calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison))
+                                  calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
+                                  skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
     except (OSError,ValueError,ImportError) as exc:parser.exit(2,f'[{args.night}] {exc}\n')

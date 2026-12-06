@@ -111,6 +111,19 @@ def normalize(raw, target):
                 associations=associations, warnings=warnings)
 
 
+def discovery_context(root, night, target):
+    """Snapshot verified TNS metadata; never infer discovery from photometry."""
+    from astropy.time import Time
+    from .tns_discovery import load_discovery
+    record = load_discovery(root, night).get(canonical(target))
+    if not record or not record['discovery_date']:
+        return None
+    stamp = datetime.fromisoformat(record['discovery_date'])
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return dict(record, mjd_utc=float(Time(stamp).utc.mjd))
+
+
 def fetch(night, target, ra, dec, coordinate_source, argus_repo, *, project_root='.', radius=2., argus_python=None):
     root = efospec_root(project_root, night)
     if not (0 <= ra < 360 and -90 <= dec <= 90 and 0 < radius <= 10):
@@ -154,12 +167,23 @@ def fetch(night, target, ra, dec, coordinate_source, argus_repo, *, project_root
                 'mjd_utc','flux_ujy','error_ujy','limit_ujy','quality']
         writer=csv.DictWriter(stream, fieldnames=fields);writer.writeheader();writer.writerows(data['points'])
     write_json(folder/'tns-photometry.json', data['tns'])
+    try:
+        data['tns_discovery'] = discovery_context(root, night, target)
+    except (OSError, ValueError, KeyError, TypeError):
+        data['tns_discovery'] = None
+        data['warnings'].append('TNS discovery marker omitted: saved metadata could not be verified.')
     if data['status']=='available':
         from .lightcurve_plots import draw
         try: draw(data, folder)
         except Exception as exc:
             data['warnings'].append('Figure unavailable: '+type(exc).__name__)
     data['files']={p.name:sha256(p) for p in folder.iterdir() if p.is_file()}
+    return save_snapshot(root, folder, data)
+
+
+def save_snapshot(root, folder, data):
+    """Select a new immutable success or failure without discarding other targets."""
+    night, target = data['night'], data['target']
     write_json(folder/'lightcurve.json', data)
     index_path = root/'lightcurves/current.json'
     index = json.loads(index_path.read_text()) if index_path.exists() else {'night':night,'targets':{}}

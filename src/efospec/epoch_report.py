@@ -929,6 +929,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         spectrum_entries+=page.spectra(saved_path,saved_run,id_prefix=f'retained-{j}-spectrum',entries=True)
     spectra=''.join(html for _,html in sorted(spectrum_entries,key=lambda item:item[0]))+spectra
     issues=page.problems(run,revision/'reduction')
+    if state.get('lightcurves', {}).get('error'):
+        issues += '<p class="qc-status-bad">'+_text(state['lightcurves']['error'])+'</p>'
     if manuals:
         unresolved=(any(x.get('path') not in recovered for x in run.get('errors',[]))
                     or run.get('skipped') or run.get('review_counts_errors'))

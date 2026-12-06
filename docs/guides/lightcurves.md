@@ -1,9 +1,29 @@
 # Nightly light curves through ARGUS
 
-Delivered: `efospec lightcurves` searches the local ARGUS project's BOOM/Babamul
-connection for ZTF and Rubin objects near an explicitly supplied target position.
-It reads ARGUS credentials in its own environment; no server or new credential
-copy is needed. It neither reduces spectra nor submits classifications.
+Delivered: a full `python scripts/reduce_epoch.py DATE` or `efospec night DATE`
+run fetches light curves through ARGUS before building the final nightly report.
+Each distinct selected science target is attempted once; standards and targets
+excluded by `--target` are not queried. Available ZTF/Rubin photometry and submitted
+TNS measurements appear in the existing source cards.
+
+- Named observing-block coordinates are transformed to ICRS after checking raw
+  hashes, target names and coordinate frames. Positions across exposures must
+  agree within 1 arcsec. Missing/conflicting coordinates are reported as
+  unavailable; telescope-pointing RA/DEC is never substituted.
+- ARGUS defaults to `~/Work/PyCharm/ARGUS`; set `--argus-repo` or
+  `EFOSPEC_ARGUS_REPO` for another checkout. Its Python defaults to `.venv/bin/python`;
+  override with `--argus-python` or `EFOSPEC_ARGUS_PYTHON`. Plotting uses
+  `--plot-python` when supplied, otherwise the running EFOSpec Python.
+- `--skip-lightcurves` disables retrieval in a full run. Separate log/reduction/report
+  stages do not query ARGUS; report-only rebuilds display saved snapshots. Use the
+  explicit command below to fetch or refresh a target independently.
+- Retrieval failures do not change the spectral reduction's exit status or prevent
+  reporting. Per-target outcomes go in `nightly/REVISION/lightcurves.json` and the
+  source cards; worker failures appear under Issues. Earlier snapshots are retained.
+- Credentials stay in ARGUS's environment; no server or credential copy is needed.
+  Each target's ARGUS worker has a 240-second timeout. Retrieval is sequential.
+
+The explicit single-target command remains available:
 
 ```bash
 conda activate efospec
@@ -37,8 +57,12 @@ python -m efospec lightcurves 2026-12-03 \
 - TNS-submitted AB photometry is shown in a separate panel because its
   subtraction convention is not supplied. These points are not full ATLAS,
   GOTO or Pan-STARRS histories. Original records remain in the broker response.
-- PDF and 300-dpi JPG use the project plot style; dashed lines mark the night's
-  spectrum start times. No extinction correction, fit or inferred phase is applied.
+- PDF and 300-dpi JPG use the project plot style, filled filter-coloured markers,
+  and matching legend text. The origin is the verified saved TNS discovery date
+  when available, otherwise the first NTT spectrum. Dotted lines mark discovery;
+  dashed lines mark spectrum start times. Discovery metadata is read from the
+  saved TNS archive, not inferred from the earliest photometry. No extinction
+  correction, fit or inferred phase is applied.
 - `--attach-to-report` inserts the existing `EpochPage` light-curve panel into
   matching spectrum cards in the saved portable log, preserving all other HTML.
   The normal report renderer also includes selected snapshots. Both paths use
@@ -55,8 +79,9 @@ python -m efospec lightcurves 2026-12-03 \
   metadata, TNS limits, spherical matching, integrity checks and HTML preservation.
 - Rubin conversion has synthetic tests; this target does not validate live Rubin
   photometry. Broker quality flags are retained, not an independent validation.
-- Direct Lasair retrieval, complete ATLAS forced-photometry jobs, and automatic
-  night-wide target-coordinate resolution remain future extensions. The current
-  command operates on one named target and one observing date at a time.
+- Direct Lasair retrieval and complete ATLAS forced-photometry jobs remain future
+  extensions. Automatic retrieval uses named observing-block coordinates; there
+  is no automatic name resolver when those coordinates are missing. Every
+  invocation remains restricted to one observing date.
 - ARGUS's internal Babamul adapter is currently an integration dependency; its
   source checksum is recorded. An incompatible upstream change fails explicitly.

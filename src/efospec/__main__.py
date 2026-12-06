@@ -246,7 +246,8 @@ def main(argv=None):
             return exit_code(run_epoch(args.night,stage=args.stage,project_root=args.project_root,plot_python=args.plot_python,
                                        native_calibrations=args.native_calibrations,targets=args.target,
                                        reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
-                                       calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison))
+                                       calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
+                                       skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
         if args.command == 'background-gui':
             from .background_gui import launch
             return launch(args.packet)

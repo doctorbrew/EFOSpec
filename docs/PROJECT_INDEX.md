@@ -27,7 +27,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Copy and edit the nightly ePESSTO+ TNS AstroNote draft | [Nightly report draft](guides/epoch-workflow.md#copy-a-tns-astronote-draft) |
 | Copy the Slack handover and selected SNID/NGSF plots | [Nightly sharing](guides/epoch-workflow.md#copy-a-slack-handover-and-match-images) |
 | Edit source/aperture/background in the desktop app | [Desktop guide](guides/desktop.md) |
-| Fetch and display photometric context through ARGUS | [Light curves](guides/lightcurves.md) |
+| Automatic nightly light curves and explicit ARGUS retrieval | [Light curves](guides/lightcurves.md) |
 | Review host association and adopted redshift | [Typing metadata](guides/typing-metadata.md) |
 | Check 2D host emission, Hα/[N II] redshift and paired apertures | [Host emission checks](guides/host-emission-checks.md) |
 | Understand calibration and extraction responsibilities | [Pipeline stages](science/pipeline-stages.md) |

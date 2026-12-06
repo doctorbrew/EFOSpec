@@ -13,6 +13,7 @@ from test_pypeit_adapter import write_raw
 @pytest.fixture(autouse=True)
 def host_worker(monkeypatch):
     monkeypatch.setattr(nightly, '_host_review', lambda state, output: {'status':'complete'})
+    monkeypatch.setattr(nightly, '_lightcurves', lambda state, output: {'status':'complete'})
 
 
 @pytest.fixture
@@ -70,6 +71,27 @@ def test_partial_reduction_still_presents_one_dated_report_and_qc(epoch,monkeypa
     assert daily_log.is_file() and 'ePESSTO+' in daily_log.read_text()
     assert capsys.readouterr().err.splitlines()[-1].endswith(str(daily_log))
     assert json.loads((output/'night.json').read_text())['daily_log']==str(daily_log)
+
+
+def test_full_run_fetches_lightcurves_before_report_but_rebuild_and_skip_do_not(epoch, monkeypatch):
+    root, raw = epoch
+    worker(monkeypatch)
+    calls = []
+    def lightcurves(state, output):
+        assert (output/'reduction/run.json').is_file()
+        assert not (output/'reduction/report.json').exists()
+        calls.append(state['night'])
+        return {'status':'unavailable', 'error':'fixture broker offline'}
+    monkeypatch.setattr(nightly, '_lightcurves', lightcurves)
+    before = sha256(raw)
+    state = nightly.run_epoch('2026-10-28', project_root=root)
+    assert calls == ['2026-10-28']
+    assert state['lightcurves']['status'] == 'unavailable'
+    assert state['status'] == 'complete' and sha256(raw) == before
+    nightly.run_epoch('2026-10-28', project_root=root, stage='report')
+    skipped = nightly.run_epoch('2026-10-28', project_root=root, skip_lightcurves=True)
+    assert skipped['lightcurves']['status'] == 'skipped'
+    assert calls == ['2026-10-28']
 
 
 def test_iraf_comparison_is_optional_and_report_only(epoch,monkeypatch):
