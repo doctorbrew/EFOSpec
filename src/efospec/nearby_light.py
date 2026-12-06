@@ -251,16 +251,15 @@ def _write_readme(output, result):
         ratio = m['continuum_fraction_of_main']
         shown = f'{ratio:.4f}' if ratio is not None else 'unavailable'
         rows.append(f"| [{name}]({name}.fits) | {m['offset_pixels']:+g} | {m['valid_flux_bins']} | {shown} |")
-    text = f"# {result['object']} / Nearby-light investigation\n\nObserving night: {result['night']}. Experimental matched-aperture comparison.\n\n"
-    text += 'The saved sky, accepted spectra and nightly report are unchanged.\n\n'
-    text += f"Aperture radius: {result['settings']['radius']:g} pixels. Positive offsets increase the saved detector spatial coordinate.\n\n"
-    text += '| Spectrum | Offset (pixels) | Valid flux bins | Mean continuum / main |\n|---|---:|---:|---:|\n'+'\n'.join(rows)+'\n\n'
-    text += 'Each spectrum has FITS, ASCII and NPZ versions, with errors, validity masks and calibration flags. Wavelengths are observed air Angstrom; flux is erg/s/cm²/Angstrom. Partial apertures are NaN, never rescaled.\n\n'
-    text += 'Continuum means use common valid native rows in the configured band/exclusions; a nonpositive main continuum yields no ratio. Normalized plots require positive continuum in both apertures. The shape panel uses labelled 30-Angstrom inverse-variance bins; its errors condition on the normalization. Files retain native samples.\n\n'
-    text += 'Optional line measurements use the supplied topocentric redshift, vacuum line-window centres and air-wavelength integration widths. Halpha_NII is a blend integral. Incomplete windows are flagged and receive no EW. Errors include local continuum-fit covariance but exclude sky/model/calibration covariance. No redshift or source identity is inferred.\n\n'
-    text += 'Figures: [spectra](FitQC_'+re.sub(r'[^A-Za-z0-9.+-]', '_', result['object'])+'_spectra_comparison.pdf), [apertures](FitQC_'+re.sub(r'[^A-Za-z0-9.+-]', '_', result['object'])+'_aperture_geometry.pdf); PDF plus 300-dpi JPG and PNG previews. Full-spectrum display uses 1–99% limits; downloads retain all samples.\n\n'
-    text += '## Limitations\n\n'+'\n'.join('- '+s for s in result['limitations'])+'\n\n'
-    text += 'Settings, input hashes and exact parent metadata are in `recipe.json`, `verification.json` and `parent-result.json`; numerical comparisons are in `comparison.json`. Replay into a new revision from the project root:\n\n'
+    safe = re.sub(r'[^A-Za-z0-9.+-]', '_', result['object'])
+    text = f"# {result['object']} / Nearby light\n\n"
+    text += f"Night: {result['night']}. Matched aperture radius: {result['settings']['radius']:g} pixels. Experimental; saved sky, accepted spectra and nightly report unchanged.\n\n"
+    text += '| Spectrum | Offset (pixels) | Valid flux bins | Continuum / main |\n|---|---:|---:|---:|\n'+'\n'.join(rows)+'\n\n'
+    text += f"- Spectra: FITS, ASCII and NPZ with masks/errors; air Å, flux in erg/s/cm²/Å.\n- Figures: [spectra](FitQC_{safe}_spectra_comparison.pdf), [apertures](FitQC_{safe}_aperture_geometry.pdf); PDF/JPG/PNG.\n"
+    text += '- [Measurements](comparison.json) · [parent evidence](parent-result.json) · [verification](verification.json).\n'
+    text += '- Separate apertures are not an SN/galaxy deblend. Original warnings apply; uncertainties omit sky/trace/calibration systematics.\n'
+    text += '- Shape plots use 30-Å weighted bins; files retain native samples. Optional line integrals use a fixed redshift; incomplete windows have no EW.\n\n'
+    text += 'Replay from the project root into a fresh revision:\n\n'
     text += f"```sh\nefospec nearby-light {result['night']} --recipe {output/'recipe.json'}\n```\n"
     (output/'README.md').write_text(text)
 

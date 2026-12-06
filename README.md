@@ -65,6 +65,9 @@ Open `runs/2024-11-14/efospec/index.html`; share `index-portable.html` from the 
 folder as a standalone report. GUI edits create new revisions; publishing them
 to the nightly report requires the [reviewed-geometry workflow](docs/guides/epoch-workflow.md#gui-revisions-and-nightly-publication).
 
+Optional nearby-light comparison: `efospec nearby-light DATE --run RUN --target OBJECT --offset PIXELS`.
+Saves a separate diagnostic revision; never runs automatically. [Usage](docs/guides/nearby-light.md).
+
 ## Restart a corrupt PypeIt reduction
 
 From the EFOSpec directory with `conda activate efospec`, stop pipeline jobs and
