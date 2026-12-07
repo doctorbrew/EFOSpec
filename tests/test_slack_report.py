@@ -118,15 +118,24 @@ def test_connected_spectypus_schema_and_report_refresh(classified_night, tmp_pat
     assert payload(root)['warnings']
 
 
-def test_refresh_preserves_edits_rejects_other_reductions_and_clears_stale_choices(classified_night, tmp_path):
+@pytest.mark.parametrize('file_read_delay_ms', [0, 100])
+def test_refresh_preserves_edits_rejects_other_reductions_and_clears_stale_choices(classified_night, tmp_path, file_read_delay_ms):
     from copy import deepcopy
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
     project, root, _, _, _ = classified_night
     build_epoch_page('2026-10-28', project)
     data = payload(root)
     with sync_playwright() as pw:
         browser = pw.chromium.launch()
         page = browser.new_page()
+        # Exercise imports whose asynchronous file read outlasts set_input_files.
+        page.add_init_script('''{
+            const readText = File.prototype.text;
+            File.prototype.text = async function () {
+                await new Promise(resolve => setTimeout(resolve, DELAY));
+                return readText.call(this);
+            };
+        }'''.replace('DELAY', str(file_read_delay_ms)))
         page.goto((root/'index.html').as_uri())
         page.locator('#slack-objects details').evaluate_all('nodes => nodes.forEach(n => n.open = true)')
         page.get_by_label('Slack introduction', exact=True).fill('Keep this draft')
@@ -152,8 +161,7 @@ def test_refresh_preserves_edits_rejects_other_reductions_and_clears_stale_choic
         valid['rows'][0]['engines']['ngsf'] = []
         save(upload, valid)
         page.locator('#spectypus-import').set_input_files(upload)
-        assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == ''
-        assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == ''
+        expect(page.get_by_label('NGSF match for SN <test>', exact=True)).to_have_value('')
         text = page.get_by_label('Slack summary text', exact=True).input_value()
         assert all(value in text for value in ['Keep this draft', 'ATLAS', 'rising', 'SN (II?)', '0.02756 (host)'])
         browser.close()
