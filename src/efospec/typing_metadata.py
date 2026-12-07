@@ -11,7 +11,7 @@ from .desktop_session import resolve_session
 from .inventory import sha256
 
 SCHEMA = 'efospec-typing-metadata/1'
-KINDS = ('host_catalogue', 'narrow_lines', 'transient_spectral')
+KINDS = ('host_catalogue', 'host_lines', 'narrow_lines', 'transient_spectral')
 STATUSES = ('unreviewed', 'candidate', 'accepted', 'rejected')
 IDENTITY = ('object_id', 'path', 'source_sha256')
 
@@ -64,6 +64,42 @@ def _text(record, key):
         raise ValueError(f'{key} is required')
 
 
+def redshift_options(record):
+    """Explicit choices for the editor; no ranking, host assignment or adoption."""
+    candidates = record.get('redshift_evidence', [])
+    if not isinstance(candidates, list):
+        raise ValueError('redshift_evidence must be a list')
+    options = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict) or candidate.get('kind') not in KINDS:
+            raise ValueError('Redshift candidate needs a supported kind')
+        if _number(candidate, 'redshift') is None:
+            raise ValueError('Redshift candidate needs a numerical redshift')
+        _number(candidate, 'uncertainty')
+        _text(candidate, 'source')
+        options.append(deepcopy(candidate))
+    if record.get('host_redshift') is not None and record.get('host_name') and record.get('host_source'):
+        _number(record, 'host_redshift')
+        kind = record.get('host_redshift_kind', 'host_catalogue')
+        if kind not in ('host_catalogue', 'host_lines'):
+            raise ValueError('Host redshift kind must be host_catalogue or host_lines')
+        options.insert(0, dict(redshift=record['host_redshift'], kind=kind,
+                               source=record['host_source'], uncertainty=record.get('host_redshift_uncertainty'),
+                               reference_frame=record.get('host_reference_frame'), method=record.get('host_redshift_method'),
+                               label=('Host lines: ' if kind == 'host_lines' else 'Host catalogue: ')+record['host_name']))
+    return options
+
+
+def proposed_adoption(candidate):
+    """Copy evidence into draft fields; saving still requires explicit acceptance."""
+    redshift_options({'redshift_evidence': [candidate]})
+    result = {'adopted_redshift': candidate['redshift'], 'adopted_redshift_kind': candidate['kind'],
+              'adopted_redshift_source': candidate['source']}
+    for key in ('uncertainty', 'reference_frame', 'method'):
+        result['adopted_redshift_' + key] = candidate.get(key)
+    return result
+
+
 def validate(path, document):
     """Bind every record to the selected manifest, product and exact identity."""
     if not isinstance(document, dict):
@@ -96,6 +132,7 @@ def validate(path, document):
             raise ValueError('host_candidates must be a list of full catalogue records')
         if not isinstance(record.get('provenance'), list):
             raise ValueError('provenance must be a list')
+        redshift_options(record)
         if record.get('host_status') == 'accepted':
             for key in ('host_name', 'host_source'):
                 _text(record, key)
@@ -104,7 +141,7 @@ def validate(path, document):
             if record['redshift_status'] != 'accepted' or record.get('adopted_redshift_kind') not in KINDS:
                 raise ValueError('Adopted redshift requires explicit acceptance and a supported kind')
             _text(record, 'adopted_redshift_source')
-            if record['adopted_redshift_kind'] == 'host_catalogue' and (
+            if record['adopted_redshift_kind'] in ('host_catalogue', 'host_lines') and (
                     record['host_status'] != 'accepted' or record.get('host_redshift') != adopted):
                 raise ValueError('Host adoption requires an accepted host and identical host/adopted z')
         elif record['redshift_status'] == 'accepted':
@@ -285,6 +322,23 @@ def import_evidence(path, document, evidence_path):
                 target['host_candidates'].append(deepcopy(candidate))
         target['provenance'].append(dict(evidence_path=str(evidence_path), evidence_sha256=sha256(evidence_path),
                                          record_path=str(record_path), record_sha256=entry['sha256'], record=record))
+        spectral = record.get('spectral', {})
+        # A failed search can retain diagnostic solutions: only its explicit z
+        # becomes a selectable candidate, still requiring a review before use.
+        if spectral.get('z') is not None:
+            heliocentric = spectral.get('z_heliocentric') is not None
+            z = spectral['z_heliocentric'] if heliocentric else spectral['z']
+            if isinstance(z, (int, float)) and not isinstance(z, bool) and math.isfinite(z) and z >= 0:
+                option = dict(redshift=z, kind='narrow_lines',
+                              source=str(record_path)+'#sha256='+entry['sha256'],
+                              method=spectral.get('method', 'narrow lines'),
+                              reference_frame='heliocentric' if heliocentric else spectral.get('reference_frame', 'topocentric'),
+                              uncertainty=spectral.get('z_heliocentric_error') if heliocentric else spectral.get('uncertainty'),
+                              measurement_status=spectral.get('status'),
+                              label='Emission lines (host association unresolved)')
+                options = target.setdefault('redshift_evidence', [])
+                if option not in options:
+                    options.append(option)
     return doc
 
 

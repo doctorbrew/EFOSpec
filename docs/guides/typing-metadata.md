@@ -31,8 +31,16 @@ Open `efospec gui runs/2026-10-28/efospec` and choose **Host & redshift**.
 - Candidate galaxies and provenance are editable JSON lists. Keep full catalogue
   records, alternative candidates and measurement references; the closest galaxy
   is never selected or accepted automatically.
-- Choose `host_catalogue`, `narrow_lines` or `transient_spectral` for an adopted z.
-  Catalogue adoption requires an accepted host and identical host/adopted z.
+- Choose `host_catalogue`, `host_lines`, `narrow_lines` or `transient_spectral`
+  for an adopted z. Both host kinds require an accepted host association and
+  identical host/adopted z. Use `narrow_lines` for a measured line system whose
+  host association remains unresolved.
+- **Refresh evidence choices** reads the current host fields and redshift
+  evidence list. **Use selected evidence for adopted z** copies the chosen value,
+  reference, uncertainty, method and frame into the draft. It clears redshift
+  acceptance; review and accept before saving. Unknown details remain blank.
+  Host z source kind distinguishes catalogue measurements from host lines.
+  Conflicting values remain separate choices; none is ranked or averaged.
 - Enter the reviewer identity and explicitly check the host/redshift acceptance
   boxes. Saving an accepted field change requires renewed acceptance. UTC review
   times are recorded separately for host, redshift and metadata edits.
@@ -83,6 +91,21 @@ efospec typing-metadata report runs/2026-10-28/efospec
   by importing it into a newer reduction.
 
 ## Storage and provenance
+
+The optional `redshift_evidence` list contains objects with `redshift`, `kind`
+and `source`, plus optional `uncertainty`, `reference_frame`, `method` and `label`.
+It retains alternative measurements without adopting them. Importing verified
+line evidence adds its explicit nonnegative z as a `narrow_lines` candidate;
+diagnostic solutions from a failed search are not promoted. Full measurement
+records and catalogue alternatives remain in provenance. A host association still
+needs its own review, including when a line measurement is selected.
+
+After saving accepted metadata, explicitly run Spectypus to obtain fixed/free-z
+comparisons. Spectypus's editable five-column final log can select sourced z or
+retain custom text such as `0.02756(host)`. Its JSON stores the selected evidence;
+CSV and copied text preserve the five-column format. Log edits do not change this
+metadata or trigger fits. Use the updated Spectypus receiver for `host_lines`;
+older receivers reject that newly supported kind.
 
 - `reduction/run.json` and the original FITS/ASCII products are unchanged.
 - `reduction/typing-metadata.json` is the current Spectypus export, with the

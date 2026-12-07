@@ -34,6 +34,7 @@ class TypingEditor(Q.QWidget):
         for key, title in TEXT_FIELDS.items():
             field = Q.QLineEdit(); field.setAccessibleName(title); form.addRow(title, field); self.fields[key] = field
         for key, title, choices in (
+            ('host_redshift_kind', 'Host z source kind', ('host_catalogue', 'host_lines')),
             ('host_status', 'Host association status', metadata.STATUSES),
             ('redshift_status', 'Redshift status', metadata.STATUSES),
             ('adopted_redshift_kind', 'Adopted z source kind', ('',)+metadata.KINDS)):
@@ -46,6 +47,15 @@ class TypingEditor(Q.QWidget):
         evidence.addWidget(Q.QLabel('Provenance (JSON list of references / measurements)'))
         self.provenance = Q.QPlainTextEdit(); self.provenance.setAccessibleName('Typing provenance JSON')
         evidence.addWidget(self.provenance)
+        evidence.addWidget(Q.QLabel('Redshift evidence (JSON list: redshift, kind, source, optional uncertainty/frame/method)'))
+        self.redshift_evidence = Q.QPlainTextEdit(); self.redshift_evidence.setAccessibleName('Redshift evidence JSON')
+        evidence.addWidget(self.redshift_evidence)
+        self.redshift_choices = Q.QComboBox(); self.redshift_choices.setAccessibleName('Redshift evidence choice')
+        evidence.addWidget(self.redshift_choices)
+        self.refresh_choices_button = Q.QPushButton('Refresh evidence choices'); evidence.addWidget(self.refresh_choices_button)
+        self.use_redshift_button = Q.QPushButton('Use selected evidence for adopted z'); evidence.addWidget(self.use_redshift_button)
+        self.refresh_choices_button.clicked.connect(self.refresh_choices)
+        self.use_redshift_button.clicked.connect(self.use_redshift)
         self.review_info = Q.QLabel(); self.review_info.setWordWrap(True); evidence.addWidget(self.review_info)
         evidence.addWidget(Q.QLabel('No candidate is automatically accepted.\nAn adopted z requires explicit acceptance.'))
         self.reviewer = Q.QLineEdit(); self.reviewer.setPlaceholderText('Reviewer identity'); self.reviewer.setAccessibleName('Typing reviewer')
@@ -82,6 +92,7 @@ class TypingEditor(Q.QWidget):
     def capture(self):
         return dict(fields={k:(v.currentText() if isinstance(v, Q.QComboBox) else v.text()) for k,v in self.fields.items()},
                     candidates=self.candidates.toPlainText(), provenance=self.provenance.toPlainText(),
+                    redshift_evidence=self.redshift_evidence.toPlainText(),
                     accept_host=self.accept_host.isChecked(), accept_redshift=self.accept_redshift.isChecked())
 
     def select(self, index):
@@ -91,15 +102,45 @@ class TypingEditor(Q.QWidget):
         record = self.document['spectra'][index]
         draft = self.drafts.get(index)
         for key, field in self.fields.items():
-            value = draft['fields'][key] if draft else record.get(key)
+            value = draft['fields'][key] if draft else record.get(key, 'host_catalogue' if key == 'host_redshift_kind' else None)
             value = '' if value is None else str(value)
             if isinstance(field, Q.QComboBox): field.setCurrentText(value)
             else: field.setText(value)
         self.candidates.setPlainText(draft['candidates'] if draft else json.dumps(record['host_candidates'], indent=2))
         self.provenance.setPlainText(draft['provenance'] if draft else json.dumps(record['provenance'], indent=2))
+        self.redshift_evidence.setPlainText(draft['redshift_evidence'] if draft else json.dumps(record.get('redshift_evidence', []), indent=2))
+        self.refresh_choices()
         self.accept_host.setChecked(draft['accept_host'] if draft else False)
         self.accept_redshift.setChecked(draft['accept_redshift'] if draft else False)
         self.review_info.setText('Saved reviews: '+json.dumps({k:record[k] for k in ('host_review','redshift_review','review') if k in record}))
+
+    def refresh_choices(self):
+        self.redshift_choices.clear()
+        self.redshift_choices.addItem('Choose evidence…', None)
+        try:
+            record = {'redshift_evidence': json.loads(self.redshift_evidence.toPlainText())}
+            for key, field in self.fields.items():
+                if key.startswith('host_'):
+                    value = (field.currentText() if isinstance(field, Q.QComboBox) else field.text()).strip()
+                    record[key] = (float(value) if value else None) if key in NUMERIC else value
+            for choice in metadata.redshift_options(record):
+                label = choice.get('label') or choice['kind']
+                self.redshift_choices.addItem(f'{label} · z={choice["redshift"]} · {choice["source"]}', choice)
+        except (ValueError, TypeError) as exc:
+            self.notice.setText('Evidence choices unavailable: '+str(exc))
+
+    def use_redshift(self):
+        choice = self.redshift_choices.currentData()
+        if choice is None:
+            self.notice.setText('Choose redshift evidence first.'); return
+        for key, value in metadata.proposed_adoption(choice).items():
+            field = self.fields[key]
+            text = '' if value is None else str(value)
+            if isinstance(field, Q.QComboBox): field.setCurrentText(text)
+            else: field.setText(text)
+        self.fields['redshift_status'].setCurrentText('candidate')
+        self.accept_redshift.setChecked(False)
+        self.notice.setText('Evidence copied to the draft. Review and accept adopted z before saving; no classification has run.')
 
     def save(self):
         try:
@@ -108,11 +149,14 @@ class TypingEditor(Q.QWidget):
             for index, draft in self.drafts.items():
                 record = doc['spectra'][index]
                 for key, value in draft['fields'].items():
+                    if key == 'host_redshift_kind' and value == 'host_catalogue' and key not in record:
+                        continue  # Preserve older accepted records without a spurious host edit.
                     if key in NUMERIC: value = float(value) if value.strip() else None
                     if value in ('', None): record.pop(key, None)
                     else: record[key] = value
                 record['host_candidates'] = json.loads(draft['candidates'])
                 record['provenance'] = json.loads(draft['provenance'])
+                record['redshift_evidence'] = json.loads(draft['redshift_evidence'])
                 if draft['accept_host']: hosts.append(record['path'])
                 if draft['accept_redshift']: redshifts.append(record['path'])
             saved = metadata.save(self.run, doc, self.reviewer.text(), accept_hosts=hosts, accept_redshifts=redshifts,

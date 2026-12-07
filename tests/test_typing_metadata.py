@@ -181,6 +181,9 @@ def test_current_evidence_preserves_all_candidates_and_measurements(typing_run, 
     assert r['host_candidates']==candidates
     assert r['provenance'][-1]['record']==record
     assert r['host_status']=='unreviewed' and 'adopted_redshift' not in r
+    assert r['redshift_evidence'][0]['redshift'] == .031
+    assert r['redshift_evidence'][0]['reference_frame'] == 'heliocentric'
+    assert r['redshift_evidence'][0]['uncertainty'] == .001
 
 
 def test_withdrawal_preserves_previous_acceptance(typing_run):
@@ -192,3 +195,39 @@ def test_withdrawal_preserves_previous_acceptance(typing_run):
     assert withdrawn['spectra'][0]['redshift_review']['reviewer']=='Second observer'
     old=tm.read(typing_run/'typing-metadata-revisions'/(revision+'.json'))
     assert old['spectra'][0]['redshift_status']=='accepted'
+
+
+def test_evidence_choice_copies_precision_and_clears_previous_details(typing_run):
+    doc = tm.skeleton(typing_run); record = candidate(doc)
+    record['redshift_evidence'] = [dict(redshift=.031234567, kind='narrow_lines', source='Line fit',
+        uncertainty=.000023, reference_frame='topocentric', method='multiple narrow lines')]
+    choices = tm.redshift_options(record)
+    assert [c['kind'] for c in choices] == ['host_catalogue', 'narrow_lines']
+    record.update(tm.proposed_adoption(choices[1]))
+    saved = tm.save(typing_run, doc, 'Observer', accept_redshifts=[record['path']])
+    actual = saved['spectra'][0]
+    assert actual['adopted_redshift'] == .031234567
+    assert actual['adopted_redshift_uncertainty'] == .000023
+    assert actual['adopted_redshift_reference_frame'] == 'topocentric'
+    assert actual['host_status'] == 'candidate'  # Line evidence never accepts a galaxy.
+    bare = tm.proposed_adoption(dict(redshift=0, kind='narrow_lines', source='Other fit'))
+    assert bare['adopted_redshift_uncertainty'] is None
+    assert bare['adopted_redshift_reference_frame'] is None
+
+
+def test_host_lines_require_host_acceptance_and_matching_value(typing_run):
+    doc = tm.skeleton(typing_run); record = candidate(doc)
+    record.update(adopted_redshift=.03, adopted_redshift_kind='host_lines', adopted_redshift_source='Host line fit')
+    with pytest.raises(ValueError, match='accepted host'):
+        tm.save(typing_run, doc, 'Observer', accept_redshifts=[record['path']])
+    saved = tm.save(typing_run, doc, 'Observer', accept_hosts=[record['path']], accept_redshifts=[record['path']])
+    assert saved['spectra'][0]['adopted_redshift_kind'] == 'host_lines'
+
+
+def test_legacy_redshift_candidates_remain_lossless_and_unadopted(typing_run):
+    doc = tm.skeleton(typing_run)
+    legacy = [{'preferred': True, 'redshift': .073, 'kind': 'transient_spectral'}]
+    doc['spectra'][0]['redshift_candidates'] = legacy
+    saved = tm.save(typing_run, doc, 'Observer')
+    assert saved['spectra'][0]['redshift_candidates'] == legacy
+    assert tm.redshift_options(saved['spectra'][0]) == []
