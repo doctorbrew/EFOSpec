@@ -7,13 +7,24 @@ diagnostic stays in a separate folder and is never part of the automatic nightly
 The nightly host stage now supports two redshift routes: the existing blind
 three-group search and a provisional Hα+[N II] alternative when that search
 finds no reliable system. The alternative requires localized line emission
-8–20 pixels from the saved trace, supported two-sided geometry, and unmasked
-coverage of all three line cores. It fits common redshift/width with integrated
+within the searched trace aperture and unmasked coverage of all three line
+cores. Emission may coincide with the transient trace: no minimum spatial
+separation is required for a line-system redshift. It fits common redshift/width with integrated
 [N II] 6584/6548 fixed to 3. Hα and [N II] 6584 require S/N ≥5, Δχ² ≥30 versus
 an optimized Hα-only model, reduced χ² ≤3, and no fit-bound parameters.
 Multiple passing Hα hypotheses remain ambiguous. Catalogue redshifts never
 enter the fit. Astropy refreshes expired Earth-orientation predictions for the
 heliocentric conversion without disabling freshness checks.
+
+The automatic search first uses the existing ±20-pixel aperture. Only an
+unresolved result triggers a fixed ±10-pixel trace-centred count sum, reusing
+the same rectified pixels, sky estimate, propagated sky variance and masks.
+It does not refit the background or change the delivered extraction. Both
+attempts, their statuses and count arrays are saved. The line-significance,
+masked-core and spatial-consistency checks remain unchanged. A candidate,
+ambiguous solution or spatially rejected system from the wider aperture is
+not replaced by trying a narrower aperture. These correlated trials are not
+an independently calibrated false-positive test.
 
 These are **provisional complex redshifts**, not confirmed host assignments.
 Formal errors condition on the line identity and fixed ratio; calibration,
@@ -22,7 +33,9 @@ are not exhaustively ruled out. Broad-component and false-positive validation
 remain pending.
 
 A separate conditional Hα/[N II] comparison extracts matched eight-pixel
-boxcars at the trace and nearby line peak. Bounded two-sided PypeIt sky bands
+boxcars at the trace and nearby line peak. This comparison still requires a
+distinct line peak 8–20 pixels from the trace and non-overlapping apertures;
+its separation requirement is independent of the redshift search. Bounded two-sided PypeIt sky bands
 exclude both apertures: prefer 30 pixels per side, minimum 15, with 25-pixel
 guards. Approximate shared row-wise sky covariance enters 150 noise trials;
 ±2-pixel aperture shifts test sensitivity. Full B-spline covariance, seeing and
@@ -36,6 +49,14 @@ region. Dotted markers show expected [N II] 6548, Hα and [N II] 6584 positions
 at the conditional redshift. Saved JSON, arrays and PDF figures are downloadable.
 No extraction or fitting occurs during report regeneration. The newest attempt
 per exposure takes precedence, including failures; changed inputs are not shown.
+When manual recoveries are added after a completed host search, unchanged
+parent manifests retain their saved 2D diagnostics with input and figure hash
+checks. Exposures attempted by the new recoveries are excluded until a new
+line search covers them; the observing log marks this partial coverage.
+The automatic line search currently has resolution settings for Gr11 and Gr13.
+Other grisms, including Gr16, retain their input hashes and independent catalogue
+lookup but are shown as **Not measured: unsupported setup**. This is not a
+non-detection, and no spectral resolution or redshift is assumed.
 
 The wide host-search overview is an independent count extraction within ±20
 spatial pixels, using a row-wise spatial-median sky estimate and vacuum
@@ -74,6 +95,53 @@ heliocentric z=0.0278308, formal σz≈0.0000579 and Δχ²=63.3 versus Hα alon
 The paired extraction does not establish a significant width excess at the
 transient position.
 
+## Automatic deeper host-line review
+
+Every nightly host-analysis run also saves an exploratory review for every
+available science spectrum, including unsupported-resolution setups. It never
+changes `spectral`, adopted redshifts, classification inputs or delivered spectra.
+The normal nightly host stage calls this automatically; the same path can be run
+on one saved night without repeating reduction:
+
+```sh
+python scripts/measure_host_redshifts.py 2026-12-07 \
+  --output runs/2026-12-07/efospec/nightly/REVISION/QC/redshifts-deeper-UNIQUE \
+  --update-report
+```
+
+Replace `REVISION` with the selected nightly revision and `UNIQUE` with a fresh
+suffix. Existing output revisions are never reused. Report regeneration alone
+reads the saved evidence and never starts a search.
+
+- A fixed ±10-pixel spectrum seeds at most 12 peaks (local template S/N ≥3,
+  prominence ≥2), with complete-aperture checks at ±6, ±10 and ±20 pixels using
+  the identical rectified data, sky and propagated variance.
+- Supported setups try at most 72 spectral-only identity seeds over
+  −0.003 ≤ z ≤1. Two consistent groups with local fit S/N ≥3 and Δχ² ≥9 can
+  appear as a **tentative hypothesis** only when at least two groups also have
+  spatial S/N ≥3 with peaks within five pixels of one another. Spatially
+  inconsistent matches remain in rejected evidence. Masked cores, width-bound fits and
+  inconsistent centres are excluded. At most three distinct alternatives are
+  retained; full local fits and spatial profiles remain downloadable.
+- Weak spatial coherence, poor fits, atmospheric-band proximity and an unsupported
+  [O III] 5007 component are explicitly flagged. These exploratory thresholds
+  are not calibrated global false-positive probabilities. A coincident Balmer
+  pattern alone does not establish a host association.
+- Gr16 and other setups without a configured search resolution get count/2D
+  figures and a peak inventory with four-pixel display smoothing, **no line fits
+  or fitted redshift**. Masked peaks remain visible for inspection but cannot
+  seed or corroborate a fitted pair. Instrumental resolution is not invented.
+- Each exposure's `host-review/review.json` records its policy, input hashes,
+  observed vacuum wavelengths and topocentric hypotheses. Arrays, PDF/300-dpi
+  JPG figures and record hashes are checked before inclusion in the main QC
+  card. Older records without this optional review remain readable.
+
+The review plots show the independent diagnostic count sum; compare the delivered
+flux spectrum in the regular Spectrum card. Continuum subtraction and percentile
+2D color limits are display operations. A failed review or missing inputs are not
+silently treated as a nondetection. Automatic accepted-candidate cells remain
+separate from exploratory hypotheses.
+
 ## Near-trace diagnostic reviews
 
 Saved follow-up line reviews can appear below the original automatic evidence,
@@ -89,8 +157,9 @@ They do not change automatic acceptance, adopted metadata or classification
 inputs. Coincident Balmer emission is not automatically host emission, and
 observed widths are not intrinsic widths. The [5 December review](../history/host-lines-2026-12-05.md)
 records the three-source analysis and its local reproducibility scripts. Those
-dated scripts and data remain under ignored `runs/`; this report feature does
-not automatically run a new near-trace line search.
+dated scripts and data remain under ignored `runs/`. This separate follow-up
+workflow is distinct from the fixed-aperture automatic fallback above; rendering
+these saved cards does not trigger a new fit.
 
 `efospec.near_trace_plots.plot_review` renders saved fits with paired 1D/2D
 wavelength panels and separate spatial profiles. Presentation revisions use

@@ -45,15 +45,22 @@ def packet(peak):
         trace=np.full(len(w),100.),aperture_radius_pixels=20.)
 
 
-def test_route_requires_off_trace_host_and_does_not_override_ambiguity():
+@pytest.mark.parametrize('peak',[100,104,112])
+def test_route_accepts_localized_emission_on_or_near_trace_without_overriding_ambiguity(peak):
     original=dict(status='no_reliable_line_system',z=None,solutions=[])
-    result=add_complex_candidate(original,packet(112),35)
+    result=add_complex_candidate(original,packet(peak),35)
     assert result['method']=='halpha_nii_complex' and result['z']==pytest.approx(.0278,abs=1e-4)
     assert result['solutions'][0]['number_of_groups']==1
     assert original['z'] is None
-    assert add_complex_candidate(original,packet(100),35)['z'] is None
+    assert abs(result['spatial_validation']['geometry']['offset_from_trace_pixels']-(peak-100))<=1
     ambiguous=dict(status='ambiguous',z=None,solutions=[])
     assert add_complex_candidate(ambiguous,packet(112),35)==ambiguous
+
+
+def test_coincident_complex_cannot_be_spatially_uniform_sky():
+    a=packet(100)
+    a['rectified_sky_subtracted']=np.repeat(a['rectified_sky_subtracted'][:,100,None],201,axis=1)
+    assert add_complex_candidate(dict(status='no_reliable_line_system',z=None,solutions=[]),a,35)['z'] is None
 
 
 def test_refinement_applies_only_to_exact_unchanged_parent(tmp_path):

@@ -25,6 +25,57 @@ def test_failed_science_gets_one_catalogue_search_and_no_false_nondetection(tmp_
     assert 'No Host Lines' not in cells[1]
 
 
+def test_unsupported_grism_is_reported_without_a_fit_or_false_nondetection(tmp_path, monkeypatch):
+    from pathlib import Path
+    from astropy.io import fits
+    from efospec import redshift_run
+    from efospec.epoch_report import EpochPage
+    from efospec.inventory import sha256
+    from efospec.redshift_report import _read_redshift_records, redshift_section
+    root = tmp_path/'runs/2026-12-07/efospec'
+    parent = root/'nightly/revision/reduction'; parent.mkdir(parents=True)
+    (root/'nightly/current.json').write_text(json.dumps({'night':'2026-12-07','revision':'revision'}))
+    raw = parent/'raw.fits'; fits.PrimaryHDU().writeto(raw)
+    product = parent/'flux.fits'; product.write_bytes(b'preserved spectrum')
+    import numpy as np
+    from test_trace_line_search import source_arrays
+    images = parent/'images.npz'; np.savez_compressed(images,**source_arrays())
+    row = dict(raw=str(raw), raw_sha256=sha256(raw), object='SNtest', role='science',
+               grism='Gr16', product=str(product), images=str(images), images_sha256=sha256(images))
+    (parent/'run.json').write_text(json.dumps({'results':[row]}))
+    def saved_catalogue(header, directory):
+        directory.mkdir(parents=True)
+        query = directory/'NED.json'; query.write_text('{}')
+        return dict(status='ok',candidate=None,query_file=str(query),query_sha256=sha256(query))
+    monkeypatch.setattr(redshift_run,'ned_candidate',saved_catalogue)
+    output = root/'QC/unsupported'
+    manifest = redshift_run.measure_night('2026-12-07',output,project_root=tmp_path)
+    assert manifest['status']=='complete' and manifest['errors']==[]
+    assert len(manifest['results'])==1
+    page = EpochPage(root)
+    records = _read_redshift_records(page,output/'redshifts.json',manifest)
+    record = records['raw.fits']
+    assert record['spectral']['status']=='unsupported_setup'
+    assert record['spectral'].get('z') is None and not record['figures']
+    assert not (output/'raw/line-spectrum.npz').exists()
+    assert record['_host_review']['status']=='visual_review_only'
+    assert record['_host_review']['features'] and not record['_host_review']['hypotheses']
+    html = redshift_section(page,records)
+    assert 'Gr16' in html and 'Spectral search blocked' in html
+    assert 'No Host Lines Found' not in html
+    # Neither a forged result nor changed inputs may masquerade as an unsearched setup.
+    packet = Path(manifest['results'][0]['path'])
+    record['spectral']['z']=.1; packet.write_text(json.dumps(record))
+    manifest['results'][0]['sha256']=sha256(packet)
+    with pytest.raises(ValueError,match='cannot claim a spectral measurement'):
+        _read_redshift_records(page,output/'redshifts.json',manifest)
+    record['spectral']['z']=None; packet.write_text(json.dumps(record))
+    manifest['results'][0]['sha256']=sha256(packet)
+    product.write_bytes(b'changed spectrum')
+    with pytest.raises(ValueError,match='redshift input or evidence changed: product'):
+        _read_redshift_records(page,output/'redshifts.json',manifest)
+
+
 def test_review_counts_are_searchable_without_promoting_wavelengths(tmp_path):
     from efospec.redshift_run import selected_science
     from efospec.native_sky import wavelength_accepted
@@ -147,6 +198,48 @@ def test_redshift_uses_selected_manual_once_instead_of_main_and_rescue(tmp_path)
     selected,superseded=selected_science(runs,[folders[1]])
     assert len(selected)==1 and selected[0][0]==folders[1]
     assert {r['product'] for r in superseded}=={str(folders[i]/'flux.fits') for i in [0,2]}
+
+
+@pytest.mark.parametrize('manual_group', ['results', 'review_counts', 'errors', 'skipped'])
+def test_added_manual_keeps_unchanged_line_evidence_but_excludes_superseded_raw(tmp_path, manual_group):
+    from efospec.epoch_report import EpochPage
+    from efospec.redshift_report import load_redshifts
+    from efospec.inventory import sha256
+    root = tmp_path/'2026-12-07'
+    run = root/'nightly/revision/reduction'; run.mkdir(parents=True)
+    qc = root/'QC'; qc.mkdir()
+    rows, records = [], []
+    for name in ('unchanged', 'recovered'):
+        record = {'object': name, 'spectral': {'status': 'no_reliable_line_system'}}
+        for key in ('raw', 'product', 'images', 'diagnostic_arrays'):
+            path = run/(name+'-'+key); path.write_text(name+' '+key)
+            record[key] = str(path); record[key+'_sha256'] = sha256(path)
+        query = qc/(name+'-NED.json'); query.write_text('{}')
+        record['ned'] = {'query_file': str(query), 'query_sha256': sha256(query)}
+        figure = qc/(name+'.jpg'); figure.write_bytes(b'saved figure')
+        record['figures'] = {str(figure): sha256(figure)}
+        packet = qc/(name+'.json'); packet.write_text(json.dumps(record))
+        records.append(dict(raw=record['raw'], path=str(packet), sha256=sha256(packet)))
+        rows.append({k: record[k] for k in ('raw', 'product', 'images')})
+    (run/'run.json').write_text(json.dumps({'results': rows}))
+    manifest = qc/'redshifts.json'
+    manifest.write_text(json.dumps(dict(night=root.name, status='complete', results=records,
+        parent_run_sha256={str(run/'run.json'): sha256(run/'run.json')})))
+    (qc/'redshift-current.json').write_text(json.dumps(dict(night=root.name,
+        path='QC/redshifts.json', sha256=sha256(manifest))))
+    manual = root/'nightly/revision/QC/manual'; manual.mkdir(parents=True)
+    entry = dict(rows[1]) if manual_group in ('results', 'review_counts') else {'path': rows[1]['raw']}
+    (manual/'run.json').write_text(json.dumps({manual_group: [entry]}))
+    page = EpochPage(root)
+    result = load_redshifts(page, run, manuals=[manual])
+    assert set(result) == {'unchanged-raw'}
+    assert page.redshift_status == 'partial_current'
+    assert page.previous_redshift_raws == {'recovered-raw'}
+    assert result['unchanged-raw']['record_path'] == str(qc/'unchanged.json')
+    # Reuse must retain the existing tamper checks, even with partial coverage.
+    (qc/'unchanged.jpg').write_bytes(b'changed figure')
+    with pytest.raises(ValueError, match='redshift figure changed'):
+        load_redshifts(page, run, manuals=[manual])
 
 
 @pytest.mark.parametrize('failure',['hash','priority','filename'])

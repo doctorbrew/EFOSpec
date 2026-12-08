@@ -15,6 +15,8 @@ from .inventory import sha256
 from .native_calibration import save_json
 from .host_redshift import extract_2d_line_spectrum,measure_redshift,spatial_line_check
 
+LINE_SEARCH_FWHM = {'Gr11':18., 'Gr13':35.}
+
 
 def ned_candidate(header,directory):
     from .field_catalogues import fetch_catalogue
@@ -161,20 +163,30 @@ def measure_night(night,output,*,project_root='.',rescue=None):
             image=Path(result['images']) if result.get('images') else Path(result['native_spec1d']).parent/(Path(result['product']).name[:-7]+'_images.npz')
             if sha256(image)!=result['images_sha256']:raise ValueError('native images changed')
             with np.load(image) as a:arrays={k:a[k] for k in a.files}
+            from .host_line_review import save_review
+            if result['grism'] not in LINE_SEARCH_FWHM:
+                reason=f"No configured line-search resolution for {result['grism']}; no spectral fit attempted"
+                record=dict(object=result['object'],raw=result['raw'],raw_sha256=result['raw_sha256'],
+                    evidence_kind='unsupported_setup',grism=result['grism'],
+                    product=result['product'],product_sha256=sha256(Path(result['product'])),
+                    images=str(image),images_sha256=sha256(image),
+                    spectral=dict(status='unsupported_setup',z=None,reason=reason),
+                    ned=ned_candidate(fits.getheader(result['raw']),directory/'catalogue'),
+                    figures={},host_identified=False,reference_frame='heliocentric')
+                extracted=extract_2d_line_spectrum(arrays,radius=20.)
+                record['host_review']=save_review(record,extracted,None,directory)
+                path=directory/'redshift.json';save_json(path,record)
+                manifest['results'].append(dict(object=result['object'],raw=result['raw'],path=str(path),sha256=sha256(path)))
+                save_json(output/'redshifts.json',manifest)
+                print(result['object'],'unsupported_setup:',reason,flush=True)
+                continue
             if result.get('evidence_kind')=='review_counts':
                 # Counts packets store raw coordinates; the legacy redshift
                 # display uses the trimmed-detector origin (raw minus 99).
                 arrays['spatial_origin']=int(arrays['raw_x_origin'])-99
-            extracted=extract_2d_line_spectrum(arrays)
-            fwhm={'Gr11':18.,'Gr13':35.}[result['grism']]
-            spectral=measure_redshift(extracted['wave_vacuum'],extracted['counts'],extracted['sigma'],fwhm=fwhm)
-            if spectral['solutions']:
-                spatial=spatial_line_check(extracted,spectral['solutions'][0],fwhm)
-                spectral['spatial_validation']=spatial
-                if spectral['z'] is not None and not spatial['passed']:
-                    spectral.update(status='spatially_inconsistent',z=None)
-            from .halpha_redshift import add_complex_candidate
-            spectral=add_complex_candidate(spectral,extracted,fwhm)
+            fwhm=LINE_SEARCH_FWHM[result['grism']]
+            from .trace_line_search import search_trace_lines
+            spectral,extracted,aperture_trials=search_trace_lines(arrays,fwhm)
             header=fits.getheader(result['raw'])
             wavelength_validated=wavelength_accepted(result['sky_flexure'])
             spectral['wavelength_validated']=wavelength_validated
@@ -182,7 +194,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
             spectral['wavelength_acceptance_policy']=result['sky_flexure'].get('validation_policy',
                 'raw-arc-only' if result.get('evidence_kind')=='review_counts' else 'three-line')
             spectral['diagnostic_6363_error']=result['sky_flexure'].get('diagnostic_6363_error')
-            spectral['method_parameters']=dict(nominal_fwhm_angstrom=fwhm,aperture_radius_pixels=20.,
+            spectral['method_parameters']=dict(nominal_fwhm_angstrom=fwhm,aperture_radius_pixels=float(extracted['aperture_radius_pixels']),
                 aperture_policy='Complete unmasked aperture only; reject partial sums',
                 sky_method='Row-wise spatial median beyond 40 pixels from trace; independent of delivered PypeIt sky',
                 minimum_independent_groups=3,minimum_line_snr=5.,minimum_delta_chi2=30.,
@@ -208,8 +220,14 @@ def measure_night(night,output,*,project_root='.',rescue=None):
             np.savez_compressed(directory/'line-spectrum.npz',**extracted)
             record['diagnostic_arrays']=str(directory/'line-spectrum.npz')
             record['diagnostic_arrays_sha256']=sha256(directory/'line-spectrum.npz')
+            record['aperture_diagnostics']={}
+            for trial in aperture_trials:
+                path=directory/f"line-spectrum-radius{trial['aperture_radius_pixels']:g}.npz"
+                np.savez_compressed(path,**trial)
+                record['aperture_diagnostics'][str(path)]=sha256(path)
             from .redshift_plots import plot_redshift
             record['figures']=plot_redshift(record,extracted,directory)
+            record['host_review']=save_review(record,extracted,fwhm,directory)
             path=directory/'redshift.json';save_json(path,record)
             manifest['results'].append(dict(object=result['object'],raw=result['raw'],path=str(path),sha256=sha256(path)))
             print(result['object'],spectral['status'],spectral.get('z_heliocentric'),flush=True)

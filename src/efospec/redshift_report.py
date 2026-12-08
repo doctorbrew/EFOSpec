@@ -30,6 +30,27 @@ def load_redshifts(page, parent, rescue=None, *, manuals=()):
     if manifest['night']!=page.night or not file_hashes_match(manifest['parent_run_sha256'], expected):
         page.redshift_status='previous_revision'
         page.previous_redshift_raws={Path(item['raw']).name for item in manifest.get('results',[]) if item.get('raw')}
+        # Adding a selected recovery does not invalidate evidence for the other
+        # exposures. Reuse only when EVERY original parent is still unchanged;
+        # exclude all exposures attempted by the newly selected runs, including
+        # failures and catalogue-only records for formerly failed reductions.
+        saved={Path(p).resolve():h for p,h in manifest['parent_run_sha256'].items()}
+        current={Path(p).resolve():h for p,h in expected.items()}
+        if (manifest['night']==page.night and manifest.get('status')=='complete'
+                and saved and saved.items() <= current.items()):
+            superseded=set()
+            for path in current.keys()-saved.keys():
+                run=page.read(path)
+                for group in ('results','review_counts','errors','skipped'):
+                    superseded.update(Path(raw).resolve() for row in run.get(group,[])
+                                      if (raw:=row.get('raw',row.get('path'))))
+            selected={item['raw'] for item in manifest.get('results',[])
+                      if Path(item['raw']).resolve() not in superseded}
+            records=_read_redshift_records(page,manifest_path,manifest,selected)
+            if records:
+                page.redshift_status='partial_current'
+                page.previous_redshift_raws-=records.keys()
+                return records
         return {}
     page.redshift_status='current'
     return _read_redshift_records(page, manifest_path, manifest)
@@ -45,13 +66,22 @@ def _read_redshift_records(page, manifest_path, manifest, selected_raws=None):
         if sha256(path)!=item['sha256']:raise ValueError('redshift record changed')
         record=page.read(path)
         catalogue_only=record.get('evidence_kind')=='catalogue_only'
+        unsupported=record.get('evidence_kind')=='unsupported_setup'
         if catalogue_only and (record['spectral']['status']!='reduction_unavailable' or record['spectral'].get('z') is not None or record['spectral'].get('z_heliocentric') is not None or record['figures']):
             raise ValueError('catalogue-only evidence cannot claim a spectral measurement')
-        for key in (('raw',) if catalogue_only else ('raw','product','images','diagnostic_arrays')):
+        if unsupported and (record['spectral']['status']!='unsupported_setup' or record['spectral'].get('z') is not None or record['spectral'].get('z_heliocentric') is not None or record['spectral'].get('solutions') or record['figures']):
+            raise ValueError('unsupported setup cannot claim a spectral measurement')
+        inputs=('raw',) if catalogue_only else ('raw','product','images') if unsupported else ('raw','product','images','diagnostic_arrays')
+        for key in inputs:
             if sha256(Path(record[key]))!=record[key+'_sha256']:raise ValueError('redshift input or evidence changed: '+key)
         for figure,digest in record['figures'].items():
             if sha256(Path(figure))!=digest:raise ValueError('redshift figure changed')
+        for array,digest in record.get('aperture_diagnostics',{}).items():
+            if not Path(array).resolve().is_relative_to(manifest_path.parent) or sha256(Path(array))!=digest:
+                raise ValueError('redshift aperture diagnostic changed or outside its evidence revision')
         if sha256(Path(record['ned']['query_file']))!=record['ned']['query_sha256']:raise ValueError('NED query record changed')
+        from .host_review_report import load_review
+        record['_host_review']=load_review(page,record,manifest_path.parent)
         record['record_path']=str(path)
         records[Path(record['raw']).name]=record
     return records
@@ -110,7 +140,7 @@ def redshift_cells(record, *, standard=False, previous_revision=False):
             value=f'{z:.5f}'+(f' ± {z_error:.5f}' if z_error is not None and math.isfinite(z_error) else '')
         text=f'{value} ({detail})'
     else:
-        text={'reduction_unavailable':'Not measured: reduction failed','no_host_lines':'No Host Lines Found',
+        text={'reduction_unavailable':'Not measured: reduction failed','unsupported_setup':'Not measured: unsupported setup','no_host_lines':'No Host Lines Found',
               'no_reliable_line_system':'Insufficient matching lines','insufficient_data':'Insufficient data',
               'spatially_inconsistent':'Spatial check failed','ambiguous':'Ambiguous line system'}.get(spectral['status'],'No estimate')
     anchor='redshift-'+Path(record['raw']).stem
@@ -145,7 +175,7 @@ def redshift_section(page, records, *, include_intro=True):
     # The enclosing section already carries the heading.
     content='<p>NED and spectral estimates are independent. '
     content+='NED identifies the nearest catalogue galaxy within 30 arcsec of the telescope pointing; the host association is unconfirmed. '
-    content+='The primary spectral search requires three matching line groups and spatial consistency. A separate provisional route fits Hα+[N II] with a fixed 3:1 nitrogen ratio, significant [N II] evidence over Hα alone, and localized off-trace 2D emission. '
+    content+='The primary spectral search requires three matching line groups and spatial consistency. A separate provisional route fits Hα+[N II] with a fixed 3:1 nitrogen ratio, significant [N II] evidence over Hα alone, and localized 2D emission, which may coincide with the transient trace. '
     content+='Both redshifts use the heliocentric frame. Provisional wavelengths have an unknown systematic error; no line system means no reliable estimate, not a redshift of zero.</p>'
     if not include_intro:content=''
     from .naming import source_order
@@ -158,11 +188,15 @@ def redshift_section(page, records, *, include_intro=True):
         links=[page.download(Path(record['record_path']),'Measurements and provenance')]
         links.extend(page.download(Path(p),'Figure PDF') for p in saved_figures if p.endswith('.pdf'))
         links.extend(page.download(Path(p),'Line-profile diagnostics') for p in saved_figures if p.endswith('redshift-profiles.json'))
+        links.extend(page.download(Path(p),'Aperture counts: '+Path(p).stem) for p in record.get('aperture_diagnostics',{}))
         content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
         if figures:
             content+=extraction_caption(record)
-        if spectral['status']=='reduction_unavailable':
+        search=spectral.get('aperture_search',{})
+        if len(search.get('trials',[]))>1:
+            content+='<p class="caption">The wide ±20-pixel search was unresolved; a fixed ±10-pixel trace-centred search uses the same masks and significance gates. Emission need not be spatially separated from the transient. This does not establish a host association.</p>'
+        if spectral['status'] in {'reduction_unavailable','unsupported_setup'}:
             content+='<p class="qc-status-bad">Spectral search blocked: '+escape(spectral['reason'])+'.</p>'
         candidate=record['ned'].get('candidate')
         if candidate and candidate['metadata'].get('z') is not None and spectral.get('z_heliocentric') is not None:
@@ -187,7 +221,11 @@ def redshift_section(page, records, *, include_intro=True):
                 content+=f"; group-to-group standard error {sol['z_scatter_error']:.2g}"
             content+='); the larger of the two is quoted. Excludes wavelength, background and resampling systematics.</p>'
         content+='<p>'+ ' · '.join(links)+'</p>'
-        content+=page.figure(figures[0] if figures else None,title,full_width=True)+'</article>'
+        if spectral['status']!='unsupported_setup':
+            content+=page.figure(figures[0] if figures else None,title,full_width=True)
+        from .host_review_report import review_section
+        content+=review_section(page,record)
+        content+='</article>'
         from .near_trace_report import near_trace_card
         content+=near_trace_card(page,record)
         from .trace_comparison_report import trace_comparison_cards

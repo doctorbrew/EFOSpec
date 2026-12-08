@@ -7,7 +7,8 @@ from .telluric_model import pixel_edges
 
 COMPLEX_RULES=dict(nii_ratio=3.,minimum_halpha_snr=5.,minimum_nii6584_snr=5.,
     minimum_delta_chi2_over_halpha_only=30.,maximum_reduced_chi2=3.,
-    requires_localized_off_trace_emission=True,status='provisional candidate only')
+    requires_localized_emission=True,requires_distinct_spatial_component=False,
+    status='provisional candidate only; host association unconfirmed')
 
 
 def fit_complex(wave, flux, error, z0, fwhm):
@@ -67,21 +68,43 @@ def fit_complex(wave, flux, error, z0, fwhm):
         uncertainty_scope='Local covariance conditional on identity, common width and fixed 3:1 ratio; excludes wavelength and model systematics')
 
 
+def localized_complex(extracted, candidate):
+    """Require 2D line excess, without requiring separation from the SN trace.
+
+    Pair extraction has a different contract and still requires two distinct
+    spatial apertures. This check neither extracts a pair nor identifies a host.
+    """
+    ha=next((r for r in candidate['spatial']['groups'] if r['group']=='Halpha_NII'),None)
+    if ha is None or ha['snr']<5:
+        raise ValueError('No significant localized Halpha-hypothesis emission in 2D')
+    wave=extracted['wave_vacuum']
+    on=abs(wave-6564.61*(1+candidate['z_halpha_hypothesis']))<35
+    if not np.any(on):raise ValueError('Halpha outside wavelength coverage')
+    trace=float(np.median(extracted['trace'][on])+extracted['spatial_pixel'][0])
+    offset=float(ha['peak_spatial_pixel']-trace)
+    if abs(offset)>extracted['aperture_radius_pixels']:
+        raise ValueError('Line excess lies outside the searched trace aperture')
+    return dict(trace_raw=trace+99,emission_peak_raw=ha['peak_spatial_pixel']+99,
+        offset_from_trace_pixels=offset,spatial_snr=ha['snr'],
+        selection='Localized line excess within the trace aperture; no minimum spatial separation',
+        host_association='unconfirmed')
+
+
 def add_complex_candidate(spectral, extracted, fwhm):
     """Try only after the blind multi-group search finds no reliable system.
 
     Ambiguous or spatially rejected multi-group solutions are never overridden.
-    An off-trace localized feature is required; catalogue z is never consulted.
+    Localized emission may coincide with the trace; catalogue z is never consulted.
     """
     if spectral['status']!='no_reliable_line_system':return spectral
-    from .host_comparison import line_hypotheses,choose_geometry
+    from .host_comparison import line_hypotheses
     result=dict(spectral);attempts=[];passed=[]
     result['method_parameters']=dict(spectral.get('method_parameters',{}),
                                     alternative_halpha_nii_complex=COMPLEX_RULES.copy())
     for candidate in line_hypotheses(extracted,fwhm):
         attempt=dict(seed=candidate['z_halpha_hypothesis'])
         try:
-            geometry=choose_geometry(extracted,candidate)
+            geometry=localized_complex(extracted,candidate)
             fit=fit_complex(extracted['wave_vacuum'],extracted['counts'],extracted['sigma'],
                             candidate['z_halpha_hypothesis'],fwhm)
             attempt.update(fit=fit,geometry=geometry,status='candidate' if fit['passed'] else 'rejected')
@@ -99,7 +122,7 @@ def add_complex_candidate(spectral, extracted, fwhm):
     result.update(status='candidate',z=fit['z'],solutions=[solution],
         method='halpha_nii_complex',halpha_nii_status='provisional_candidate',
         previous_search_status=spectral['status'],
-        spatial_validation=dict(passed=True,method='localized off-trace Halpha complex',
+        spatial_validation=dict(passed=True,method='localized Halpha complex; separation not required',
             geometry=passed[0]['geometry']),
         candidate_warning='One blended complex, not three independent line groups; astrophysical identity and systematic errors require review')
     return result

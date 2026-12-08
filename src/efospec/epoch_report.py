@@ -330,6 +330,7 @@ class EpochPage:
                 outcomes.get(raw, 'No saved reduction'),*cells])
         note = {
             'not_run':'Host-emission measurements are a separate post-reduction step; no saved run is available for this observing night.',
+            'partial_current':'Saved 2D host-emission diagnostics are retained for unchanged reductions after verifying their inputs and figures. Newly selected recoveries need a new line search; their earlier measurements are not reused.',
             'previous_revision':'Saved host-emission measurements belong to an earlier reduction revision and have not been reused. Current NED values may still be available from the saved catalogue associations.'
         }.get(getattr(self,'redshift_status',None), '')
         return (_table(['Target', 'UTC start', 'Role', 'Setup', 'Slit', 'Seconds', 'Result', 'z (NED)', 'z (Host Emission)'], rows)
@@ -768,6 +769,7 @@ EPOCH_CSS = """
     .target>h2{margin-bottom:18px}.exposure{margin:24px 0 32px}.exposure~.exposure{border-top:1px solid #bcc5b8;padding-top:28px}
     .review-launch{font:inherit;color:var(--forest);background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:7px 12px;cursor:pointer}.review-help pre{white-space:pre-wrap;overflow-wrap:anywhere}.qc-plots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
     #archive code{overflow-wrap:anywhere}
+    .host-review table{table-layout:fixed;white-space:normal}.host-review th,.host-review td{overflow-wrap:anywhere;padding:8px}
     .qc-plots>.full-width{grid-column:1 / -1}
     .enlarge{display:block;padding:0;border:0;background:transparent;width:100%;cursor:zoom-in}.enlarge:focus-visible{outline:3px solid var(--forest)}
     .enlarge.fixed-ratio{background:white}.enlarge.fixed-ratio img{width:100%;height:100%;object-fit:contain}

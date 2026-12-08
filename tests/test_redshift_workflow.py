@@ -42,20 +42,21 @@ def night(tmp_path, monkeypatch):
     save(parent/'run.json', run)
     save(parent/'inputs.json', {'frames': [dict(path=str(raw), role='science',
         sha256=sha256(raw), metadata={'OBJECT': 'SNtest'})]})
-    packet = dict(wave_vacuum=np.arange(10.)+5000, counts=np.ones(10), sigma=np.ones(10))
+    packet = dict(wave_vacuum=np.arange(10.)+5000, counts=np.ones(10), sigma=np.ones(10), aperture_radius_pixels=20.)
     state = SimpleNamespace(fit=dict(z=.03, status='candidate', solutions=[{'z_error': .001}]),
-                            spatial=True, extracted=[])
-    def extract(arrays):
+                            spatial=True, extracted=[], reviews=[])
+    def extract(arrays, **kwargs):
         state.extracted.append(arrays)
         return packet
-    monkeypatch.setattr(workflow, 'extract_2d_line_spectrum', extract)
-    monkeypatch.setattr(workflow, 'measure_redshift', lambda *a, **k: deepcopy(state.fit))
-    monkeypatch.setattr(workflow, 'spatial_line_check', lambda *a: {'passed': state.spatial})
+    monkeypatch.setattr('efospec.trace_line_search.extract_2d_line_spectrum', extract)
+    monkeypatch.setattr('efospec.trace_line_search.measure_redshift', lambda *a, **k: deepcopy(state.fit))
+    monkeypatch.setattr('efospec.trace_line_search.spatial_line_check', lambda *a: {'passed': state.spatial})
     monkeypatch.setattr(workflow, 'heliocentric', lambda z, h, e: {'z_heliocentric': z+.0001})
     monkeypatch.setattr(workflow, 'ned_candidate', lambda *a: {'status': 'ok', 'candidate': {'z': .9}})
-    monkeypatch.setattr('efospec.halpha_redshift.add_complex_candidate', lambda s, *a: s)
+    monkeypatch.setattr('efospec.trace_line_search.add_complex_candidate', lambda s, *a: s)
     monkeypatch.setattr('efospec.host_comparison.run_comparison', lambda *a: {'status': 'not_localized'})
     monkeypatch.setattr('efospec.redshift_plots.plot_redshift', lambda *a: {})
+    monkeypatch.setattr('efospec.host_line_review.save_review', lambda record,*a: state.reviews.append(deepcopy(record['spectral'])))
     return SimpleNamespace(root=root, parent=parent, raw=raw, images=images,
                            result=result, run=run, project=tmp_path, state=state,
                            output=root/'QC/redshift-test')
@@ -79,6 +80,7 @@ def test_measurement_preserves_independent_evidence_and_quality_gates(night, val
     item = result['results'][0]; record = json.loads(Path(item['path']).read_text())
     assert item['sha256'] == sha256(Path(item['path']))
     assert record['spectral']['status'] == status
+    assert len(night.state.reviews)==1 and night.state.reviews[0]==record['spectral']
     assert record['spectral']['z'] == (.03 if spatial else None)
     assert record['ned']['candidate']['z'] == .9
     assert record['host_identified'] is False
