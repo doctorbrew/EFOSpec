@@ -156,10 +156,11 @@ def test_trials_keep_a_failed_extraction_and_recommend_only_completed_flux(tmp_p
     with pytest.raises(FileExistsError):workflow.run_trials(parent,raw.name,recipe,output)
 
 
-def test_select_cli_updates_only_the_explicit_trial(tmp_path,capsys):
+@pytest.mark.parametrize('command', ['use-extraction-in-report', 'select-recovery'])
+def test_select_cli_updates_only_the_explicit_trial(tmp_path,capsys,command):
     from efospec.__main__ import main
     _, output, trial=make_selection(tmp_path)
-    assert main(['select-recovery',str(output),'--trial','001'])==0
+    assert main([command,str(output),'--trial','001'])==0
     assert json.loads(capsys.readouterr().out)['path']==str(trial)
 
 

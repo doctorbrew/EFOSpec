@@ -116,10 +116,14 @@ def check_standard_transfer(run, output):
 
 
 def add_arguments(commands):
-    arc = commands.add_parser('recover-calibration', help='Refit the current raw arc using a verified exact-setup native template')
+    arc = commands.add_parser('refit-arc-from-template', aliases=['recover-calibration'],
+        help='Refit the current raw arc using a verified exact-setup native template')
+    arc.set_defaults(command='recover-calibration')
     arc.add_argument('path'); arc.add_argument('--raw', required=True)
     arc.add_argument('--template', required=True); arc.add_argument('--output', required=True)
-    transfer = commands.add_parser('check-standard-transfer', help='Measure other-standard flux transfer without rescaling products')
+    transfer = commands.add_parser('check-standard-flux-scale', aliases=['check-standard-transfer'],
+        help='Compare flux scales between independently observed standard stars')
+    transfer.set_defaults(command='check-standard-transfer')
     transfer.add_argument('path'); transfer.add_argument('--output', required=True)
 
 

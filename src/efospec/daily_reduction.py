@@ -84,7 +84,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         excluded_associated_standards=excluded,
         python=sys.executable, pypeit_version=pypeit.__version__, source_sha256=snapshot_sources(output),
         results=[], errors=[], skipped=[], standards=[], held_out=[], held_out_errors=[],
-        counts=[], exposure_states=[], review_counts=[], review_counts_errors=[],
+        counts=[], exposure_states=[], review_counts=[], review_counts_errors=[], automatic_recoveries=[],
         independent_flux_validation=False,
         limitations=['Same-night responses are experimental; absolute flux accuracy is unvalidated.',
             'Optical science and standards use full-spectrum sky validation over native coverage, with three regional checks and isolated-line warnings. Explicit reviewed policies take precedence.',
@@ -122,13 +122,18 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         key = calibration_key(association)
         from .nightly_review import validation_policy
         selection=reviews.get(Path(frame['path']).name)
-        prepared = prepare(frame, association['raw_calibrations'], directory, 548.,
+        from .automatic_recovery import prepare_with_retry
+        prepared = prepare_with_retry(prepare, frame, association['raw_calibrations'], directory, 548.,
+                           output=output, night=night,
                            cached=cache.get(key), arc_supported_only=True,
                            red_counts_only=nightly_route(frame['setup'])[0]=='red',
                            arc_only_review=arc_only_review,
                            adaptive_window=True,
                            reviewed_source=selection,validation_policy=validation_policy(selection))
         cache[key] = prepared['bundle']['directory']
+        recovery = prepared['engine'].get('background_fit', {}).get('automatic_recovery')
+        if recovery:
+            run['automatic_recoveries'].append(dict(raw=frame['path'], object=frame['metadata']['OBJECT'], **recovery))
         return prepared
 
     def deliver(frame, prepared, chosen):

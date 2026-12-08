@@ -174,6 +174,10 @@ class EpochPage:
                         ('uncorrected_ascii','Before telluric ASCII','_before_telluric'),
                         ('product','After telluric FITS','_after_telluric'),('ascii','After telluric ASCII','_after_telluric')])
             notes, issues = [], []
+            recovery = result.get('processing', {}).get('background_fit', {}).get('automatic_recovery')
+            if recovery:
+                issues.append('Automatic background recovery; review required')
+                notes.append(recovery.get('warning', 'Default background fitting failed; a bounded two-sided polynomial retry succeeded. Source identity, host subtraction and absolute flux remain unvalidated.'))
             if run.get('method') == 'native_raw_calibration_manual_recovery':
                 issues.append('Manual background recovery; absolute flux and host subtraction remain unvalidated')
                 notes.append('Explicit two-sided background refitted on native pixels; original attempts remain in the archive.')

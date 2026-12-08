@@ -243,13 +243,17 @@ def select_trial(suite, trial_id):
 
 
 def add_arguments(commands):
-    trials = commands.add_parser('recover-exposure', help='Run bounded native recovery trials and recommend a checked trial for review')
+    trials = commands.add_parser('compare-background-extractions', aliases=['recover-exposure'],
+        help='Compare linear/quadratic background extractions for one failed exposure')
+    trials.set_defaults(command='recover-exposure')
     trials.add_argument('path'); trials.add_argument('--raw', required=True)
     trials.add_argument('--recipe', required=True); trials.add_argument('--output', required=True)
     trials.add_argument('--degrees', type=int, nargs='+', default=[1, 2])
     trials.add_argument('--offsets', type=float, nargs='+', default=[0])
     trials.add_argument('--sky-validation', choices=['three-line', 'two-anchor', 'full-spectrum'], default='full-spectrum')
-    selection = commands.add_parser('select-recovery', help='Select a verified recovery trial for the nightly report, preserving prior selections')
+    selection = commands.add_parser('use-extraction-in-report', aliases=['select-recovery'],
+        help='Use one checked background-extraction trial in the nightly report')
+    selection.set_defaults(command='select-recovery')
     selection.add_argument('suite'); selection.add_argument('--trial', required=True)
 
 

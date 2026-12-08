@@ -682,3 +682,15 @@ def test_flux_warning_is_visible_without_relabelling_wavelengths(epoch_page, sta
     assert 'Cross-standard scale differs by a factor of 1.77.' in rendered
     assert 'qc-status-bad' in rendered
     assert 'Provisional: wavelength unvalidated' not in rendered
+
+
+def test_automatic_background_recovery_is_visible_beside_spectrum(epoch_page):
+    from efospec.epoch_report import EpochPage
+    _,root,product=epoch_page
+    folder=root/'nightly/revision-1/reduction'
+    run=json.loads((folder/'run.json').read_text())
+    run['results'][0]['processing']={'background_fit':{'automatic_recovery':{'status':'recovered'}}}
+    html=EpochPage(root).spectra(folder,run)
+    assert 'Automatic background recovery; review required' in html
+    assert 'qc-status-bad' in html
+    assert 'bounded two-sided polynomial retry succeeded' in html

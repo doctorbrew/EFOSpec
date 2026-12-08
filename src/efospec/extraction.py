@@ -328,12 +328,12 @@ def extract_spectra(data, waveair, detector, *, exposure_time, read_noise,
             # Let the sampled residuals choose the band width and spatial
             # degree. A steeply varying background under the slit is not
             # described by the default wide band and quadratic term.
-            from .local_sky import select_bounded_background
+            from .automatic_recovery import select_background
             try:
-                sky_input_mask,selected_background,auto_selection=select_bounded_background(
+                sky_input_mask,selected_background,auto_selection=select_background(
                     data,np.where(sci.select_flag(invert=True),sci.ivar,0.),tilts,sky_trace,
                     radius=background_radius,fwhm=fwhm,neighbours=neighbours,
-                    allowed_mask=sci.select_flag(invert=True),max_gap_pixels=60,sigma_clip=4.)
+                    allowed_mask=sci.select_flag(invert=True),max_gap_pixels=60,sigma_clip=4.,output=output)
             except BackgroundSupportError as exc:
                 exc.diagnostics['preliminary_detection_background']=seed['summary']
                 save_detection_failure(exc,found,np.zeros_like(data))
