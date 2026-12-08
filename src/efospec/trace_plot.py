@@ -79,7 +79,8 @@ def draw_trace(ax, result, wave, data, *, stage='after', rectified=None, legend=
     ax.set_ylabel('Spatial pixel', labelpad=13)
     ax.set_xlabel(r'Observed air wavelength [$\AA$]', labelpad=10)
     ax.set_title(title, pad=16)
-    set_plotparams(ax, xticks=(1000, 200), yticks=(20, 5), fs=TICK_LABEL_PT)
+    spatial_tick = 20 if nx <= 120 else 50 if nx <= 300 else 100
+    set_plotparams(ax, xticks=(1000, 200), yticks=(spatial_tick, spatial_tick/4), fs=TICK_LABEL_PT)
     mark_sky_lines(ax)
     if legend:
         styled_legend(ax, handles=[
