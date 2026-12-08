@@ -40,12 +40,40 @@ python scripts/03_report_epoch.py 2026-10-28
   per-file failures in the terminal. Connection/TLS and read-inactivity limits
   default to 45 and 90 seconds respectively. For a slow connection, use
   `efospec download 2026-12-03 --with-calibrations --connect-timeout 60 --read-timeout 120`.
-  These limits apply per request, not to the total download. Rerunning verifies
-  and reuses completed files.
+  These limits apply per request, not to the total download. Rerunning refreshes
+  the archive selection, verifies completed files and downloads only missing files.
 - Telluric correction is **off by default** and is not a nightly stage. Experimental
   fits and corrected copies require the separate [telluric command](../science/telluric-correction.md).
   `efospec telluric-off RUN` returns an attached report to its original spectra,
   preserving the correction trials for later development.
+
+### Check for late archive uploads
+
+```sh
+# Preview the archive/local difference for the same observing night.
+efospec download 2026-12-07 --with-calibrations --dry-run
+# Download only missing files, including newly uploaded exposures/calibrations.
+efospec download 2026-12-07 --with-calibrations
+```
+
+- No update flag is needed. Each invocation queries ESO again, including the
+  calibration associations when requested. The observing night spans noon UTC
+  on 7 December to noon UTC on 8 December.
+- The summary separates new archive IDs, verified/reused local files, missing
+  previously listed files, planned/actual downloads and blocked files. Exact IDs
+  are in `diff` in `data/2026-12-07/download-plan.json` (preview) or
+  `download-manifest.json` (download). Preview preserves the download manifest.
+- Existing raw files are never overwritten. Changed/invalid files are blocked;
+  interrupted or missing files in the current selection can be downloaded again.
+- Previously recorded files outside the new selection remain in the manifest
+  and are re-verified, including calibrations omitted by a failed association query.
+  Filters do not prune these inputs; use a different output root for a separate subset.
+- `association_errors` can keep the status `incomplete` even when every file
+  transfer succeeds. These are ESO calibration-association warnings, with details
+  in `associations` and `errors`; repeating the command refreshes them too.
+- Downloading does not rerun reduction or regenerate the nightly log. After an
+  update, start a new dated log/reduction invocation; an existing revision still
+  requires its original input-manifest checksum.
 
 ## Stages
 

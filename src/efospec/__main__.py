@@ -166,13 +166,13 @@ def main(argv=None):
     sky_diagnose.add_argument('--trial-correction', action='store_true', help='Remeasure a diagnostic shifted map; never change science products')
     editor=commands.add_parser('background-gui',help='Experimental native desktop aperture/background editor')
     editor.add_argument('packet',help='QC exposure review.json')
-    download = commands.add_parser('download', help='Download a night of raw EFOSC2 data into data/YYYY-MM-DD')
+    download = commands.add_parser('download', help='Refresh a night from ESO; download only missing raw EFOSC2 files')
     download.add_argument('night', help='Observing night YYYY-MM-DD (noon UTC to following noon)')
     download.add_argument('--output-root', default='data')
     download.add_argument('--programme', help='Optional ESO programme/run identifier')
     download.add_argument('--spectra-only', action='store_true', help='Exclude imaging/acquisition frames from the night query')
     download.add_argument('--with-calibrations', action='store_true', help='Also retrieve associated raw calibrations, including other dates')
-    download.add_argument('--dry-run', action='store_true', help='Save the selection without downloading FITS')
+    download.add_argument('--dry-run', action='store_true', help='Compare fresh ESO selection with verified local files; save diff without downloading FITS')
     download.add_argument('--public-only', action='store_true', help='Ignore ESO credentials and attempt anonymous downloads')
     from .download import positive_timeout
     download.add_argument('--connect-timeout', type=positive_timeout, default=45, metavar='SECONDS',

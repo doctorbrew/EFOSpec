@@ -41,7 +41,22 @@ python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibratio
 - ESO `.fits.Z` downloads require system `gzip`; `.fits.gz` and plain FITS also work.
 - Downloads verify raw FITS identity, dates, completeness, available checksums, and SHA-256.
 - `download-manifest.json` records each result; `--dry-run` writes `download-plan.json`.
-- Resume by repeating the command; interrupted files restart, completed files are reused.
+- Refresh/resume by repeating the same command: every invocation re-queries ESO,
+  refreshes requested calibration associations and downloads only missing files.
+  Late uploads are included automatically; completed local files are verified and reused.
+- Preview the difference with `efospec download 2026-12-07 --with-calibrations --dry-run`;
+  remove `--dry-run` to fetch the missing files. The preview reads the real download
+  manifest, checks local FITS/checksums and leaves that manifest and raw files unchanged.
+- The terminal/JSON summary separates `new` archive IDs (not in the previous manifest),
+  `missing` previously listed files, `to_download`, `downloaded`, `reused` and `blocked`.
+  Exact ID lists are in the plan/manifest's `diff`; `to_download` is the pre-transfer count.
+- Prior records outside the latest selection are `retained` and re-verified, including
+  calibrations omitted by a failed ESO association lookup. They remain reduction inputs;
+  a narrower filter does not remove them. Use a fresh `--output-root` for a separate subset.
+  `selected` counts the fresh ESO selection; `complete` includes verified retained files.
+  Missing retained files are blocked, not fetched outside the current selection.
+- `association_errors` is separate from transfer failures: all selected files may be
+  complete while ESO still reports incomplete calibration associations (exit 1).
 - Changed existing files are preserved and reported; they are never overwritten.
 - One writer per date folder. After a killed process, remove `.download.lock` only once that writer has stopped.
 - Exit codes: **0** complete/planned; **1** empty/incomplete; **2** invalid inputs or query/local failures.

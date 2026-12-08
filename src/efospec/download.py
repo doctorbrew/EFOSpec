@@ -195,20 +195,42 @@ def validate_fits(path, identifier, night=None):
         raise DownloadError('Downloaded file is not a valid complete raw EFOSC FITS.') from None
 
 
-def fetch_file(client, entry, root, previous=None, night=None):
+def download_target(entry, root, previous=None):
     identifier = entry['dp_id']
-    url = file_url(identifier)
+    file_url(identifier)
     relative = Path('calibrations') if entry['relation'] == 'associated' else Path('.')
     target = root/relative/(identifier+'.fits')
-    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    if target.is_symlink():
+    # Keep a verified exposure at its original path if its archive role changes.
+    if previous and previous.get('path'):
+        relative = Path(previous['path'])
+        if relative not in (Path(identifier+'.fits'), Path('calibrations')/(identifier+'.fits')):
+            raise DownloadError('Invalid existing download path; preserve the manifest for review.')
+        target = root/relative
+    if target.is_symlink() or target.parent.is_symlink():
         raise DownloadError('Refusing a symbolic-link download destination.')
+    return target
+
+
+def inspect_local(entry, root, previous=None, night=None):
+    """Return verified reuse evidence, or None when a download is needed."""
+    target = download_target(entry, root, previous)
     if target.exists():
         digest = sha256(target)
         if previous and previous.get('sha256') and previous['sha256'] != digest:
             raise DownloadError('Existing FITS changed since download; preserve it and use a fresh output root.')
-        info = validate_fits(target, identifier, night)
+        info = validate_fits(target, entry['dp_id'], night)
         return dict(info, status='complete', action='reused', path=str(target.relative_to(root)), sha256=digest)
+    return None
+
+
+def fetch_file(client, entry, root, previous=None, night=None):
+    existing = inspect_local(entry, root, previous, night)
+    if existing is not None:
+        return existing
+    identifier = entry['dp_id']
+    url = file_url(identifier)
+    target = download_target(entry, root, previous)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     # Temporary files and final FITS are private; only complete verified files become visible.
     with tempfile.TemporaryDirectory(prefix='.download-', dir=target.parent) as directory:
         transport, unpacked = Path(directory)/'response', Path(directory)/'unpacked.fits'
@@ -278,7 +300,11 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
     os.close(fd)
     try:
         manifest_path = root/('download-plan.json' if dry_run else 'download-manifest.json')
-        prior = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+        # A preview must compare with actual downloads, never with an earlier plan.
+        downloaded_manifest = root/'download-manifest.json'
+        prior = json.loads(downloaded_manifest.read_text()) if downloaded_manifest.exists() else {}
+        if prior and prior.get('night') != night:
+            raise DownloadError('Existing download manifest belongs to a different observing night.')
         previous = {row['dp_id']: row for row in prior.get('files', [])}
         if progress:
             progress(f'Connecting to ESO Archive: {TAP}')
@@ -314,17 +340,57 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                     errors.append({'dp_id': row['dp_id'], 'error': str(exc)})
                     if progress:
                         progress(f"Calibration associations for {row['dp_id']}: {exc}")
-        # Keep integrity evidence even if this invocation is interrupted before reuse checks.
+        selected = len(entries)
+        diff = {'new': [identifier for identifier in entries if identifier not in previous],
+                'missing': [], 'to_download': [], 'reused': [], 'blocked': [],
+                'retained': [identifier for identifier in previous if identifier not in entries]}
+        # An evolving association response or narrower query must not discard
+        # earlier raw inputs and their checksum evidence from the nightly inventory.
+        for identifier in diff['retained']:
+            entries[identifier] = dict(previous[identifier], status='pending')
+            entries[identifier].pop('action', None)
+            entries[identifier].pop('error', None)
+        # Keep integrity evidence even if this invocation is interrupted.
         for identifier, entry in entries.items():
-            if previous.get(identifier, {}).get('sha256'):
-                entry['sha256'] = previous[identifier]['sha256']
+            for key in ('sha256', 'path', 'transport_sha256'):
+                if previous.get(identifier, {}).get(key):
+                    entry[key] = previous[identifier][key]
         report = {'schema_version': 1, 'night': night, 'utc_interval': [start, end],
                   'programme': programme, 'spectra_only': spectra_only, 'with_calibrations': with_calibrations,
                   'auth_mode': client.auth_mode, 'output_dir': str(root), 'status': 'planned' if dry_run else 'running',
-                  'associations': association_status, 'errors': errors, 'files': list(entries.values())}
+                  'associations': association_status, 'errors': errors, 'diff': diff,
+                  'selected': selected, 'files': list(entries.values())}
+        if progress:
+            progress(f'Checking local FITS identities and checksums for {len(entries)} files.')
+        for identifier, entry in entries.items():
+            try:
+                existing = inspect_local(entry, root, previous.get(identifier),
+                                         night if entry['relation'] == 'night' else None)
+                if existing is not None:
+                    entry.update(existing)
+                    diff['reused'].append(identifier)
+                elif identifier in diff['retained']:
+                    raise DownloadError('Previously recorded file is missing and is outside the current '
+                                        'archive selection; restore it or repeat its original selection.')
+                else:
+                    diff['to_download'].append(identifier)
+                    if identifier in previous:
+                        diff['missing'].append(identifier)
+            except (DownloadError, OSError) as exc:
+                entry.update(status='failed', error=str(exc) if isinstance(exc, DownloadError)
+                             else 'Local file operation failed; check space and permissions.')
+                diff['blocked'].append(identifier)
+                if progress:
+                    progress(f"{identifier} — blocked: {entry['error']}")
+        if progress:
+            progress(f"Archive/local diff: {len(diff['new'])} new archive IDs; "
+                     f"{len(diff['reused'])} verified local files; {len(diff['missing'])} previously listed files missing; "
+                     f"{len(diff['to_download'])} to download; {len(diff['blocked'])} blocked; "
+                     f"{len(diff['retained'])} prior records retained outside this selection.")
         save_manifest(manifest_path, report)
         if not dry_run:
-            for index, entry in enumerate(report['files'], 1):
+            for index, identifier in enumerate(diff['to_download'], 1):
+                entry = entries[identifier]
                 try:
                     entry.update(fetch_file(client, entry, root, previous.get(entry['dp_id']),
                                             night if entry['relation'] == 'night' else None))
@@ -332,15 +398,23 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                     entry.update(status='failed', error=str(exc) if isinstance(exc, DownloadError)
                                  else 'Local file operation failed; check space and permissions.')
                 save_manifest(manifest_path, report)
-                if progress and (index % 10 == 0 or index == len(entries) or entry['status'] == 'failed'):
+                if progress and (index % 10 == 0 or index == len(diff['to_download']) or entry['status'] == 'failed'):
                     detail = f" — {entry['error']}" if entry['status'] == 'failed' else ''
-                    progress(f"{index}/{len(entries)}: {entry['dp_id']} — {entry['status']}{detail}")
-        report['status'] = ('empty' if not entries else 'incomplete' if errors or any(
+                    progress(f"{index}/{len(diff['to_download'])}: {entry['dp_id']} — "
+                             f"{entry.get('action', entry['status'])}{detail}")
+        report['status'] = ('empty' if not selected else 'incomplete' if errors or any(
             e['status'] == 'failed' for e in report['files']) else 'planned' if dry_run else 'complete')
         save_manifest(manifest_path, report)
-        return {'status': report['status'], 'output_dir': str(root), 'manifest': str(manifest_path),
-                'selected': len(entries), 'complete': sum(e['status'] == 'complete' for e in report['files']),
-                'failed': sum(e['status'] == 'failed' for e in report['files']), 'association_errors': len(errors)}
+        result = {'status': report['status'], 'output_dir': str(root), 'manifest': str(manifest_path),
+                  'selected': selected, 'complete': sum(e['status'] == 'complete' for e in report['files']),
+                  'failed': sum(e['status'] == 'failed' for e in report['files']), 'association_errors': len(errors),
+                  **{key: len(diff[key]) for key in ('new', 'missing', 'to_download', 'blocked', 'retained')},
+                  'downloaded': sum(e.get('action') == 'downloaded' for e in report['files']),
+                  'reused': sum(e.get('action') == 'reused' for e in report['files'])}
+        if progress and errors:
+            progress(f"Calibration associations: {len(errors)} warnings from ESO (separate from file transfers). "
+                     'See manifest associations/errors; rerunning refreshes these checks.')
+        return result
     finally:
         lock.unlink()
         if owned:

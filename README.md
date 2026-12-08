@@ -50,10 +50,26 @@ python scripts/03_report_epoch.py 2024-11-14
 efospec gui runs/2024-11-14/efospec
 ```
 
-Skip downloading if inputs are already present. ESO access uses `ESO_USERNAME`
-and `ESO_PASSWORD`, or `ESO_TOKEN`. Inspect the inventory before reducing.
+ESO access uses `ESO_USERNAME` and `ESO_PASSWORD`, or `ESO_TOKEN`.
+Inspect the inventory before reducing.
 Run the report after a partial reduction (exit 1); resolve input/operational errors
 (exit 2). New reductions use same-night raw calibrations and standards.
+
+To check the same night for files uploaded later, repeat the download command:
+
+```sh
+# Preview the difference between ESO and verified local files.
+efospec download 2026-12-07 --with-calibrations --dry-run
+# Download only new or missing files; reuse verified local FITS.
+efospec download 2026-12-07 --with-calibrations
+```
+
+Each run refreshes ESO's exposure list and requested calibration associations.
+The summary reports new, reused, missing and blocked files; existing raw files
+are never overwritten. The preview preserves the download manifest and raw files.
+Calibration-association warnings can still give `incomplete`/exit 1 even when
+every selected file is downloaded. Downloading does not rerun reduction.
+See [late-upload checks and diff records](docs/guides/epoch-workflow.md#check-for-late-archive-uploads).
 
 For bounded response extrapolation and wider wavelength experiments, use
 [`efospec coverage-review`](docs/guides/reduction-cookbook.md#review-wider-spectral-coverage).

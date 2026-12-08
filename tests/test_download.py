@@ -223,6 +223,156 @@ class DownloaderTests(unittest.TestCase):
         self.assertEqual(third['status'], 'incomplete')
         self.assertEqual(target.read_bytes(), b'changed')
 
+    def test_late_arrival_downloads_only_the_diff_and_repeat_transfers_nothing(self):
+        download_night('2026-10-29', output_root=self.root, client=self.client)
+        target = self.root/'2026-10-29'/(ID+'.fits')
+        before = (target.read_bytes(), target.stat().st_mtime_ns)
+        late = 'EFOSC.2026-10-30T03:00:00.000'
+        self.client.query.return_value = [row(), row(late)]
+        self.client.get.reset_mock()
+        self.client.get.return_value = response(raw(late))
+        messages = []
+        result = download_night('2026-10-29', output_root=self.root, client=self.client,
+                                progress=messages.append)
+        self.assertEqual((result['new'], result['downloaded'], result['reused']), (1, 1, 1))
+        self.client.get.assert_called_once_with(file_url(late), stream=True)
+        self.assertEqual((target.read_bytes(), target.stat().st_mtime_ns), before)
+        diff = json.loads(Path(result['manifest']).read_text())['diff']
+        self.assertEqual(diff['new'], [late])
+        self.assertEqual(diff['to_download'], [late])
+        self.assertTrue(any('Archive/local diff' in message for message in messages))
+        self.client.get.reset_mock()
+        result = download_night('2026-10-29', output_root=self.root, client=self.client)
+        self.assertEqual((result['new'], result['downloaded'], result['reused']), (0, 0, 2))
+        self.client.get.assert_not_called()
+
+    def test_diff_preview_uses_download_manifest_and_preserves_it(self):
+        first = download_night('2026-10-29', output_root=self.root, client=self.client)
+        manifest = Path(first['manifest'])
+        before = manifest.read_bytes()
+        late = 'EFOSC.2026-10-30T03:00:00.000'
+        self.client.query.return_value = [row(), row(late)]
+        self.client.get.reset_mock()
+        for _ in range(2):
+            result = download_night('2026-10-29', output_root=self.root, client=self.client, dry_run=True)
+            self.assertEqual((result['new'], result['to_download'], result['reused']), (1, 1, 1))
+            self.assertEqual(result['downloaded'], 0)
+            self.assertEqual(manifest.read_bytes(), before)
+        self.client.get.assert_not_called()
+        self.assertFalse((manifest.parent/(late+'.fits')).exists())
+
+    def test_preview_detects_changed_files_and_missing_files_are_retried(self):
+        first = download_night('2026-10-29', output_root=self.root, client=self.client)
+        target = Path(first['output_dir'])/(ID+'.fits')
+        self.client.get.reset_mock()
+        target.write_bytes(raw()+b' '*2880)
+        result = download_night('2026-10-29', output_root=self.root, client=self.client, dry_run=True)
+        self.assertEqual((result['status'], result['blocked'], result['to_download']), ('incomplete', 1, 0))
+        self.client.get.assert_not_called()
+        target.unlink()
+        result = download_night('2026-10-29', output_root=self.root, client=self.client)
+        self.assertEqual((result['new'], result['missing'], result['downloaded']), (0, 1, 1))
+        self.client.get.assert_called_once_with(file_url(ID), stream=True)
+
+    def test_refresh_retains_previous_calibrations_when_association_service_fails(self):
+        self.client.associations.return_value = [
+            {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
+            {'semantics': '#calibration', 'access_url': file_url(CAL)}]
+        self.client.get.side_effect = [response(raw()), response(raw(CAL, '2026-10-25T09:00:00'))]
+        first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
+        old = json.loads(Path(first['manifest']).read_text())['files'][1]
+        self.client.get.reset_mock()
+        self.client.associations.side_effect = DownloadError('ESO raw association is incomplete.')
+        result = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
+        self.assertEqual((result['status'], result['retained'], result['association_errors']), ('incomplete', 1, 1))
+        files = json.loads(Path(result['manifest']).read_text())['files']
+        self.assertEqual([(e['dp_id'], e['sha256']) for e in files if e['dp_id'] == CAL], [(CAL, old['sha256'])])
+        self.client.get.assert_not_called()
+
+    def test_existing_unlisted_fits_are_reused_without_a_manifest(self):
+        root = self.root/'2026-10-29'
+        root.mkdir()
+        (root/(ID+'.fits')).write_bytes(raw())
+        result = download_night('2026-10-29', output_root=self.root, client=self.client)
+        self.assertEqual((result['new'], result['reused'], result['downloaded']), (1, 1, 0))
+        self.client.get.assert_not_called()
+
+    def test_late_calibration_is_downloaded_even_when_night_ids_are_unchanged(self):
+        self.client.associations.return_value = [{'semantics': '#this', 'description': 'complete="false" mode="Raw2Raw"'}]
+        first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
+        self.assertEqual((first['complete'], first['association_errors']), (1, 1))
+        self.client.associations.return_value = [
+            {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
+            {'semantics': '#calibration', 'access_url': file_url(CAL)}]
+        self.client.get.reset_mock()
+        self.client.get.return_value = response(raw(CAL, '2026-10-25T09:00:00'))
+        result = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
+        self.assertEqual((result['status'], result['new'], result['downloaded'], result['reused']),
+                         ('complete', 1, 1, 1))
+        self.client.get.assert_called_once_with(file_url(CAL), stream=True)
+
+    def test_missing_retained_file_is_blocked_without_transfer_outside_selection(self):
+        first = download_night('2026-10-29', output_root=self.root, client=self.client)
+        (Path(first['output_dir'])/(ID+'.fits')).unlink()
+        self.client.query.return_value = []
+        self.client.get.reset_mock()
+        result = download_night('2026-10-29', output_root=self.root, client=self.client)
+        self.assertEqual((result['status'], result['retained'], result['blocked'], result['to_download']),
+                         ('empty', 1, 1, 0))
+        self.client.get.assert_not_called()
+
+    def test_associated_file_newly_in_night_query_reuses_original_verified_path(self):
+        late = 'EFOSC.2026-10-30T03:00:00.000'
+        self.client.associations.return_value = [
+            {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
+            {'semantics': '#calibration', 'access_url': file_url(late)}]
+        self.client.get.side_effect = [response(raw()), response(raw(late))]
+        first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
+        original = Path(first['output_dir'])/'calibrations'/(late+'.fits')
+        before = original.stat().st_mtime_ns
+        self.client.query.return_value = [row(), row(late)]
+        self.client.get.reset_mock()
+        result = download_night('2026-10-29', output_root=self.root, client=self.client)
+        self.assertEqual((result['reused'], result['downloaded']), (2, 0))
+        self.assertEqual(original.stat().st_mtime_ns, before)
+        self.assertFalse((original.parent.parent/original.name).exists())
+        self.client.get.assert_not_called()
+
+    def test_preview_refuses_symlink_calibration_directory(self):
+        root = self.root/'2026-10-29'
+        root.mkdir()
+        outside = self.root/'outside'
+        outside.mkdir()
+        (root/'calibrations').symlink_to(outside, target_is_directory=True)
+        self.client.associations.return_value = [
+            {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
+            {'semantics': '#calibration', 'access_url': file_url(CAL)}]
+        result = download_night('2026-10-29', output_root=self.root, with_calibrations=True,
+                                dry_run=True, client=self.client)
+        self.assertEqual((result['blocked'], result['to_download']), (1, 1))
+        self.client.get.assert_not_called()
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_changed_file_keeps_original_path_and_checksum_across_retries(self):
+        first = download_night('2026-10-29', output_root=self.root, client=self.client)
+        root = Path(first['output_dir'])
+        (root/'calibrations').mkdir()
+        target = root/'calibrations'/(ID+'.fits')
+        (root/(ID+'.fits')).rename(target)
+        manifest = Path(first['manifest'])
+        record = json.loads(manifest.read_text())
+        record['files'][0]['path'] = 'calibrations/'+target.name
+        manifest.write_text(json.dumps(record))
+        target.write_bytes(raw()+b' '*2880)
+        self.client.get.reset_mock()
+        for _ in range(2):
+            result = download_night('2026-10-29', output_root=self.root, client=self.client)
+            self.assertEqual((result['blocked'], result['downloaded']), (1, 0))
+            saved = json.loads(manifest.read_text())['files'][0]
+            self.assertEqual(saved['path'], record['files'][0]['path'])
+            self.assertEqual(saved['sha256'], record['files'][0]['sha256'])
+        self.client.get.assert_not_called()
+
     def test_invalid_or_wrong_identity_fits_never_reaches_final_path(self):
         for payload in (b'<html>Login</html>', raw(CAL), raw()[:-2880]):
             self.client.get.return_value = response(payload)
@@ -235,11 +385,13 @@ class DownloaderTests(unittest.TestCase):
         first = download_night('2026-10-29', output_root=self.root, client=self.client)
         manifest = Path(first['manifest'])
         digest = json.loads(manifest.read_text())['files'][0]['sha256']
+        self.client.query.return_value = [row(), row('EFOSC.2026-10-30T03:00:00.000')]
         with patch('efospec.download.fetch_file', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             download_night('2026-10-29', output_root=self.root, client=self.client)
         self.assertEqual(json.loads(manifest.read_text())['files'][0]['sha256'], digest)
         self.assertFalse((manifest.parent/'.download.lock').exists())
         (manifest.parent/(ID+'.fits')).write_bytes(raw()+b' '*2880)
+        self.client.get.return_value = response(raw('EFOSC.2026-10-30T03:00:00.000'))
         result = download_night('2026-10-29', output_root=self.root, client=self.client)
         self.assertEqual(result['failed'], 1)
 
