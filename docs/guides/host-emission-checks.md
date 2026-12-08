@@ -166,3 +166,40 @@ wavelength panels and separate spatial profiles. Presentation revisions use
 the `near_trace` entries in `QC/report-display-current.json`, bound to the
 measurement-record hash. The upper wavelength labels are hidden; the lower
 panel supplies the shared wavelength axis.
+
+## Spatial continuum and aperture audit
+
+The optional AT2026aifq follow-up uses unchanged saved native images, sky and
+response. It is separate from the automatic nightly search and preserves all
+previous products. Its target-specific entry point requires the existing host
+analysis adapter:
+
+```sh
+python scripts/review_at2026aifq_host.py 2026-12-07 --previous /absolute/path/to/AT2026aifq/analysis --mc 1000
+python scripts/render_at2026aifq_host_review.py /absolute/path/to/new/AT2026aifq/revision
+```
+
+Use the dedicated EFOSpec environment. The first command prints a fresh dated
+`QC/host-spatial-revision-UTC/AT2026aifq/` path; the second reads that revision.
+This adapter currently supports only AT2026aifq on the named observing night.
+It requires the locally saved previous `analyze.py`, its fitting backend and
+the referenced reduction products; cloning this repository alone does not supply
+those science inputs. The reusable `efospec.host_spatial` module is independent
+of that target-specific adapter.
+
+- `efospec.host_spatial.line_profile` excludes neighbouring line wings, requires
+  usable continuum on both sides of the connected blend, and propagates the
+  full linear-continuum coefficient covariance into each spatial sum.
+- Native wavelength tilt and saved masks are retained. Incomplete line windows
+  are flagged, never summed as zero. The optional skill backend fixture and
+  `tests/test_host_spatial.py` check synthetic recovery and uncertainty scaling.
+- Matched boxcars reuse `efospec.nearby_light.extract_aperture`, with strict
+  science/response wavelength support. Simultaneous line fits, continuum trials,
+  profile limits, absorption scenarios and saved background alternatives test
+  the interpretation. Alternative apertures are correlated sensitivity cases.
+- Acquisition astrometry is audited separately; an unsolved spectral registration
+  remains explicit. A selected trace is not a confirmed galaxy nucleus.
+
+See the [7 December spatial review](../history/host-spatial-2026-12-07.md) for
+delivered evidence and limitations. The installed skill remains in the user's
+agent configuration; no skill definitions are bundled in this repository.
