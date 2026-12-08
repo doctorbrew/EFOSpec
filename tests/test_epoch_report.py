@@ -620,6 +620,8 @@ def test_manual_recovery_does_not_collapse_unresolved_issues(epoch_page,monkeypa
     project,root,product=epoch_page
     parent=root/'nightly/revision-1/reduction/run.json'
     original=json.loads(parent.read_text())
+    original['review_counts_errors'] = [dict(raw='/raw/ambiguous.fits',
+        object='Recovered', error='Original count extraction failed')]
     if remaining:
         original['errors'].append(dict(path='/raw/unresolved.fits',object='Still unresolved',
             code='background_support_required',error='Insufficient background'))
@@ -665,3 +667,18 @@ def test_manual_flux_recovery_uses_sorted_regular_cards_with_local_warning(epoch
     assert 'absolute flux and host subtraction remain unvalidated' in card
     assert 'full-spectrum' in card
     assert 'Checked manual recovery' not in spectra
+
+
+@pytest.mark.parametrize('status', ['EXPERIMENTAL', 'PROVISIONAL'])
+def test_flux_warning_is_visible_without_relabelling_wavelengths(epoch_page, status):
+    from efospec.epoch_report import EpochPage
+    _, root, _ = epoch_page
+    run = root/'nightly/revision-1/reduction'
+    manifest = json.loads((run/'run.json').read_text())
+    result = manifest['results'][0]
+    result.update(status=status, flux_warning='Cross-standard scale differs by a factor of 1.77.')
+    page = EpochPage(root)
+    rendered = page.spectra(run, manifest)
+    assert 'Cross-standard scale differs by a factor of 1.77.' in rendered
+    assert 'qc-status-bad' in rendered
+    assert 'Provisional: wavelength unvalidated' not in rendered

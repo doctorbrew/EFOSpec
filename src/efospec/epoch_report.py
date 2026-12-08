@@ -199,6 +199,9 @@ class EpochPage:
                 notes.append(warning)
                 if result.get('interpretation'):
                     notes.append(result['interpretation'])
+            elif result.get('flux_warning'):
+                issues.append('Flux calibration warning')
+                notes.append(result['flux_warning'])
             for prefix, warnings in [
                     ('Wavelength warning', result.get('sky_flexure', {}).get('warnings', [])),
                     ('Response standard wavelength warning', result.get('sensitivity', {}).get(
@@ -944,8 +947,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     if state.get('lightcurves', {}).get('error'):
         issues += '<p class="qc-status-bad">'+_text(state['lightcurves']['error'])+'</p>'
     if manuals:
-        unresolved=(any(x.get('path') not in recovered for x in run.get('errors',[]))
-                    or run.get('skipped') or run.get('review_counts_errors'))
+        unresolved=(any(x.get('path') not in flux_available for x in run.get('errors',[]))
+                    or run.get('skipped')
+                    or any(x.get('raw',x.get('path')) not in flux_available
+                           for x in run.get('review_counts_errors',[])))
         if not unresolved:
             issues='<details><summary>Original nightly failures and diagnostic evidence</summary>'+issues+'</details>'
         issues='<p>Selected recovery products and their calibration warnings are listed in Spectra and the observing log.</p>'+issues

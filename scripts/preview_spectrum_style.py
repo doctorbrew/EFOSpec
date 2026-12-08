@@ -106,6 +106,8 @@ def draw_spectrum(ax, result, wave, bands, comparison=None, legacy_data=None, te
     for spine in ax.spines.values():
         spine.set_visible(True)
     suffix=' / Provisional wavelengths' if result.get('status')=='PROVISIONAL' else ''
+    if result.get('flux_warning') and result.get('status')!='PROVISIONAL':
+        suffix=' / Flux-scale warning'
     if result.get('flux_policy') == 'provisional_offnight_standard':
         suffix='\nProvisional flux: off-night standard ('+result['sensitivity']['night']+')'
     ax.set_title(rf"{display_label} (EFOSC2 / {result['grism']} $\cdot$ {result['exptime_s']:.0f}\,s)"+suffix,
