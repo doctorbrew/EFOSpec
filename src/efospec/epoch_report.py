@@ -174,6 +174,13 @@ class EpochPage:
                         ('uncorrected_ascii','Before telluric ASCII','_before_telluric'),
                         ('product','After telluric FITS','_after_telluric'),('ascii','After telluric ASCII','_after_telluric')])
             notes, issues = [], []
+            if run.get('method') == 'native_raw_calibration_manual_recovery':
+                issues.append('Manual background recovery; absolute flux and host subtraction remain unvalidated')
+                notes.append('Explicit two-sided background refitted on native pixels; original attempts remain in the archive.')
+                if run.get('validation_policy') == 'full-spectrum':
+                    notes.append('Wavelength acceptance: full-spectrum sky correlation and regional checks; 6363 Angstrom is not independently certified.')
+                elif run.get('validation_policy') == 'two-anchor':
+                    notes.append('Wavelength acceptance: 5577/6300 anchors; 6363 Angstrom is diagnostic only.')
             if result.get('date_obs'):
                 notes.append(str(result['date_obs'])+' UTC')
             target = result.get('target', {})
@@ -920,12 +927,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
             continue
         if manual_run.get('review_counts'):
             spectra+='<h3>New manual count extraction — retained for review</h3><p>Background refitted on native pixels. Wavelength acceptance remains unresolved; no calibrated flux or telluric correction is claimed.</p>'
-        else:spectra+='<h3>Checked manual recovery — retained for review</h3><p>Native PypeIt extraction with explicit two-sided background and passing wavelength checks. Original attempts remain listed separately; absolute flux and host subtraction remain unvalidated.</p>'
-        if manual_run.get('validation_policy')=='two-anchor':
-            spectra+='<p>Wavelength acceptance: 5577 and 6300 Å quality and agreement checks. The 6363 Å line is diagnostic only; its measured discrepancy is retained in the sky-check download.</p>'
-        if manual_run.get('validation_policy')=='full-spectrum':
-            spectra+='<p>Wavelength acceptance: full-sky template correlation with peak-quality, coverage and three regional residual checks. The 6363 Å line is not independently certified. The correction and quality evidence are retained in the sky-check download.</p>'
-        spectra+=page.spectra(manual_path,manual_run,id_prefix=f'manual-{j}-spectrum')
+            spectra+=page.spectra(manual_path,dict(manual_run,results=[]),id_prefix=f'manual-{j}-spectrum')
+        spectrum_entries+=page.spectra(manual_path,dict(manual_run,review_counts=[]),
+            id_prefix=f'manual-{j}-spectrum',entries=True)
     if rescue:
         # Use the ordinary source cards. Scientific status stays beside each
         # product; storage in a rescue directory does not define a page section.

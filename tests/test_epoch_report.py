@@ -643,3 +643,25 @@ def test_summary_counts_manual_recovery_once_and_separates_standards():
     text=reduction_summary(run,[('manual',dict(results=[science]))],dict(results=[science]))
     assert text=='1 science spectra (1 manually recovered) · 1 standard spectra · 1 standards need review'
     assert 'failed' not in text and 'provisional' not in text
+
+
+def test_manual_flux_recovery_uses_sorted_regular_cards_with_local_warning(epoch_page, monkeypatch):
+    import efospec.manual_recovery_report as selections
+    project, root, _ = epoch_page
+    parent = root/'nightly/revision-1/reduction/run.json'
+    original = json.loads(parent.read_text())
+    folder = root/'nightly/revision-1/QC/recovery'
+    recovered = dict(method='native_raw_calibration_manual_recovery', validation_policy='full-spectrum',
+        results=[dict(original['results'][0], raw='/raw/ambiguous.fits', object='AT recovered')],
+        errors=[], skipped=[])
+    save(folder/'run.json', recovered)
+    monkeypatch.setattr(selections, 'selected_manual_recoveries', lambda run: [(folder, recovered)])
+    build_epoch_page('2026-10-28', project)
+    html = (root/'index.html').read_text()
+    spectra = html.split('<section class="target" id="spectra">')[1].split('</section>')[0]
+    assert spectra.index('AT recovered') < spectra.index('SN &lt;test&gt;')
+    card = spectra.split('id="manual-0-spectrum-0"')[1].split('</article>')[0]
+    assert 'qc-status-bad' in card
+    assert 'absolute flux and host subtraction remain unvalidated' in card
+    assert 'full-spectrum' in card
+    assert 'Checked manual recovery' not in spectra
