@@ -71,12 +71,16 @@ Calibration-association warnings can still give `incomplete`/exit 1 even when
 every selected file is downloaded. Downloading does not rerun reduction.
 See [late-upload checks and diff records](docs/guides/epoch-workflow.md#check-for-late-archive-uploads).
 
-For failed native extractions, `efospec recover-exposure` runs bounded background
-trials from an inspected recipe, compares common withheld pixels and records flux
-sensitivity. `efospec select-recovery` explicitly adopts a verified trial for the
-nightly report while preserving earlier reductions. `recover-calibration` accepts
-a verified native arc template; `check-standard-transfer` measures cross-standard
-flux differences without rescaling products. See the [recovery workflow](docs/guides/recovery-workflow.md).
+Normal nightly reductions automatically retry eligible failed backgrounds with
+nearby two-sided linear/quadratic fits. If that still fails, a previously selected,
+hash-verified recipe for the exact raw exposure can be replayed automatically.
+Successful defaults stay unchanged; retries retain the original failure and must
+pass the existing extraction, wavelength and same-night response checks.
+
+For explicit review, use `efospec compare-background-extractions` and
+`efospec use-extraction-in-report`. `refit-arc-from-template` rebuilds an arc fit;
+`check-standard-flux-scale` diagnoses differences between standards. The earlier
+command names remain aliases. See the [recovery workflow](docs/guides/recovery-workflow.md).
 
 For bounded response extrapolation and wider wavelength experiments, use
 [`efospec coverage-review`](docs/guides/reduction-cookbook.md#review-wider-spectral-coverage).

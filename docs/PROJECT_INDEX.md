@@ -43,7 +43,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Maintain legacy IRAF installation | [Legacy guide](legacy/legacy-installation.md) |
 | Diagnose the reported 29 October legacy arc/SPEC_RES crash | [2 December investigation](history/legacy-arc-identification-2026-12-02.md) |
 | Recover failed arc matching and inspect identification plots | [Wavelength recovery](guides/wavelength-recovery.md) |
-| Recover failed extractions with bounded trials and explicit selection | [Recovery workflow](guides/recovery-workflow.md), [8 December evidence](history/recovery-workflow-2026-12-08.md) |
+| Automatically retry failed backgrounds or compare explicit extraction trials | [Recovery workflow](guides/recovery-workflow.md), [8 December evidence](history/recovery-workflow-2026-12-08.md) |
 | Apply explicitly labelled off-night backup flux calibration | [Backup flux calibration](guides/wavelength-recovery.md#backup-flux-calibration-with-an-off-night-standard) |
 
 The active package lives in `src/efospec/`. `trunk/` is an independent preserved

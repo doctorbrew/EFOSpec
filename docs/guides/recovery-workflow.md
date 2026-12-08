@@ -1,6 +1,28 @@
 # Recover failed native exposures
 
-**Delivered:** bounded background trials, explicit report selection, verified native arc-template input, and cross-standard flux diagnostics. These commands create new dated outputs; they do not overwrite raw files, accepted spectra or earlier trials. They are opt-in, not an automatic retry of every failed exposure.
+**Delivered:** automatic failure-only background retries in normal nightly reduction, plus explicit commands for inspecting alternatives, selecting report products, refitting an arc and checking standard-star flux scales. Outputs remain in new dated revisions.
+
+## Automatic fallback during nightly reduction
+
+Run the usual `python scripts/reduce_epoch.py YYYY-MM-DD`. No recovery command is needed for eligible failures:
+
+1. Run the default source finding, wavelength checks and background selection.
+2. If the final automatic background selector fails, try the nearest two-sided bands: prefer 30 pixels, allow narrowing to 15, retain the same source aperture and neighbour exclusions. Compare spatial degrees 1 and 2 on identical interleaved withheld pixels. Refit the winning eligible model with all supported samples and continue through the usual extraction gates. If geometry still leaves insufficient room, the existing calibrated-window expansion repeats this process in a wider window.
+3. If source/background extraction still fails, look for a previously selected, checksum-verified recovery recipe for **this exact raw exposure and setup**, under this night's `nightly/*/QC/manual-recovery-selection.json`. Retry it once on freshly calibrated pixels. Conflicting recipes, changed files, provisional products or missing positive-source evidence prevent adoption. An explicitly supplied reviewed recipe takes precedence and is never replaced by automatic lookup.
+4. Continue counts, same-night response selection and flux export through their existing checks. A successful retry enters the regular nightly products automatically; its source card is marked **Automatic background recovery; review required**. The first failure remains in `background-retry.json` or `automatic-recovery.json`, alongside the retry provenance. Failed retries remain failures with both reasons recorded.
+
+A successful default is not rerun. Missing/ambiguous sources without reviewed geometry, missing calibrations or responses, and wavelength validation failures are not bypassed by background retries. The existing wavelength-failure path still retains review counts without promoting them to validated flux. This fallback does not automatically select an off-night arc template or rescale discrepant standards.
+
+## Explicit command names
+
+| Command | Purpose | Compatibility alias |
+| --- | --- | --- |
+| `compare-background-extractions` | Extract and compare background alternatives for one failed raw exposure | `recover-exposure` |
+| `use-extraction-in-report` | Select one checked trial for the nightly report and future exact-exposure retry | `select-recovery` |
+| `refit-arc-from-template` | Refit the current raw arc using a verified native template | `recover-calibration` |
+| `check-standard-flux-scale` | Compare independently observed standard-star flux scales | `check-standard-transfer` |
+
+The original names remain working aliases. These manual tools create fresh output directories and retain earlier trials.
 
 ## Background recovery
 
@@ -15,7 +37,7 @@ conda activate efospec
 run_dir=runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/reduction
 recovery_dir=runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/alfk-reviewed-trials
 
-efospec recover-exposure "$run_dir" \
+efospec compare-background-extractions "$run_dir" \
   --raw EFOSC.2026-12-08T01:01:04.304.fits \
   --recipe runs/2026-12-07/efospec/diagnostics/rereduction-20261208/AT2026alfk-near-degree1-recipe.json \
   --output "$recovery_dir" --degrees 1 2 --offsets 0
@@ -33,7 +55,7 @@ Inspect the recommendation and alternatives. Render the desired trial with the e
 
 ```sh
 python scripts/preview_spectrum_style.py --run "$recovery_dir/trials/001" --no-legacy
-efospec select-recovery "$recovery_dir" --trial 001
+efospec use-extraction-in-report "$recovery_dir" --trial 001
 python scripts/build_epoch_fieldnotes.py 2026-12-07
 ```
 
@@ -42,7 +64,7 @@ Selection rechecks raw-exposure identity, input/product hashes and wavelength ac
 ## Recover a raw arc with a native template
 
 ```sh
-efospec recover-calibration "$run_dir" \
+efospec refit-arc-from-template "$run_dir" \
   --raw EFOSC.2026-12-08T00:47:18.688.fits \
   --template runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/extractions/EFOSC.2026-12-04T01:37:05.191/calibration \
   --output runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/gr11-template-recovery
@@ -55,7 +77,7 @@ The fresh `calibration/` directory can be passed to an existing native reducer's
 ## Check flux transfer between standards
 
 ```sh
-efospec check-standard-transfer \
+efospec check-standard-flux-scale \
   runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/standard-recovery-20261208 \
   --output runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/standard-transfer-review
 ```
