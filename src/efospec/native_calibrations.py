@@ -57,7 +57,29 @@ def validate_associations(frame, associations):
     return files
 
 
-def build_calibrations(frame, associations, output):
+def load_arc_template(directory, setup):
+    """Use a complete, exact-setup native group only as line-identification seeds."""
+    from pypeit.wavecalib import WaveCalib
+    directory = Path(directory).resolve()
+    bundle = load_calibrations(directory)
+    if bundle['record']['setup'] != setup:
+        raise ValueError('Arc template setup differs from the requested exposure')
+    files = list((directory/'Calibrations').glob('WaveCalib_*.fits'))
+    if len(files) != 1:
+        raise ValueError('Arc template must contain one native WaveCalib file')
+    relative = str(files[0].relative_to(directory))
+    if bundle['record']['processed_files'].get(relative) != sha256(files[0]):
+        raise ValueError('Arc template WaveCalib is not hash-bound')
+    wavecal = WaveCalib.from_file(files[0])
+    if len(wavecal.wv_fits) != 1 or wavecal.arc_spectra.ndim != 2 or wavecal.arc_spectra.shape[1] != 1:
+        raise ValueError('Arc template must describe one long slit')
+    provenance = dict(directory=str(directory), manifest_sha256=sha256(directory/'calibration.json'),
+                      wavecalib_path=str(files[0]), wavecalib_sha256=sha256(files[0]),
+                      purpose='Identification seeds only; refit current arc with unchanged physical and held-out gates')
+    return (wavecal.wv_fits[0], wavecal.arc_spectra[:, 0]), provenance
+
+
+def build_calibrations(frame, associations, output, *, arc_template=None):
     from pypeit import __version__
     from pypeit.metadata import PypeItMetaData
     from pypeit.calibrations import Calibrations
@@ -67,6 +89,7 @@ def build_calibrations(frame, associations, output):
     if __version__!='3.0.0':
         raise ValueError('native calibration is tested with PypeIt 3.0.0')
     files=validate_associations(frame,associations)
+    template, template_provenance = load_arc_template(arc_template, frame['setup']) if arc_template is not None else (None, None)
     from .detector_units import gain_e_per_adu
     output=Path(output).resolve()
     output.mkdir(parents=True,exist_ok=False)
@@ -76,6 +99,8 @@ def build_calibrations(frame, associations, output):
             'gain_convention':'ESO CONAD; reciprocal ESO GAIN if CONAD absent',
             'raw_inputs':{p:sha256(Path(p)) for p in files},
             'associations':{role:associations[role] for role in ('bias','flat','arc')}}
+    if template_provenance is not None:
+        record['arc_template'] = template_provenance
     (output/'calibration.json').write_text(json.dumps(record,indent=2)+'\n')
     try:
         instrument=EFOSpecEFOSC2Spectrograph()
@@ -121,9 +146,12 @@ def build_calibrations(frame, associations, output):
             output/'wavelength-diagnostics',
             primary=identify_spectrum if frame['setup']['grism']=='Gr13' else None,
             fwhm=fwhm,filter_name=frame['setup']['filter'],
-            nonlinear_counts=float(builder.nonlinear_counts))
+            nonlinear_counts=float(builder.nonlinear_counts),
+            **({'template':template} if template is not None else {}))
         fit.spat_id=int(cal.slits.spat_id[0]);fit.fwhm=fwhm
         qa['arc_extraction_half_width_spatial_pixels']=arc_radius
+        if template_provenance is not None:
+            qa['template_provenance'] = template_provenance
         wavecal=WaveCalib(wv_fits=np.array([fit],dtype=object),fwhm_map=fwhm_map,
             nslits=1,spat_ids=cal.slits.spat_id,PYP_SPEC=instrument.name,
             strpar=json.dumps(par['calibrations']['wavelengths'].data),
@@ -150,6 +178,10 @@ def build_calibrations(frame, associations, output):
             wavelength_map_sha256=sha256(output/'wavelength-map.npz'))
         if any(sha256(Path(p))!=digest for p,digest in record['raw_inputs'].items()):
             raise ValueError('raw calibration input changed while processing')
+        if template_provenance is not None:
+            _, checked = load_arc_template(arc_template, frame['setup'])
+            if checked != template_provenance:
+                raise ValueError('Arc template changed during calibration recovery')
         return {'calibrations':cal,'parameters':par,'instrument':instrument,
                 'wavevac':wavevac,'slitmask':slitmask,'record':record,'directory':output}
     except Exception as exc:
