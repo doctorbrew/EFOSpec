@@ -954,6 +954,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     for j,(saved_path,saved_run) in enumerate(retained):
         spectrum_entries+=page.spectra(saved_path,saved_run,id_prefix=f'retained-{j}-spectrum',entries=True)
     spectra=''.join(html for _,html in sorted(spectrum_entries,key=lambda item:item[0]))+spectra
+    from .nightly_collage import render_daily_collage
+    spectra = render_daily_collage(page, revision, spectrum_entries,
+                                   plot_python=state.get('plot_python')) + spectra
     issues=page.problems(run,revision/'reduction')
     if state.get('lightcurves', {}).get('error'):
         issues += '<p class="qc-status-bad">'+_text(state['lightcurves']['error'])+'</p>'

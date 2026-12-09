@@ -22,6 +22,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Find CLI options | [Command reference](../EFOSPEC.md) |
 | Download, reduce, publish and locate nightly outputs | [Epoch workflow](guides/epoch-workflow.md) |
 | Finish a spectrum, apply provisional flux and keep earlier spectra in the nightly HTML | [Reduction cookbook](guides/reduction-cookbook.md) |
+| View or download all nightly spectra in one collage | [Daily spectrum collage](guides/epoch-workflow.md#daily-spectrum-collage) |
 | Package public/private spectra for WISeREP | [Delivery guide](guides/wiserep-delivery.md) |
 | Share a clean spectrum ZIP from the nightly log or a prepared folder | [Collaborator sharing](guides/spectrum-downloads.md) |
 | Copy and edit the nightly ePESSTO+ TNS AstroNote draft | [Nightly report draft](guides/epoch-workflow.md#copy-a-tns-astronote-draft) |

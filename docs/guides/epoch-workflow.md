@@ -15,6 +15,32 @@ efospec night 2026-10-28
 python scripts/reduce_epoch.py 2026-10-28
 ```
 
+### Daily spectrum collage
+
+Every full nightly report rebuild also composes one dated spectrum collage from
+its selected source cards, including unchanged retained exposures, review counts
+and explicit placeholders for missing spectra. Superseded attempts shown only in
+archive details are excluded. The **Spectra** section provides a preview and
+single-page PDF plus 300-dpi JPG downloads.
+
+The collage reuses saved raster spectrum panels, keeping their axes, flux scales
+and red warning notices; it does not re-extract, normalize or recalibrate data.
+Files live inside the selected revision at
+`runs/DATE/efospec/nightly/REVISION/collages/CONTENT_HASH/SpectraCollage_DATE.*`.
+A changed selection creates a new content folder; unchanged selections reuse the
+existing pair. Individual plots and earlier collages remain available.
+Rendering uses the revision's `plot_python` environment when configured, otherwise
+the current Python. A rendering failure appears in the report warnings and leaves
+the individual source cards available.
+
+Rebuild from saved results without running reduction:
+
+```sh
+python -m efospec.epoch_report 2026-12-08
+```
+
+### Separate stages
+
 To inspect each stage separately:
 
 ```sh

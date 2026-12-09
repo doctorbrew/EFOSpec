@@ -50,10 +50,14 @@ def test_unchanged_spectrum_stays_visible_across_successive_reports(night):
     html = Path(report['path']).read_text()
     assert 'href="#retained-0-spectrum-0"' in html and 'id="retained-0-spectrum-0"' in html
     assert 'download="old.fits"' in html and 'download="old.asci"' in html
-    assert report['embedded_figures'] == 3
+    assert report['embedded_figures'] == 4
     assert 'Outside selected targets' not in html
     assert 'Unchanged spectra and status from' not in html
     assert not report['warnings']
+    collage = json.loads(next((new/'collages').glob('*/*.json')).read_text())
+    assert len(collage['panels']) == 1
+    assert collage['panels'][0]['title'].startswith('Old target')
+    assert collage['panels'][0]['image'] is not None
     third = root/'nightly/20261126T030000Z-next'
     for name in ('night.json', 'observing-log.json', 'reduction/run.json'):
         save(third/name, json.loads((new/name).read_text()))
@@ -61,7 +65,7 @@ def test_unchanged_spectrum_stays_visible_across_successive_reports(night):
     report = build_epoch_page('2026-11-25', project)
     html = Path(report['path']).read_text()
     assert html.count('id="retained-0-spectrum-0"') == 1
-    assert report['embedded_figures'] == 3
+    assert report['embedded_figures'] == 4
     assert all(sha256(p) == h for p, h in before.items())
 
 
@@ -84,6 +88,8 @@ def test_changed_or_retried_exposure_does_not_reuse_older_success(night, change)
     assert 'id="retained-0-spectrum-0"' not in html
     if change == 'failure':
         assert 'id="spectrum-errors-0"' in html
+        collage = json.loads(next((new/'collages').glob('*/*.json')).read_text())
+        assert len(collage['panels']) == 1 and collage['panels'][0]['image'] is None
     if change in ('raw', 'product', 'inventory'):
         assert report['warnings']
 
@@ -108,7 +114,7 @@ def test_count_only_products_keep_review_status(night):
 def test_historical_view_excludes_later_products(night):
     project, root, old, new, raw, product = night
     report = build_epoch_page('2026-11-25', project, revision_dir=old)
-    assert report['embedded_figures'] == 3
+    assert report['embedded_figures'] == 4
     assert 'retained-0-spectrum' not in Path(report['path']).read_text()
 
 

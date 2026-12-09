@@ -195,7 +195,7 @@ def test_single_file_keeps_assets_local_and_only_explicit_reference_links(epoch_
     before = {p:sha256(p) for p in root.rglob('*') if p.is_file()}
     result = build_epoch_page('2026-10-28', project)
     html = (root/'index-portable.html').read_text();assets = Assets(html)
-    assert result['embedded_figures']==3 and result['warnings']==[]
+    assert result['embedded_figures']==4 and result['warnings']==[]
     assert 'SN &lt;test&gt;' in html and 'Target identity unverified' in html
     assert 'source_selection_required' in html and 'archive/initial-reduction' not in html
     assert 'No earlier reductions.' in html
@@ -237,7 +237,9 @@ def test_stale_plot_hash_is_never_shown_as_current_spectrum(epoch_page):
     project, root, product = epoch_page
     product.write_bytes(b'changed reduction')
     result = build_epoch_page('2026-10-28', project)
-    assert result['embedded_figures']==0
+    assert result['embedded_figures']==1  # Collage contains missing-spectrum placeholders.
+    collage = next((root/'nightly/revision-1/collages').glob('*/*.json'))
+    assert all(p['image'] is None for p in json.loads(collage.read_text())['panels'])
     assert 'figure unavailable' in (root/'index.html').read_text()
 
 
@@ -343,7 +345,7 @@ def test_source_profiles_have_a_separate_full_width_card(epoch_page):
         Image.new('RGB', (40, 10), 'white').save(packet/f'FitQC_AT2026agzp_{kind}.jpg')
     result = build_epoch_page('2026-10-28', project)
     html = (root/'index.html').read_text()
-    assert result['embedded_figures'] == 8
+    assert result['embedded_figures'] == 9
     labels = ['2D Spectrum', 'Sky-subtracted 2D spectrum',
               'Spatial Profile and Trace Identification', 'Acquisition 1', 'Acquisition 2']
     positions = [html.index('<figcaption>AT2026agzp / '+label) for label in labels]
@@ -418,8 +420,9 @@ def test_copied_page_works_offline_with_zoom_navigation_and_download(epoch_page,
         browser = pw.chromium.launch()
         context = browser.new_context(offline=True, accept_downloads=True)
         page = context.new_page();page.goto(standalone.as_uri())
+        page.locator('.daily-collage summary').click()
         page.locator('.enlarge').first.scroll_into_view_if_needed()
-        page.wait_for_function('Array.from(document.querySelectorAll(".enlarge img")).every(i => i.complete && i.naturalWidth > 0)')
+        page.wait_for_function('(() => { const i = document.querySelector(".enlarge img"); return i.complete && i.naturalWidth > 0; })()')
         page.locator('.enlarge').first.click()
         assert page.locator('dialog').is_visible()
         with page.expect_download() as figure_download:
@@ -508,11 +511,11 @@ def test_local_background_geometry_is_not_reported_as_a_successful_reduction(epo
     save(directory.parent/'local-background.json',record)
     result=build_epoch_page('2026-10-28',project)
     html=(root/'index.html').read_text()
-    assert result['embedded_figures']==4
+    assert result['embedded_figures']==5
     assert 'Geometry checks only' in html and 'Insufficient two-sided space' in html
     image.write_bytes(b'changed')
     result=build_epoch_page('2026-10-28',project)
-    assert result['embedded_figures']==3
+    assert result['embedded_figures']==4
     assert any('figure is missing or changed' in warning for warning in result['warnings'])
     record['parent_manifest_sha256']='b'*64
     save(directory.parent/'local-background.json',record)
