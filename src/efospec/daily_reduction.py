@@ -166,8 +166,15 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         run['results'].append(row)
 
     review_root = output/'wavelength-review'
+    from .progress import workflow_event
+    exposure_index = 0
+    retained_raws = {row['raw'] for row in run.get('reused_exposures', [])}
+    exposure_total = sum(frame['path'] not in retained_raws for frame in selected.values())
     for frame in sorted(selected.values(), key=lambda f:(f['role']!='standard_candidate',f['metadata']['MJD-OBS'])):
         from .progress import progress
+        exposure_index += 1
+        workflow_event('exposure_start', index=exposure_index, total=exposure_total,
+                       object=frame['metadata']['OBJECT'], raw=frame['path'])
         progress(f"Exposure {frame['metadata']['OBJECT']}: {frame['path']}")
         route, issue = nightly_route(frame['setup'])
         state = dict(raw=frame['path'], object=frame['metadata']['OBJECT'], setup=frame['setup'],
@@ -179,6 +186,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                 stage='native_calibration', reason=issue))
             state.update(status='not_implemented', pending_checks=[issue])
             save_json(output/'run.json', run)
+            workflow_event('exposure_end', status=state['status'], pending=state['pending_checks'])
             continue
         directory = review_root/'exposures'/Path(frame['path']).stem; directory.mkdir(parents=True)
         stage = 'native_extraction'
@@ -200,8 +208,11 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     directory = directory/'arc-only-review'
                     directory.mkdir()
                     prepared = extract(frame, directory, arc_only_review=True)
+                workflow_event('exposure_step', step='Trace, background and extraction',
+                               detail='review counts only' if wavelength_error else None)
                 stage = 'counts_export'
                 counts, spectra = export_counts(prepared, directory)
+                workflow_event('exposure_step', step='Counts export')
                 prepared['engine']['objects']['primary'] = spectra
                 counts.update(role=frame['role'], route=route, pending_checks=[],
                               flux_response={'status':'not_applied','independent_flux_validation':False})
@@ -223,15 +234,18 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     run['standards'].append(entry)
                     if fit['status'] != 'response_built_unvalidated':
                         raise ValueError(fit.get('error',fit['status']))
+                    workflow_event('exposure_step', step='Standard response fit', detail='unvalidated')
                     fitted.append(entry); objects[frame['path']] = spectra[0]
                 stage = 'response_selection'
                 chosen = select_response(frame, fitted)
+                workflow_event('exposure_step', step='Same-night response selection')
                 counts['selected_response'] = chosen['fit']['response']
                 if counts['pending_checks']:
                     continue
                 stage = 'flux_export'
                 deliver(frame, prepared, chosen)
                 state.update(stage='flux_export', status='flux_calibrated_experimental')
+                workflow_event('exposure_step', step='Flux export', detail='experimental')
             except Exception as exc:
                 failure(frame, stage, exc, directory)
                 state.update(stage=stage, status='failed' if counts is None else 'counts_extracted')
@@ -250,6 +264,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                         run['review_counts'].append(counts)
                     save_json(directory/'extraction.json', counts)
                 save_json(output/'run.json', run)
+                workflow_event('exposure_end', status=state['status'], pending=state['pending_checks'])
         save_json(output/'run.json', run)
         progress(f"Exposure {state['object']}: {state['status']}; {state.get('product','no product')}")
 

@@ -14,6 +14,13 @@ def progress(message):
     print(f'[{datetime.now(timezone.utc).isoformat()}] {message}', file=sys.stderr, flush=True)
 
 
+def workflow_event(kind, **details):
+    """Send presentation-only lifecycle events through the existing log stream."""
+    if os.environ.get('EFOSPEC_COMPACT_EPOCH') == '1':
+        import json
+        print('@EFOSPEC '+json.dumps(dict(kind=kind, **details)), file=sys.stderr, flush=True)
+
+
 class Tee:
     def __init__(self, terminal, log):
         self.terminal, self.log = terminal, log
@@ -27,9 +34,10 @@ class Tee:
 
 
 @contextmanager
-def diagnostic_tee(log):
+def diagnostic_tee(log, *, terminal=None):
     """Keep Python diagnostics in their original files and forward them upstream."""
-    with redirect_stdout(Tee(sys.stderr, log)), redirect_stderr(Tee(sys.stderr, log)):
+    terminal = sys.stderr if terminal is None else terminal
+    with redirect_stdout(Tee(terminal, log)), redirect_stderr(Tee(terminal, log)):
         yield
 
 
@@ -87,13 +95,38 @@ def unique_log(directory, name):
     return path.open('x')
 
 
-def supervised(command, arguments, *, project_root=None):
+class UpdatingLineLog:
+    """Keep the last version of a carriage-return line, across pipe chunks."""
+    def __init__(self, log):
+        self.log = log
+        self.pending = b''
+
+    def write(self, data):
+        lines = (self.pending + data).split(b'\n')
+        for line in lines[:-1]:
+            self.log.write(line.rsplit(b'\r', 1)[-1] + b'\n')
+        self.pending = lines[-1].rsplit(b'\r', 1)[-1]
+
+    def flush(self):
+        if self.pending:
+            self.log.write(self.pending + b'\n')
+            self.pending = b''
+
+
+def supervised(command, arguments, *, project_root=None, epoch=False):
     """CLI supervisor: capture both file descriptors, including native children."""
     import re
     import json
     import uuid
     from datetime import date
     args=list(arguments)
+    # Match argparse's accepted abbreviations too, keeping JSON stdout clean.
+    json_download = any(arg in {'--json', '--jso', '--js', '--j'} for arg in args)
+    human_download = bool(args and args[0] == 'download' and not json_download)
+    verbose = any(arg.startswith('--') and '--verbose'.startswith(arg) for arg in args)
+    help_requested = any(arg == '-h' or (arg.startswith('--') and '--help'.startswith(arg)) for arg in args)
+    compact_epoch = epoch and not verbose and not help_requested
+    human_output = human_download or compact_epoch
     project=Path(project_root or '.').resolve()
     explicit_project=next((v.split('=',1)[1] for v in args if v.startswith('--project-root=')),None)
     if '--project-root' in args:explicit_project=args[args.index('--project-root')+1]
@@ -117,11 +150,35 @@ def supervised(command, arguments, *, project_root=None):
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     path=directory/f'{night or "development"}-terminal-{stamp}-{uuid.uuid4().hex[:6]}.log'
     env=dict(os.environ,PYTHONUNBUFFERED='1',EFOSPEC_TRANSCRIPT_ACTIVE='1')
+    if human_download:
+        env['EFOSPEC_DOWNLOAD_TTY'] = '1' if os.isatty(1) else '0'
+    if compact_epoch:
+        env['EFOSPEC_COMPACT_EPOCH'] = '1'
+    else:
+        env.pop('EFOSPEC_COMPACT_EPOCH', None)
     env['PYTHONPATH']=str(Path(__file__).resolve().parents[1])+os.pathsep+env.get('PYTHONPATH','')
     with path.open('xb',buffering=0) as log:
+        updating_log = UpdatingLineLog(log) if human_download else None
+        display = None
+        if compact_epoch:
+            from .epoch_display import EpochDisplay
+            display = EpochDisplay(night)
         def message(value):
             value=(f'[{datetime.now(timezone.utc).isoformat()}] {value}\n').encode()
-            log.write(value);os.write(2,value)
+            log.write(value)
+            if not human_output:
+                os.write(2,value)
+        def forward(descriptor, data):
+            if updating_log and descriptor == 1:
+                updating_log.write(data)
+            else:
+                log.write(data)
+            if display:
+                display.feed(descriptor, data)
+            else:
+                view=memoryview(data)
+                while view:
+                    n=os.write(descriptor,view);view=view[n:]
         message(f'Transcript {path}; command {json.dumps(command)}')
         start=time.monotonic()
         process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
@@ -134,13 +191,12 @@ def supervised(command, arguments, *, project_root=None):
                     for key,_ in selector.select(timeout=1):
                         data=os.read(key.fd,65536)
                         if not data:selector.unregister(key.fileobj);continue
-                        log.write(data)
-                        view=memoryview(data)
-                        while view:
-                            n=os.write(key.data,view);view=view[n:]
-                    if time.monotonic()-last>=30:
+                        forward(key.data, data)
+                    if not human_output and time.monotonic()-last>=30:
                         message(f'Invocation still running; elapsed {time.monotonic()-start:.0f} s')
                         last=time.monotonic()
+                    if display:
+                        display.heartbeat()
             code=process.wait()
         except KeyboardInterrupt:
             # Interactive commands may handle SIGINT and shut down successfully.
@@ -152,10 +208,7 @@ def supervised(command, arguments, *, project_root=None):
                 process.kill();remaining=process.communicate()
             for descriptor,data in zip((1,2),remaining):
                 if data:
-                    log.write(data)
-                    view=memoryview(data)
-                    while view:
-                        n=os.write(descriptor,view);view=view[n:]
+                    forward(descriptor, data)
             code=process.returncode
             message('Interrupt forwarded to worker')
         except BaseException:
@@ -166,7 +219,17 @@ def supervised(command, arguments, *, project_root=None):
             raise
         finally:
             process.stdout.close();process.stderr.close()
+            if updating_log:
+                updating_log.flush()
+            if display:
+                display.flush()
         message(f'Exit {code}; elapsed {time.monotonic()-start:.1f} s')
+        if human_output:
+            footer = (f'Transcript: {path}\nElapsed:    {time.monotonic()-start:.1f} s\n'
+                      f'Exit code:  {code}\n').encode()
+            log.write(footer)
+            if not display:
+                os.write(1, footer)
     if night and code == 0:
         pointer=directory.parent/'nightly/current.json'
         if pointer.exists():
@@ -186,9 +249,14 @@ def supervised(command, arguments, *, project_root=None):
                     # Package only after the scientific invocation transcript is final.
                     # Report assembly has its own live log, not an incomplete download.
                     assembly=revision/'logs'/(path.stem+'-report-assembly.txt')
-                    with assembly.open('x') as stream, diagnostic_tee(stream):
+                    with assembly.open('x') as stream, diagnostic_tee(stream, terminal=display.as_stream() if display else None):
                         from .epoch_report import build_epoch_page
                         progress('Packaging finalized transcript into nightly report')
                         build_epoch_page(night,project,**({'revision_dir':revision} if explicit_revision is not None else {}))
                         progress('Finalized transcript packaged')
+                    if display:
+                        display.flush()
+    if display:
+        display.finish(code)
+        os.write(1, footer)
     return code

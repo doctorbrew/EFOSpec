@@ -283,7 +283,7 @@ def save_manifest(path, value):
 
 def download_night(night, *, output_root='data', programme=None, spectra_only=False,
                    with_calibrations=False, dry_run=False, public_only=False, client=None, progress=None,
-                   connect_timeout=45, read_timeout=90):
+                   connect_timeout=45, read_timeout=90, events=None):
     start, end = night_bounds(night)
     owned = client is None
     client = client or ESOClient(public_only=public_only, connect_timeout=connect_timeout,
@@ -309,6 +309,8 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
         if progress:
             progress(f'Connecting to ESO Archive: {TAP}')
         rows = client.query(night, programme, spectra_only)
+        if events:
+            events('queried', count=len(rows))
         if progress:
             progress(f'ESO Archive query complete: {len(rows)} exposures for {night}.')
         entries = {r['dp_id']: dict(r, relation='night', status='pending') for r in rows}
@@ -362,6 +364,8 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                   'selected': selected, 'files': list(entries.values())}
         if progress:
             progress(f'Checking local FITS identities and checksums for {len(entries)} files.')
+        if events:
+            events('checking', count=len(entries))
         for identifier, entry in entries.items():
             try:
                 existing = inspect_local(entry, root, previous.get(identifier),
@@ -382,12 +386,16 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                 diff['blocked'].append(identifier)
                 if progress:
                     progress(f"{identifier} — blocked: {entry['error']}")
+                if events:
+                    events('blocked', identifier=identifier, error=entry['error'])
         if progress:
             progress(f"Archive/local diff: {len(diff['new'])} new archive IDs; "
                      f"{len(diff['reused'])} verified local files; {len(diff['missing'])} previously listed files missing; "
                      f"{len(diff['to_download'])} to download; {len(diff['blocked'])} blocked; "
                      f"{len(diff['retained'])} prior records retained outside this selection.")
         save_manifest(manifest_path, report)
+        if events:
+            events('planned', diff=diff)
         if not dry_run:
             for index, identifier in enumerate(diff['to_download'], 1):
                 entry = entries[identifier]
@@ -398,6 +406,8 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
                     entry.update(status='failed', error=str(exc) if isinstance(exc, DownloadError)
                                  else 'Local file operation failed; check space and permissions.')
                 save_manifest(manifest_path, report)
+                if events:
+                    events('transferred', index=index, total=len(diff['to_download']), entry=entry)
                 if progress and (index % 10 == 0 or index == len(diff['to_download']) or entry['status'] == 'failed'):
                     detail = f" — {entry['error']}" if entry['status'] == 'failed' else ''
                     progress(f"{index}/{len(diff['to_download'])}: {entry['dp_id']} — "

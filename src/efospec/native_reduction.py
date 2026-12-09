@@ -78,7 +78,7 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
     from .setup_support import nightly_route
     if arc_only_review and (frame['role']!='science' or nightly_route(frame['setup'])[0] != 'optical'):
         raise ValueError('optical arc-only review requires a supported optical science exposure')
-    from .progress import progress
+    from .progress import progress, workflow_event
     progress(f"Calibration: {'build from raw' if cached is None else 'verify and reuse '+str(cached)}; {frame['path']}")
     if cached is None:
         bundle=build_calibrations(frame,associations,directory/'calibration')
@@ -89,10 +89,12 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
                 record['associations'][role]['sha256']!=associations[role]['sha256']
                 for role in ('bias','flat','arc')):
             raise ValueError('cached native group does not match the selected raw associations')
+    workflow_event('exposure_step', step='Calibration', detail='built from raw' if cached is None else 'verified and reused')
     image=process_exposure(frame,bundle)
     from .cosmic_evidence import save_cosmic_evidence
     group=bundle['parameters']['scienceframe'] if frame['role']=='science' else bundle['parameters']['calibrations']['standardframe']
     cosmic=save_cosmic_evidence(image,frame,group['process'],directory/'native')
+    workflow_event('exposure_step', step='Detector processing and cosmic-ray mask')
     if not np.isfinite(position) or not 100<position<920:
         raise ValueError('source position must be a raw zero-based spatial pixel inside the slit')
     if type(spatial_half_width) is not int or not 50 <= spatial_half_width <= 200:
@@ -204,6 +206,7 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
     directory.mkdir(parents=True,exist_ok=True)
     from .native_calibration import save_json
     save_json(directory/'sky-check.json',dict(raw=frame['path'],raw_sha256=frame['sha256'],**sky))
+    workflow_event('exposure_step', step='Wavelength diagnostics', detail=sky.get('status', sky['policy']))
     for sub in ('products','native','qa','QA/PNGs'):(directory/sub).mkdir(parents=True,exist_ok=True)
     h=frame['metadata'];setup=frame['setup']
     basename=product_name(science_stem(h['OBJECT'],h['DATE-OBS'],setup['grism'],setup['filter'],setup['slit']),h['DATE-OBS'],{},'_f')[:-7]

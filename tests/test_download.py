@@ -182,7 +182,7 @@ class DownloaderTests(unittest.TestCase):
         with patch('efospec.download.requests.Session') as session:
             session.return_value.get.side_effect = requests.ConnectTimeout('pretend-secret')
             with redirect_stderr(stderr), patch('efospec.download.time.monotonic', side_effect=[100, 160]), self.assertRaises(SystemExit) as caught:
-                main(['download', '2026-10-29', '--public-only', '--dry-run',
+                main(['download', '2026-10-29', '--json', '--public-only', '--dry-run',
                       '--output-root', str(self.root), '--connect-timeout', '60', '--read-timeout', '120'])
         self.assertEqual(caught.exception.code, 2)
         lines = stderr.getvalue().splitlines()
@@ -432,13 +432,79 @@ class DownloaderTests(unittest.TestCase):
     def test_cli_passes_flags_and_returns_failure_for_incomplete_download(self):
         from efospec.__main__ import main
         with patch('efospec.download.download_night', return_value={'status': 'incomplete'}) as download, redirect_stdout(io.StringIO()):
-            status = main(['download', '2026-10-29', '--programme', '117.29T8.002', '--with-calibrations',
+            status = main(['download', '2026-10-29', '--json', '--programme', '117.29T8.002', '--with-calibrations',
                            '--connect-timeout', '60', '--read-timeout', '120'])
         self.assertEqual(status, 1)
         self.assertTrue(download.call_args.kwargs['with_calibrations'])
         self.assertEqual(download.call_args.kwargs['programme'], '117.29T8.002')
         self.assertEqual(download.call_args.kwargs['connect_timeout'], 60)
         self.assertEqual(download.call_args.kwargs['read_timeout'], 120)
+
+    def run_human_cli(self, *options):
+        from efospec.__main__ import main
+        output = io.StringIO()
+        def download(*args, **kwargs):
+            return download_night(*args, **kwargs, client=self.client)
+        with patch('efospec.download.download_night', side_effect=download), redirect_stdout(output):
+            code = main(['download', '2026-10-29', '--output-root', str(self.root), *options])
+        return code, output.getvalue()
+
+    def test_human_cli_distinguishes_complete_files_from_association_warnings(self):
+        self.client.associations.side_effect = DownloadError('ESO association unavailable')
+        code, output = self.run_human_cli('--with-calibrations')
+        self.assertEqual(code, 1)
+        self.assertIn('EFOSpec download · 2026-10-29', output)
+        self.assertIn('Result: Files complete; calibration checks incomplete', output)
+        self.assertRegex(output, r'Files available:\s+1 / 1')
+        self.assertRegex(output, r'Failed transfers:\s+0')
+        self.assertRegex(output, r'Association warnings:\s+1')
+        self.assertIn(str(self.root/'2026-10-29'/'download-manifest.json'), output)
+        self.assertNotIn('\r', output)
+
+    def test_human_cli_dry_run_and_reuse_do_not_show_a_false_download(self):
+        code, output = self.run_human_cli('--dry-run')
+        self.assertEqual(code, 0)
+        self.assertIn('Result: Dry run; no files downloaded', output)
+        self.assertNotIn('\nDownloading\n', output)
+        self.client.get.assert_not_called()
+        self.run_human_cli()
+        self.client.get.reset_mock()
+        code, output = self.run_human_cli()
+        self.assertEqual(code, 0)
+        self.assertIn('No files to download.', output)
+        self.assertRegex(output, r'Reused:\s+1')
+        self.client.get.assert_not_called()
+
+    def test_human_cli_failed_transfer_remains_visible(self):
+        self.client.get.side_effect = DownloadError('File unavailable')
+        code, output = self.run_human_cli()
+        self.assertEqual(code, 1)
+        self.assertIn(f'Failed: {ID} — File unavailable', output)
+        self.assertIn('Files processed: 1/1 · 1 failed', output)
+        self.assertIn('Result: Files incomplete', output)
+        self.assertRegex(output, r'Files available:\s+0 / 1')
+        self.assertRegex(output, r'Failed transfers:\s+1')
+
+    def test_human_cli_counts_retained_files_and_separates_blocked_files(self):
+        self.run_human_cli()
+        self.client.query.return_value = [row('EFOSC.2026-10-30T03:00:00.000')]
+        self.client.get.return_value = response(raw('EFOSC.2026-10-30T03:00:00.000'))
+        code, output = self.run_human_cli()
+        self.assertEqual(code, 0)
+        self.assertRegex(output, r'Files available:\s+2 / 2')
+        self.assertRegex(output, r'Retained outside selection:\s+1')
+        path = next(self.root.rglob(ID+'.fits'))
+        path.write_bytes(b'changed')
+        code, output = self.run_human_cli()
+        self.assertEqual(code, 1)
+        self.assertIn('Result: Files incomplete', output)
+        self.assertRegex(output, r'Blocked files:\s+1')
+        self.assertRegex(output, r'Failed transfers:\s+0')
+
+    def test_json_cli_preserves_machine_readable_summary(self):
+        code, output = self.run_human_cli('--json')
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output)['downloaded'], 1)
 
 
 class ESOClientForTest:

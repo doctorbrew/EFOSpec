@@ -2,7 +2,19 @@
 
 ## Live output and saved logs
 
-- `efospec ...`, `scripts/reduce_epoch.py` and the separate dated workflow scripts stream progress and worker output. Python diagnostic messages go to stderr; commands returning JSON retain stdout for that result.
+- `python scripts/reduce_epoch.py DATE`, the separate dated workflow scripts and
+  `efospec night DATE` show compact stage summaries, the process/retain plan,
+  numbered same-night exposure updates, warnings and the final report path.
+  Routine PypeIt output stays in the logs; a status line every 30 quiet seconds
+  confirms the current stage is still running. Repeated identical warnings are
+  counted on screen and retained in full in the transcript.
+- Each same-night exposure retains short `done` lines for completed calibration,
+  detector processing, wavelength diagnostics, extraction and exports. Review,
+  unvalidated and experimental qualifiers remain visible; `done` records that
+  a step finished, not that its scientific validation passed.
+- Add `--verbose` to these commands for the full live worker output. Other
+  commands keep their existing output formats; commands returning JSON retain
+  stdout for that result (`efospec download --json` requests JSON explicitly).
 - Full CLI stdout/stderr, native subprocess output, exit code and elapsed time are saved in `runs/DATE/efospec/logs/DATE-terminal-*.log`, or `runs/development/logs/` when no date is supplied. Stage logs remain in the dated revision. Repeated stage invocations retain earlier logs.
 - Supply `--project-root` for dated scripts when running from another checkout. The report-building wrapper retains its own transcript. An interrupted or failed reduction remains a failed attempt.
 

@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import time
-from .progress import streaming_run, unique_log
+from .progress import streaming_run, unique_log, workflow_event
 import sys
 import traceback
 from urllib.parse import quote
@@ -141,6 +141,9 @@ def _reduce(state, output):
                    '--reference-root',state['reference_root'],'--include-standards','--skip-report']
     for target in state.get('targets') or []:arguments += ['--target',target]
     if state.get('reviewed_sources'):arguments += ['--reviewed-sources',state['reviewed_sources']]
+    summary = state.get('incremental_summary', {})
+    workflow_event('plan', process=summary.get('process', state.get('selected_exposures', 0)),
+                   retained=summary.get('reuse', 0))
     code=_invoke(arguments,output,state['night']+'-reduction.log')
     manifest=output/'reduction/run.json'
     if not manifest.is_file():return {'status':'failed','worker_exit':code,'error':'worker produced no run manifest'}
@@ -380,9 +383,12 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
         state['daily_log']=str(root.parent/'index.html')
         _save(output/'night.json',state)
         _progress(night,output,f'Python {sys.executable}; targets={state.get("targets")}; calibration={state.get("flux_calibration")}')
+        workflow_event('start', night=night, python=sys.executable, targets=state.get('targets'),
+                       calibration=state.get('flux_calibration'), output=str(output), steps=steps)
         for step in steps:
             started=time.monotonic()
             _progress(night,output,f'{step}: {output}')
+            workflow_event('stage_start', stage=step)
             # Retain completed stages if a repeated or out-of-order invocation is rejected.
             if step=='reduce' and (output/'reduction').exists():raise ValueError('reduction already attempted; start with the log step for a new revision')
             state['stages'][step]={'status':'running'};_save(output/'night.json',state)
@@ -391,12 +397,15 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                     state['lightcurves'] = {'status':'skipped'}
                 else:
                     _progress(night, output, 'Fetching light curves for selected science targets')
+                    workflow_event('note', message='Fetching light curves for selected science targets')
                     state['lightcurves'] = _lightcurves(state, output)
                     _progress(night, output, 'Light curves: '+state['lightcurves']['status'])
+                    workflow_event('note', message='Light curves: '+state['lightcurves']['status'])
                 _save(output/'night.json', state)
             try:state['stages'][step]={'log':_log,'reduce':_reduce,'report':_report}[step](state,output)
             except Exception as exc:
                 state['stages'][step]={'status':'failed','error':str(exc)}
+                workflow_event('stage_end', stage=step, result=state['stages'][step], elapsed=time.monotonic()-started)
                 (output/'logs'/f'{night}-{step}-error.log').write_text(traceback.format_exc())
                 state['status']='failed';_save(output/'night.json',state);_index(state,output)
                 raise
@@ -404,12 +413,15 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
             state['status']='failed' if 'failed' in statuses else 'partial' if 'partial' in statuses else 'complete' if all(s in state['stages'] for s in ['log','reduce','report']) else 'prepared'
             _save(output/'night.json',state);_index(state,output)
             _progress(night,output,f'{step}: {state["stages"][step]["status"]}; elapsed {time.monotonic()-started:.1f} s')
+            workflow_event('stage_end', stage=step, result=state['stages'][step], elapsed=time.monotonic()-started)
         _progress(night,output,f'{state["status"]}: {state["daily_log"]}')
+        workflow_event('finish', status=state['status'], report=state['daily_log'])
         return state
     finally:lock.unlink()
 
 
 def add_arguments(parser):
+    parser.add_argument('--verbose', action='store_true', help='Show the full live worker output (always saved in logs)')
     parser.add_argument('--skip-lightcurves',action='store_true',help='Skip automatic ARGUS retrieval in a full nightly run')
     parser.add_argument('--argus-repo',help='ARGUS checkout (default: EFOSPEC_ARGUS_REPO or ~/Work/PyCharm/ARGUS)')
     parser.add_argument('--argus-python',help='ARGUS Python (default: EFOSPEC_ARGUS_PYTHON or ARGUS .venv/bin/python)')
@@ -434,7 +446,7 @@ def script_main(stage):
     if not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
         from .progress import supervised
         return supervised([sys.executable, '-u', str(Path(sys.argv[0]).resolve()), *sys.argv[1:]],
-                          sys.argv[1:], project_root=Path(__file__).resolve().parents[2])
+                          sys.argv[1:], project_root=Path(__file__).resolve().parents[2], epoch=True)
     parser=argparse.ArgumentParser(description=f'EFOSpec dated epoch workflow: {stage}')
     add_arguments(parser);parser.set_defaults(project_root=str(Path(__file__).resolve().parents[2]))
     args=parser.parse_args()

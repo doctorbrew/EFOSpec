@@ -148,3 +148,79 @@ def test_supervisor_preserves_graceful_interrupt_exit_and_final_output(tmp_path)
         assert len(logs)==1 and 'final shutdown' in logs[0].read_text() and 'Exit 0' in logs[0].read_text()
     finally:
         if process.poll() is None:process.kill();process.communicate()
+
+
+def test_updating_lines_are_coalesced_across_arbitrary_pipe_chunks():
+    import io
+    from efospec.progress import UpdatingLineLog
+    payload = b'Downloading\n\r[   ] 0/2\r[=  ] 1/2\r[===] 2/2\nResult: complete\n'
+    for size in (1, 3, 10, len(payload)):
+        output = io.BytesIO()
+        log = UpdatingLineLog(output)
+        for offset in range(0, len(payload), size):
+            log.write(payload[offset:offset+size])
+        log.flush()
+        assert output.getvalue() == b'Downloading\n[===] 2/2\nResult: complete\n'
+
+
+def test_download_json_supervisor_does_not_append_human_footer(tmp_path):
+    for option in ('--json', '--j'):
+        worker = "print('{\"status\":\"incomplete\"}'); raise SystemExit(1)"
+        code = ("from efospec.progress import supervised; import sys; "
+                f"raise SystemExit(supervised([sys.executable,'-c',{worker!r}],"
+                f"['download','2026-12-08',{option!r}], project_root=sys.argv[1]))")
+        result = subprocess.run([sys.executable, '-c', code, str(tmp_path)],
+                                capture_output=True, text=True)
+        assert result.returncode == 1
+        assert json.loads(result.stdout) == {'status': 'incomplete'}
+        assert 'Transcript' in result.stderr and 'Exit 1' in result.stderr
+
+
+def test_download_bar_through_supervisor_terminal_and_clean_transcript(tmp_path):
+    import errno
+    import pty
+    import select
+    import time
+    worker = """
+from efospec.download_display import DownloadDisplay
+d = DownloadDisplay('2026-12-08', with_calibrations=True)
+d.event('planned', diff=dict(new=['a', 'b'], missing=[], blocked=[], reused=[], retained=[], to_download=['a', 'b']))
+d.event('transferred', index=1, total=2, entry=dict(status='complete'))
+d.event('transferred', index=2, total=2, entry=dict(status='failed', dp_id='b', error='Unavailable'))
+raise SystemExit(1)
+"""
+    code = ("from efospec.progress import supervised; import sys; "
+            f"raise SystemExit(supervised([sys.executable,'-c',{worker!r}],"
+            "['download','2026-12-08'], project_root=sys.argv[1]))")
+    master, slave = pty.openpty()
+    process = subprocess.Popen([sys.executable, '-c', code, str(tmp_path)], stdout=slave, stderr=slave)
+    os.close(slave)
+    output = bytearray()
+    try:
+        until = time.monotonic() + 10
+        while time.monotonic() < until:
+            if not select.select([master], [], [], .1)[0]:
+                continue
+            try:
+                chunk = os.read(master, 65536)
+            except OSError as exc:
+                if exc.errno == errno.EIO:
+                    break
+                raise
+            if not chunk:
+                break
+            output.extend(chunk)
+        assert process.wait(timeout=2) == 1
+    finally:
+        os.close(master)
+        if process.poll() is None:
+            process.kill(); process.wait()
+    screen = output.decode()
+    assert '\r  [' in screen and '0/2' in screen and '1/2' in screen and '2/2' in screen
+    assert 'Failed: b — Unavailable' in screen
+    assert 'Exit code:  1' in screen and 'Transcript:' in screen
+    assert '; command [' not in screen
+    log = next(tmp_path.glob('runs/2026-12-08/efospec/logs/*.log')).read_bytes()
+    assert b'\r' not in log and b'0/2' not in log
+    assert b'2/2' in log and b'Unavailable' in log
+    assert b'; command [' in log and b'Exit 1' in log

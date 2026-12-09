@@ -9,7 +9,8 @@ def main(argv=None):
     import os
     if argv is None and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
         from .progress import supervised
-        return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:])
+        return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:],
+                          epoch=sys.argv[1:2] == ['night'])
     parser = argparse.ArgumentParser(prog="efospec", description="EFOSpec: EFOSC2 spectroscopy with PypeIt")
     commands = parser.add_subparsers(dest="command", required=True)
     from .recovery_workflow import add_arguments as recovery_arguments
@@ -178,6 +179,7 @@ def main(argv=None):
     download.add_argument('--with-calibrations', action='store_true', help='Also retrieve associated raw calibrations, including other dates')
     download.add_argument('--dry-run', action='store_true', help='Compare fresh ESO selection with verified local files; save diff without downloading FITS')
     download.add_argument('--public-only', action='store_true', help='Ignore ESO credentials and attempt anonymous downloads')
+    download.add_argument('--json', action='store_true', help='Print the machine-readable result as JSON')
     from .download import positive_timeout
     download.add_argument('--connect-timeout', type=positive_timeout, default=45, metavar='SECONDS',
                           help='Connection/TLS timeout per request (default: 45 seconds)')
@@ -402,12 +404,23 @@ def main(argv=None):
             return 0
         if args.command == 'download':
             from .download import download_night
-            result = download_night(args.night, output_root=args.output_root, programme=args.programme,
-                                    spectra_only=args.spectra_only, with_calibrations=args.with_calibrations,
-                                    dry_run=args.dry_run, public_only=args.public_only,
-                                    connect_timeout=args.connect_timeout, read_timeout=args.read_timeout,
-                                    progress=lambda message: print(message, file=sys.stderr, flush=True))
-            print(json.dumps(result, indent=2))
+            from .download_display import DownloadDisplay
+            display = None if args.json else DownloadDisplay(
+                args.night, with_calibrations=args.with_calibrations, dry_run=args.dry_run)
+            try:
+                result = download_night(args.night, output_root=args.output_root, programme=args.programme,
+                                        spectra_only=args.spectra_only, with_calibrations=args.with_calibrations,
+                                        dry_run=args.dry_run, public_only=args.public_only,
+                                        connect_timeout=args.connect_timeout, read_timeout=args.read_timeout,
+                                        progress=(lambda message: print(message, file=sys.stderr, flush=True)) if args.json else None,
+                                        events=display.event if display else None)
+            finally:
+                if display:
+                    display.close()
+            if display:
+                display.summary(result)
+            else:
+                print(json.dumps(result, indent=2))
             return 0 if result['status'] in {'complete', 'planned'} else 1
         if args.command == 'report':
             from .report import build_report

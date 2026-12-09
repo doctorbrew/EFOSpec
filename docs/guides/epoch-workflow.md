@@ -63,6 +63,10 @@ efospec download 2026-12-07 --with-calibrations
   previously listed files, planned/actual downloads and blocked files. Exact IDs
   are in `diff` in `data/2026-12-07/download-plan.json` (preview) or
   `download-manifest.json` (download). Preview preserves the download manifest.
+- Terminal output uses compact sections and a single updating download bar,
+  ending in `x/total` files processed (failed attempts still advance the bar).
+  Redirected output uses plain progress lines; transcripts retain completed
+  lines without redraws. Use `--json` for the machine-readable result on stdout.
 - Existing raw files are never overwritten. Changed/invalid files are blocked;
   interrupted or missing files in the current selection can be downloaded again.
 - Previously recorded files outside the new selection remain in the manifest

@@ -49,9 +49,10 @@ def test_changed_inputs_cannot_be_applied(tmp_path,filename):
 
 @pytest.mark.parametrize('grism,filter_name,route', [('Gr13','GG495','optical'), ('Gr16','OG530','red')])
 def test_nightly_extracts_before_response_selection_and_retains_counts_on_failure(
-        tmp_path, monkeypatch, grism, filter_name, route):
+        tmp_path, monkeypatch, capsys, grism, filter_name, route):
     """Exercise lifecycle independently of the expensive photon/calibration tests."""
     from efospec import daily_reduction as daily
+    monkeypatch.setenv('EFOSPEC_COMPACT_EPOCH', '1')
     frames = []
     for role, name in [('standard_candidate','Standard'), ('science','Transient')]:
         f=frame(); f.update(path=str(tmp_path/(name+'.fits')), role=role, sha256=name, issues=[])
@@ -90,6 +91,17 @@ def test_nightly_extracts_before_response_selection_and_retains_counts_on_failur
     from efospec.review_handoff import failures
     manifest=dict(review_counts=run['review_counts'],errors=[],skipped=[])
     assert all(e['code']=='calibration_pending' for e in failures(manifest))
+    import json
+    events = [json.loads(line[len('@EFOSPEC '):]) for line in capsys.readouterr().err.splitlines()
+              if line.startswith('@EFOSPEC ')]
+    starts = [event for event in events if event['kind'] == 'exposure_start']
+    ends = [event for event in events if event['kind'] == 'exposure_end']
+    assert [(event['index'], event['total']) for event in starts] == [(1, 2), (2, 2)]
+    assert len(ends) == 2 and all(event['pending'] for event in ends)
+    completed = [event['step'] for event in events if event['kind'] == 'exposure_step']
+    assert completed == ['Trace, background and extraction', 'Counts export'] * 2
+    # Failed response fits/selections must never print a completed flux export.
+    assert 'Flux export' not in completed
 
 
 from test_native_end_to_end import synthetic_raw_night
