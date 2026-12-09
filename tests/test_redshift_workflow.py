@@ -84,6 +84,9 @@ def test_measurement_preserves_independent_evidence_and_quality_gates(night, val
     assert record['spectral']['z'] == (.03 if spatial else None)
     assert record['ned']['candidate']['z'] == .9
     assert record['host_identified'] is False
+    origin=record['host_origin']
+    assert sha256(Path(origin['path']))==origin['sha256']
+    assert json.loads(Path(origin['path']).read_text())['physical_origin']=='unconfirmed'
     assert record['spectral']['wavelength_systematic_error'] is None
     assert record['diagnostic_arrays_sha256'] == sha256(Path(record['diagnostic_arrays']))
     assert result['parent_run_sha256'] == {str(night.parent/'run.json'): sha256(night.parent/'run.json')}

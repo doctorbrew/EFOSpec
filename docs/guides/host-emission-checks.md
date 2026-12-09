@@ -1,5 +1,49 @@
 # Host emission checks
 
+## Automatic narrow-line spatial origin check
+
+The nightly host stage now runs `efospec.host_origin` on each saved science
+exposure. It compares native spatial line profiles with the wavelength-local
+continuum, before and after the saved PypeIt sky subtraction. It reuses
+`host_spatial.line_profile`, retains masks and wavelength tilt, and propagates
+the linear-continuum coefficient covariance. No reduction or sky refit occurs.
+
+- An unambiguous spectral candidate supplies the line identities and measured
+  observed widths. Unsupported setups and missing/ambiguous systems receive an
+  explicit `not_measured` record, never a no-host conclusion.
+- Four line/continuum window choices run with each background. Every column
+  within ±20 pixels needs complete line coverage and at least four continuum
+  samples on each side. Missing support stays unavailable. Peak contrast is
+  measured against outer columns at 25–30 pixels on both sides; a spatially
+  uniform sky line cannot count as localized emission.
+- Two independent groups with peak contrast S/N ≥5 and stable locations are
+  required for a spatial summary. Within two native pixels is labelled
+  `trace_coincident`; consistent offset peaks give `offset_emission`. Mixed or
+  window/background-sensitive results remain explicit. These are sampling
+  heuristics, not calibrated astrometry or false-positive probabilities.
+- **Physical origin always remains unconfirmed.** Coincidence cannot separate
+  SN emission from unresolved host emission at the same position. An offset
+  does not establish a registered host identity. Scaled continuum is not a
+  measured PSF, and observed widths do not establish intrinsic broadening.
+- JSON, window/mask/profile NPZ packets and PDF/300-dpi JPG figures are saved
+  under each exposure's `host-origin/`. The report reads verified saved evidence;
+  it never reruns the check or changes accepted spectra/redshifts.
+
+Recheck one earlier exposure without repeating reduction:
+
+```sh
+python scripts/check_host_origin.py 2026-12-08 \
+  --record /absolute/same-night/QC/exposure/redshift.json --update-report
+```
+
+This creates an immutable `nightly/REVISION/QC/host-origin-reviews/UTC/` analysis.
+Without `--update-report`, it only saves evidence. With it, the exact parent
+record and input hashes bind the new check to that source's report card; the
+same-night HTML is rebuilt with an immutable timestamped copy. A newer failed
+check remains visible; a changed parent, redshift or product withholds stale
+evidence. The original host-comparison script below still performs its separate
+conditional two-aperture comparison when a nearby feature is available.
+
 For an explicitly selected main/nearby spatial comparison using the unchanged
 saved PypeIt sky, use [`efospec nearby-light`](nearby-light.md). That optional
 diagnostic stays in a separate folder and is never part of the automatic nightly stage.

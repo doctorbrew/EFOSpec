@@ -225,6 +225,8 @@ def redshift_section(page, records, *, include_intro=True):
             content+=page.figure(figures[0] if figures else None,title,full_width=True)
         from .host_review_report import review_section
         content+=review_section(page,record)
+        from .host_origin_report import origin_section
+        content+=origin_section(page,record)
         content+='</article>'
         from .near_trace_report import near_trace_card
         content+=near_trace_card(page,record)

@@ -164,6 +164,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
             if sha256(image)!=result['images_sha256']:raise ValueError('native images changed')
             with np.load(image) as a:arrays={k:a[k] for k in a.files}
             from .host_line_review import save_review
+            from .host_origin import save_origin_check
             if result['grism'] not in LINE_SEARCH_FWHM:
                 reason=f"No configured line-search resolution for {result['grism']}; no spectral fit attempted"
                 record=dict(object=result['object'],raw=result['raw'],raw_sha256=result['raw_sha256'],
@@ -175,6 +176,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                     figures={},host_identified=False,reference_frame='heliocentric')
                 extracted=extract_2d_line_spectrum(arrays,radius=20.)
                 record['host_review']=save_review(record,extracted,None,directory)
+                record['host_origin']=save_origin_check(record,arrays,directory)
                 path=directory/'redshift.json';save_json(path,record)
                 manifest['results'].append(dict(object=result['object'],raw=result['raw'],path=str(path),sha256=sha256(path)))
                 save_json(output/'redshifts.json',manifest)
@@ -228,6 +230,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
             from .redshift_plots import plot_redshift
             record['figures']=plot_redshift(record,extracted,directory)
             record['host_review']=save_review(record,extracted,fwhm,directory)
+            record['host_origin']=save_origin_check(record,arrays,directory)
             path=directory/'redshift.json';save_json(path,record)
             manifest['results'].append(dict(object=result['object'],raw=result['raw'],path=str(path),sha256=sha256(path)))
             print(result['object'],spectral['status'],spectral.get('z_heliocentric'),flush=True)
