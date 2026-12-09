@@ -79,6 +79,43 @@ efospec download 2026-12-07 --with-calibrations
   update, start a new dated log/reduction invocation; an existing revision still
   requires its original input-manifest checksum.
 
+### Reduce newly downloaded exposures
+
+```sh
+# Default: new exposures and retries; retain verified successful spectra.
+python scripts/reduce_epoch.py 2026-12-08
+# Equivalent explicit mode (also available on efospec night).
+efospec night 2026-12-08 --run-missing
+# Deliberately reprocess the whole selection into a new revision.
+python scripts/reduce_epoch.py 2026-12-08 --rerun-all
+```
+
+- **Delivered:** nightly reduction is incremental by default. Selection is by
+  raw exposure identity and checksum, not target name. A late exposure of an
+  already reduced target is still processed.
+- Successful FITS and ASCII products must have verified recorded checksums.
+  Missing, changed, count-only, provisional or failed results are retried;
+  a newer unsuccessful attempt prevents reuse of an older success.
+- Matching saved same-night standard responses are reused only after checking
+  their response, extinction, raw/calibration and saved-count dependencies.
+  Missing or unusable standard responses are rebuilt. New standards still run.
+  Held-out checks on fresh standard counts may use retained responses; previous
+  checks remain with their original revision and are not claimed as new tests.
+- New calibrations apply to new/retried work. Existing successful spectra retain
+  their original calibration provenance. Use `--rerun-all` to apply new
+  calibrations or changed processing to those spectra too.
+- `--target OBJECT` limits the incremental selection, with matching standard
+  dependencies. To deliberately redo a successful target, combine it with
+  `--rerun-all`. Explicit `--reviewed-sources` entries are reprocessed; inherited
+  reviews alone do not force successful exposures to run again.
+- Each reduction saves `incremental-plan.json` in its new dated revision and
+  prints the numbers to process and retain. Workers recheck its dependencies.
+  If nothing needs extraction, the nightly HTML retains saved products/plots
+  without running extraction, plotting or light-curve/host workers again.
+- `--rerun-all` never overwrites raw data or earlier products. Set the mode at
+  the `log` step when using separate stages; changing it requires a new revision.
+  Existing revisions without a recorded mode preserve their original behavior.
+
 ## Stages
 
 | Stage | Work |
@@ -535,7 +572,7 @@ hash checks. Raw data and the preserved legacy checkout were outside deletion sc
 
 ## Reviewed targets and targeted reruns
 
-- `--target SN2026ayt` selects that exact FITS `OBJECT`; the same-night route also includes matching standard exposures needed for calibration.
+- `--target SN2026ayt` selects that exact FITS `OBJECT`; the same-night route also includes matching standard exposures needed for calibration. Successful exposures are retained by default; add `--rerun-all` to deliberately redo this selection.
   The nightly log states this scope; other exposures remain visible as outside
   the selection. Earlier full-night reductions remain in the archive.
 - `--reviewed-sources FILE.json` records explicit visual identifications and

@@ -137,7 +137,7 @@ def extract_frame(frame, reference_root, output, hint, hint_info, waveair, arc_q
 
 
 def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include_standards=False,
-                 plot_python=None, skip_report=False, reviewed_sources=None):
+                 plot_python=None, skip_report=False, reviewed_sources=None, incremental_plan=None):
     """Single-writer run with durable per-exposure results and explicit failures."""
     output = Path(output_dir).resolve()
     reference_root = Path(reference_root).resolve()
@@ -145,7 +145,8 @@ def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include
         raise FileExistsError('run.json exists; choose a new run directory to preserve source details')
     for sub in ('products','native','qa','QA/PNGs','source','errors'):
         (output/sub).mkdir(parents=True,exist_ok=True)
-    report = inventory([input_dir])
+    from .night_selection import reduction_inventory
+    report = reduction_inventory(input_dir)
     if report['errors'] or report['identity_conflicts']:
         raise ValueError('resolve unreadable inputs or conflicting archive identities first')
     roles = {'science','standard_candidate'} if include_standards else {'science'}
@@ -157,6 +158,13 @@ def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include
         raise ValueError('selected frames have invalid metadata')
     from .reviewed_sources import load_reviewed_sources
     selections = load_reviewed_sources(reviewed_sources, frames)
+    from .incremental import load_plan
+    plan = load_plan(incremental_plan, report['frames'])
+    if plan is not None:
+        if set(plan['input_sha256']) != {f['path'] for f in frames}:
+            raise ValueError('incremental plan does not match archive exposure selection')
+        pending = {r['raw'] for r in plan['process']}
+        frames = [f for f in frames if f['path'] in pending]
     readiness=setup_checks(report,output)
     import pypeit
     import astropy
@@ -180,6 +188,8 @@ def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include
                'correlation_policy':'PypeIt comparison only; existing line gates determine the applied correction'},
            'targets':targets, 'reviewed_sources':selections,
            'execution_status':'running', 'results':[],'errors':[],'skipped':[]}
+    run['reused_exposures'] = [dict(raw=r['raw'], source_run=r['source_run'], product=r['product'])
+                               for r in plan['reuse']] if plan else []
     save_run(output, run)
     cache = {}
     for f in sorted(frames,key=lambda f:f['metadata']['MJD-OBS']):

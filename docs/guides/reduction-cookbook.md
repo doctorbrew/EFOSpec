@@ -22,10 +22,12 @@ after midnight can belong to the preceding observing night.
 python scripts/reduce_epoch.py 2026-11-25
 ```
 
-To rerun one target in a **new revision**:
+The default processes new or unsuccessful exposures and retains verified earlier
+spectra. See [incremental updates](epoch-workflow.md#reduce-newly-downloaded-exposures).
+To deliberately rerun one target in a **new revision**:
 
 ```sh
-python scripts/reduce_epoch.py 2026-11-25 --target AT2026afvu
+python scripts/reduce_epoch.py 2026-11-25 --target AT2026afvu --rerun-all
 ```
 
 The pipeline selects same-night standards and matching instrumental setups. A

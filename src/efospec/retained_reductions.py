@@ -7,6 +7,13 @@ from .inventory import sha256
 GROUPS = ('results', 'review_counts', 'errors', 'skipped')
 
 
+def revision_order(path):
+    """Order both historical second-resolution and new microsecond revisions."""
+    stamp, _, suffix = path.name.partition('Z')
+    seconds, _, fraction = stamp.partition('.')
+    return seconds, fraction.ljust(6, '0'), suffix
+
+
 def raw_key(row):
     return row.get('raw', row.get('path', ''))
 
@@ -56,22 +63,25 @@ def saved_groups(page, revision, run):
     return groups
 
 
-def retained_reductions(page, revision, run):
+def retained_reductions(page, revision, run, *, incremental=False, current_frames=None):
     """Newest attempt wins; never substitute an older success for a newer failure."""
-    frames = {f['path']: f for f in page.read(revision/'observing-log.json').get('frames', [])}
+    frames = {f['path']: f for f in (current_frames if current_frames is not None else
+              page.read(revision/'observing-log.json').get('frames', []))}
     blocked = attempted(run)
-    targets = page.read(revision/'night.json').get('targets') or []
+    state = page.read(revision/'night.json')
+    targets = [] if incremental or state.get('reduction_mode') == 'missing' else state.get('targets') or []
     blocked.update(raw for raw, f in frames.items() if f.get('metadata', {}).get('OBJECT') in targets)
     retained = []
     # Revision names have a UTC timestamp prefix; historical views exclude later runs.
-    for previous in sorted((page.root/'nightly').iterdir(), reverse=True):
-        if not previous.is_dir() or previous.name >= revision.name:
+    for previous in sorted((page.root/'nightly').iterdir(), key=revision_order, reverse=True):
+        if not previous.is_dir() or revision_order(previous) >= revision_order(revision):
             continue
         state = page.read(previous/'night.json')
         manifest = page.read(previous/'reduction/run.json')
         if state.get('night') != page.night or not manifest:
             continue
         if manifest.get('execution_status') == 'running' or state.get('status') == 'running':
+            blocked.update(attempted(manifest))
             continue
         old_frames = {f['path']: f for f in page.read(previous/'observing-log.json').get('frames', [])}
         try:
@@ -117,6 +127,9 @@ def retained_reductions(page, revision, run):
                                 ascii_path.resolve().relative_to(page.root)
                                 if str(ascii_path) in bindings and sha256(ascii_path) != bindings[str(ascii_path)]:
                                     raise ValueError('saved ASCII changed')
+                            if incremental and (not ascii_path.is_file() or
+                                    not bindings.get(str(ascii_path))):
+                                raise ValueError('saved ASCII missing or lacks a recorded checksum')
                         selected[group].append(row)
                     except (OSError, ValueError) as error:
                         page.warnings.append(f'{Path(raw).name}: earlier result withheld: {error}')

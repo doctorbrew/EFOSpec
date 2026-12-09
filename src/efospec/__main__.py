@@ -98,6 +98,7 @@ def main(argv=None):
     daily.add_argument('--output', required=True)
     daily.add_argument('--target', action='append')
     daily.add_argument('--reviewed-sources')
+    daily.add_argument('--incremental-plan', help=argparse.SUPPRESS)
     daily.add_argument('--calibration-group',action='append',default=[],help='Hash-verified native calibration group to reuse')
     filtered = commands.add_parser('reduce-filtered', help='Separate native Gr13/GG495 standard counts and experimental responses')
     filtered.add_argument('path', help='One observing night of raw data')
@@ -207,6 +208,7 @@ def main(argv=None):
     rapid.add_argument('--plot-python', help='Python with house-style dependencies (default: EFOSPEC_PLOT_PYTHON or current Python)')
     rapid.add_argument('--skip-report', action='store_true', help='Reduce without generating plots/HTML')
     rapid.add_argument('--reviewed-sources',help='Exposure-bound recipes and visual target-identification evidence')
+    rapid.add_argument('--incremental-plan', help=argparse.SUPPRESS)
     report = commands.add_parser('report', help='Generate an offline nightly report and diagnostic plots')
     report.add_argument('path', help='Completed rapid run directory')
     report.add_argument('--plot-python', help='Python with SciencePlots, pypalettes, Matplotlib and LaTeX')
@@ -265,6 +267,7 @@ def main(argv=None):
                                        native_calibrations=args.native_calibrations,targets=args.target,
                                        reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                        calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
+                                       rerun_all=args.rerun_all,
                                        skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
         if args.command == 'background-gui':
             from .background_gui import launch
@@ -437,7 +440,8 @@ def main(argv=None):
         if args.command == 'reduce-daily':
             from .daily_reduction import reduce_daily
             result = reduce_daily(args.path,args.output,night=args.night,targets=args.target,
-                                  reviewed_sources=args.reviewed_sources,calibration_groups=args.calibration_group)
+                                  reviewed_sources=args.reviewed_sources,calibration_groups=args.calibration_group,
+                                  incremental_plan=args.incremental_plan)
             print(json.dumps(dict(output_dir=result['output_dir'], status=result['execution_status'],
                                   spectra=len(result['results']), counts=len(result['counts']),
                                   exposure_states=result['exposure_states'],
@@ -448,7 +452,7 @@ def main(argv=None):
             result = reduce_night(args.path, args.output, args.reference_root,
                                   targets=args.target, include_standards=args.include_standards,
                                   plot_python=args.plot_python, skip_report=args.skip_report,
-                                  reviewed_sources=args.reviewed_sources)
+                                  reviewed_sources=args.reviewed_sources, incremental_plan=args.incremental_plan)
             print(json.dumps({'output_dir':result['output_dir'], 'reduced':len(result['results']),
                               'errors':result['errors'], 'skipped':result['skipped'],
                               'report':result.get('report')},indent=2))

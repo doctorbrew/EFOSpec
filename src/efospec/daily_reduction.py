@@ -49,7 +49,8 @@ def supported(frame):
     return nightly_route(frame['setup'])[0] is not None
 
 
-def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=None, calibration_groups=()):
+def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=None, calibration_groups=(),
+                 incremental_plan=None):
     """Standards first, then science; no archived sensitivity or geometry fallback."""
     compact = date.fromisoformat(night).strftime('%Y%m%d')
     if date.fromisoformat(night).isoformat() != night:
@@ -72,6 +73,10 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         raise ValueError('selected exposures must have valid metadata and belong to the requested night')
     from .reviewed_sources import load_reviewed_sources
     reviews = load_reviewed_sources(reviewed_sources, requested)
+    from .incremental import load_plan
+    plan = load_plan(incremental_plan, inv['frames'], night=night)
+    if plan is not None and set(plan['input_sha256']) != set(selected):
+        raise ValueError('incremental plan does not match daily exposure selection')
     associations = {e['path']:e for e in readiness['exposures']}
     output = Path(output).resolve(); output.mkdir(parents=True, exist_ok=False)
     for sub in ('products','native','qa','errors'):
@@ -95,6 +100,16 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     save_json(output/'inputs.json', inv); save_json(output/'setup-checks.json', readiness)
     save_json(output/'run.json', run)
     cache = {}; fitted = []; objects = {}
+    reused = {r['raw']: r for r in plan['reuse']} if plan else {}
+    run['reused_exposures'] = [dict(raw=r['raw'], source_run=r['source_run'], product=r['product'])
+                               for r in reused.values()]
+    for raw, entry in reused.items():
+        if selected[raw]['role'] == 'standard_candidate':
+            if entry['standard'] is None:
+                raise ValueError('reused standard lacks its verified response')
+            fitted.append(entry['standard'])
+    run['reused_standard_responses'] = [dict(raw=s['frame']['path'], response=s['fit']['response'])
+                                        for s in fitted]
     import json
     for group in calibration_groups:
         group=Path(group).resolve()
@@ -171,6 +186,8 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     retained_raws = {row['raw'] for row in run.get('reused_exposures', [])}
     exposure_total = sum(frame['path'] not in retained_raws for frame in selected.values())
     for frame in sorted(selected.values(), key=lambda f:(f['role']!='standard_candidate',f['metadata']['MJD-OBS'])):
+        if frame['path'] in reused:
+            continue
         from .progress import progress
         exposure_index += 1
         workflow_event('exposure_start', index=exposure_index, total=exposure_total,
@@ -274,7 +291,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     for train in fitted:
         for test in fitted:
             a,b = train['frame'],test['frame']
-            if a['sha256']==b['sha256'] or not matches(a,b):
+            if a['sha256']==b['sha256'] or not matches(a,b) or b['path'] not in objects:
                 continue
             try:
                 reference = standard_reference(b, output/'physical-references')

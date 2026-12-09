@@ -117,6 +117,11 @@ def _verify_inputs(state, output):
     for group,digest in state.get('calibration_group_manifests',{}).items():
         if sha256(Path(group)/'calibration.json')!=digest:
             raise ValueError('cached native calibration record changed')
+    if state.get('incremental_plan'):
+        if sha256(Path(state['incremental_plan'])) != state['incremental_plan_sha256']:
+            raise ValueError('incremental reduction plan changed')
+        from .incremental import load_plan
+        load_plan(state['incremental_plan'], current['frames'], night=state['night'])
 
 
 def _reduce(state, output):
@@ -124,6 +129,20 @@ def _reduce(state, output):
         raise ValueError('complete the observing-log step before reduction')
     if (output/'reduction').exists():raise ValueError('reduction already attempted; start a new dated revision')
     _verify_inputs(state,output)
+    plan = None
+    if state.get('reduction_mode'):
+        from .incremental import plan_reduction
+        frames = json.loads((output/'observing-log.json').read_text())['frames']
+        plan = plan_reduction(state, output, frames)
+        path = output/'incremental-plan.json'; _save(path, plan)
+        state.update(incremental_plan=str(path), incremental_plan_sha256=sha256(path),
+                     incremental_summary=dict(process=len(plan['process']), reuse=len(plan['reuse'])))
+        _save(output/'night.json', state)
+        _progress(state['night'], output,
+                  f"Reduction plan: {len(plan['process'])} exposures to process; {len(plan['reuse'])} verified successes retained.")
+        for warning in plan['warnings']:
+            _progress(state['night'], output, warning)
+            workflow_event('warning', message=warning)
     if state.get('native_calibrations'):
         native=Path(state['native_calibrations'])
         groups=json.loads((native/'run.json').read_text())['groups']
@@ -139,6 +158,7 @@ def _reduce(state, output):
     else:
         arguments=['reduce-rapid',state['input_dir'],'--output',str(output/'reduction'),
                    '--reference-root',state['reference_root'],'--include-standards','--skip-report']
+    if plan is not None:arguments += ['--incremental-plan', state['incremental_plan']]
     for target in state.get('targets') or []:arguments += ['--target',target]
     if state.get('reviewed_sources'):arguments += ['--reviewed-sources',state['reviewed_sources']]
     summary = state.get('incremental_summary', {})
@@ -214,6 +234,10 @@ def _report(state, output):
             comparison_code=streaming_run([state.get('plot_python') or sys.executable,
                 '-m','efospec.iraf_comparison',str(output)],stdout=log,stderr=subprocess.STDOUT,check=False).returncode
         comparison_error=comparison_code!=0
+    if state.get('incremental_summary', {}).get('process') == 0:
+        return {'status':'partial' if comparison_error else 'complete',
+                'iraf_comparison_error':comparison_error,
+                'note':'No new extraction; retained products and plots are unchanged.'}
     args=['report',str(run_dir)]
     if state.get('plot_python'):args+=['--plot-python',state['plot_python']]
     code=_invoke(args,output,state['night']+'-report.log')
@@ -282,6 +306,8 @@ def _index(state, output):
         run=json.loads(manifest.read_text())
         for group,label in [('results','Spectrum written'),('errors','Failed'),('skipped','Unsupported')]:
             for item in run[group]:outcomes[item.get('raw',item.get('path'))]=label+(': '+item['code'] if item.get('code') else '')
+        for item in run.get('reused_exposures', []):
+            outcomes[item['raw']] = 'Retained verified spectrum'
     log=output/'observing-log.json'
     if log.exists():
         for f in sorted(json.loads(log.read_text())['frames'], key=source_order):
@@ -310,7 +336,8 @@ def _index(state, output):
 
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
-              iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None):
+              iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None,
+              rerun_all=None):
     night=_date(night)
     if flux_calibration not in {None,'same-night','archive'}:raise ValueError('unknown flux calibration policy')
     if stage not in {'all','log','reduce','report'}:raise ValueError('unknown epoch stage')
@@ -336,13 +363,14 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                     inherited_reviews=json.loads(source.read_text())
                     if targets:
                         inherited_reviews['sources']=[s for s in inherited_reviews['sources'] if s['object'] in targets]
-            token=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')+'-'+uuid.uuid4().hex[:6]
+            token=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')+'-'+uuid.uuid4().hex[:6]
             output=root/token;output.mkdir();(output/'logs').mkdir()
             state={'schema_version':1,'night':night,'input_dir':str(input_dir),'output_dir':str(output),
                    'reference_root':str(Path(__file__).resolve().parents[2]/'trunk/src/ntt'),
                    'plot_python':plot_python,
                    'native_calibrations':str(Path(native_calibrations).resolve()) if native_calibrations else None,
                    'targets':targets,'flux_calibration':flux_calibration or 'same-night',
+                   'reduction_mode':'all' if rerun_all else 'missing',
                    'iraf_comparison':bool(iraf_comparison),
                    'skip_lightcurves':bool(skip_lightcurves),
                    'argus_repo':str(Path(argus_repo).expanduser().resolve()) if argus_repo else None,
@@ -359,12 +387,16 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                     _save(selection,inherited_reviews)
                     state['reviewed_sources_inherited_from']=str(previous_dir)
                 state.update(reviewed_sources=str(selection),reviewed_sources_sha256=sha256(selection))
+                if reviewed_sources:
+                    state['explicit_review_raws'] = [s['raw_name'] for s in json.loads(selection.read_text())['sources']]
             _save(root/'current.json',{'night':night,'revision':token})
         else:
             pointer=json.loads((root/'current.json').read_text());output=(root/pointer['revision']).resolve()
             if pointer.get('night')!=night or output.parent!=root:raise ValueError('invalid dated revision pointer')
             state=json.loads((output/'night.json').read_text())
             if state['night']!=night or state['input_dir']!=str(input_dir):raise ValueError('revision belongs to a different date or input directory')
+            if rerun_all is not None and ('all' if rerun_all else 'missing') != state.get('reduction_mode', 'all'):
+                raise ValueError('reduction mode changed; start a new dated revision')
             if flux_calibration is not None and flux_calibration != state.get('flux_calibration','archive'):
                 raise ValueError('flux calibration policy changed; start a new dated revision')
             if calibration_groups is not None and [str(Path(p).resolve()) for p in calibration_groups]!=state.get('calibration_groups',[]):
@@ -393,7 +425,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
             if step=='reduce' and (output/'reduction').exists():raise ValueError('reduction already attempted; start with the log step for a new revision')
             state['stages'][step]={'status':'running'};_save(output/'night.json',state)
             if step == 'report' and stage == 'all':
-                if state.get('skip_lightcurves'):
+                if state.get('skip_lightcurves') or state.get('incremental_summary', {}).get('process') == 0:
                     state['lightcurves'] = {'status':'skipped'}
                 else:
                     _progress(night, output, 'Fetching light curves for selected science targets')
@@ -422,6 +454,11 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
 
 def add_arguments(parser):
     parser.add_argument('--verbose', action='store_true', help='Show the full live worker output (always saved in logs)')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--run-missing', dest='rerun_all', action='store_false', default=None,
+                      help='Default: process new or unsuccessful exposures; retain verified successes')
+    mode.add_argument('--rerun-all', dest='rerun_all', action='store_true',
+                      help='Reprocess all selected exposures into a new revision; preserve earlier products')
     parser.add_argument('--skip-lightcurves',action='store_true',help='Skip automatic ARGUS retrieval in a full nightly run')
     parser.add_argument('--argus-repo',help='ARGUS checkout (default: EFOSPEC_ARGUS_REPO or ~/Work/PyCharm/ARGUS)')
     parser.add_argument('--argus-python',help='ARGUS Python (default: EFOSPEC_ARGUS_PYTHON or ARGUS .venv/bin/python)')
@@ -454,5 +491,6 @@ def script_main(stage):
                                   native_calibrations=args.native_calibrations,targets=args.target,
                                   reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                   calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
+                                  rerun_all=args.rerun_all,
                                   skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
     except (OSError,ValueError,ImportError) as exc:parser.exit(2,f'[{args.night}] {exc}\n')
