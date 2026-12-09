@@ -3,6 +3,7 @@ from .progress import diagnostic_tee
 from datetime import date
 from pathlib import Path
 import sys
+import json
 import traceback
 
 import numpy as np
@@ -50,8 +51,10 @@ def supported(frame):
 
 
 def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=None, calibration_groups=(),
-                 incremental_plan=None):
+                 incremental_plan=None, wavelength_coverage=None, gr11_coverage=None):
     """Standards first, then science; no archived sensitivity or geometry fallback."""
+    from .spectral_coverage import coverage_settings, saved_coverage_policy, shifted_arc_limits
+    coverage = coverage_settings(wavelength_coverage, gr11_coverage)
     compact = date.fromisoformat(night).strftime('%Y%m%d')
     if date.fromisoformat(night).isoformat() != night:
         raise ValueError('observing date must be YYYY-MM-DD')
@@ -77,6 +80,12 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     plan = load_plan(incremental_plan, inv['frames'], night=night)
     if plan is not None and set(plan['input_sha256']) != set(selected):
         raise ValueError('incremental plan does not match daily exposure selection')
+    reused = {r['raw']: r for r in plan['reuse']} if plan else {}
+    for raw, entry in reused.items():
+        setup = selected[raw]['setup']
+        previous = json.loads((Path(entry['source_run'])/'run.json').read_text())
+        if saved_coverage_policy(setup, previous) != saved_coverage_policy(setup, coverage):
+            raise ValueError('incremental plan uses an incompatible wavelength coverage policy')
     associations = {e['path']:e for e in readiness['exposures']}
     output = Path(output).resolve(); output.mkdir(parents=True, exist_ok=False)
     for sub in ('products','native','qa','errors'):
@@ -85,6 +94,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     import pypeit
     run = dict(schema_version=1, night=night, status='EXPERIMENTAL', execution_status='running',
         method='native_raw_calibration_daily_standards', flux_calibration='same-night',
+        **coverage,
         input_dir=str(Path(input_dir).resolve()), output_dir=str(output), targets=targets,
         excluded_associated_standards=excluded,
         python=sys.executable, pypeit_version=pypeit.__version__, source_sha256=snapshot_sources(output),
@@ -100,7 +110,6 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     save_json(output/'inputs.json', inv); save_json(output/'setup-checks.json', readiness)
     save_json(output/'run.json', run)
     cache = {}; fitted = []; objects = {}
-    reused = {r['raw']: r for r in plan['reuse']} if plan else {}
     run['reused_exposures'] = [dict(raw=r['raw'], source_run=r['source_run'], product=r['product'])
                                for r in reused.values()]
     for raw, entry in reused.items():
@@ -110,7 +119,6 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
             fitted.append(entry['standard'])
     run['reused_standard_responses'] = [dict(raw=s['frame']['path'], response=s['fit']['response'])
                                         for s in fitted]
-    import json
     for group in calibration_groups:
         group=Path(group).resolve()
         record=json.loads((group/'calibration.json').read_text())
@@ -140,7 +148,8 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         from .automatic_recovery import prepare_with_retry
         prepared = prepare_with_retry(prepare, frame, association['raw_calibrations'], directory, 548.,
                            output=output, night=night,
-                           cached=cache.get(key), arc_supported_only=True,
+                           cached=cache.get(key),
+                           arc_supported_only=saved_coverage_policy(frame['setup'], coverage).wavelength=='arc-bracket',
                            red_counts_only=nightly_route(frame['setup'])[0]=='red',
                            arc_only_review=arc_only_review,
                            adaptive_window=True,
@@ -162,6 +171,9 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         calibration = dict(mode='native_raw_only', sensitivity=response, extinction=response['extinction'],
             raw_inputs={**std_bundle['raw_inputs'], **bundle['record']['raw_inputs']},
             groups=list(dict.fromkeys([chosen['counts']['calibration_directory'],str(bundle['directory'])])))
+        policy = saved_coverage_policy(frame['setup'], coverage)
+        if policy.wavelength == 'detector-review':
+            calibration['coverage_policy'] = policy.record()
         selection=prepared['engine'].get('source_selection',{})
         identity={'association':('operator_selected' if selection.get('identity_confirmed') else
                                  'UNVERIFIED_nominal_acquisition_position'),**selection}
@@ -228,7 +240,10 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                 workflow_event('exposure_step', step='Trace, background and extraction',
                                detail='review counts only' if wavelength_error else None)
                 stage = 'counts_export'
-                counts, spectra = export_counts(prepared, directory)
+                policy = saved_coverage_policy(frame['setup'], coverage)
+                coverage_options = ({'wavelength_coverage': policy.wavelength}
+                                    if policy.wavelength == 'detector-review' else {})
+                counts, spectra = export_counts(prepared, directory, **coverage_options)
                 workflow_event('exposure_step', step='Counts export')
                 prepared['engine']['objects']['primary'] = spectra
                 counts.update(role=frame['role'], route=route, pending_checks=[],
@@ -245,7 +260,9 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     counts['pending_checks'].append('Red sky disjoint-band check: '+consistency.get('status','unavailable')+'.')
                 if frame['role']=='standard_candidate':
                     stage = 'response_fit'
-                    fit = fit_standard_response(frame, spectra, directory)
+                    response_options = ({'wavelength_limits': shifted_arc_limits(prepared['arc'], prepared['shift'])}
+                                        if policy.wavelength == 'detector-review' else {})
+                    fit = fit_standard_response(frame, spectra, directory, **response_options)
                     counts['flux_response'] = fit
                     entry = dict(frame=frame, counts=counts, fit=fit, calibration=prepared['bundle']['record'])
                     run['standards'].append(entry)

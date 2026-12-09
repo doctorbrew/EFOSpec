@@ -287,6 +287,12 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                                           for bit,text in FLAG_DEFINITIONS.items()},
                     science_arc_support_air_angstrom=[float(low),float(high)],
                     limitations='Extrapolation systematics are not included in statistical errors.'))
+    if coverage_record is not None and coverage.wavelength == 'detector-review':
+        qa['wavelength_validated'] = False
+        coverage_warning = ('Full detector coverage retained; wavelengths outside the identified arc-line bracket '
+                              'are extrapolated and unvalidated. Inspect CALIBRATION_FLAGS and the quality ASCII; '
+                              'no response extrapolation is implied by detector coverage.')
+        qa['flux_warning'] = ' '.join(filter(None, [qa.get('flux_warning'), coverage_warning]))
     qa['processing']['sky_policy'] = engine['sky_policy']
     if 'source_selection' in engine:
         qa['target']['selection_policy'] = engine['source_selection']

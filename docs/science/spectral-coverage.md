@@ -1,8 +1,41 @@
 # Spectral coverage and response extrapolation
 
-Implemented: explicit coverage review in the shared Python/PypeIt engine.
-Ordinary nightly reductions retain strict response and arc-bracket defaults.
-Review outputs are provisional; wider coverage does not establish accuracy.
+Implemented: detector coverage is the default for fresh native reductions in
+the shared Python/PypeIt engine. Wider products are provisional; retained pixels
+do not establish wavelength or absolute-flux accuracy.
+
+## Default for every fresh reduction
+
+`python scripts/reduce_epoch.py YYYY-MM-DD`, `efospec night` and `reduce-daily`
+retain the full usable detector window for **every supported setup**, for both
+science and standards. This applies to every fresh invocation, including a new
+revision of an already processed date; no extra coverage flag is needed.
+Gr11/Gr13 Free/GG495 optical reductions and Gr16/OG530 review counts share this
+policy. Red wavelength acceptance requirements remain unchanged.
+
+Extraction and counts export no longer truncate at the outermost identified arc
+lines. Flux export retains only the region supported by the observed standard
+response. There is no fixed 3900 or 3400 Angstrom cutoff and no default response
+extrapolation. Bad pixels and unsupported response intervals remain invalid.
+The paired `reduce-native`, standalone `reduce-filtered`/`reduce-red` commands,
+and backup-standard preparation use the same default.
+
+The saved `wavelength_coverage=detector` setting enables the existing
+`detector-review` calibration flags, provisional FITS/ASCII labels and report
+warning. Science and standard wavelength extrapolation are flagged separately;
+red sky checks do not validate the blue wavelength solution. Rescue and backup
+flux export preserve the coverage recorded in their saved counts.
+
+Use `--wavelength-coverage arc-bracket` for an explicitly strict new reduction.
+The earlier `--gr11-coverage` option remains a legacy Gr11/Free-only override.
+Resuming or re-extracting a historical revision preserves its recorded policy;
+missing coverage metadata means strict cropping. A policy change requires a new
+revision. Manual and nearby-background recovery inherit the parent's policy.
+Incremental processing rejects older cropped products/responses when detector
+coverage is requested; the existing exclusion of provisional products from
+automatic reuse remains in effect. Explicit archive/IRAF replay is unchanged.
+
+See the [SN2026akcg verification on 7 and 8 December](../history/gr11-blue-coverage-2026-12-09.md).
 
 ## Separate limits
 

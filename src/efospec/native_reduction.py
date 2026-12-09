@@ -239,8 +239,10 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
 
 
 def reduce_pair(input_dir, science, standard, output, *, science_position=548., standard_position=548.,
-                render_report=True, reuse_calibrations=None):
+                render_report=True, reuse_calibrations=None, wavelength_coverage="detector"):
     """No reference-root argument and no fallback to previously reduced calibration."""
+    from .spectral_coverage import nightly_coverage_policy, shifted_arc_limits
+    coverage=nightly_coverage_policy({},wavelength_coverage)
     science,standard=inspect_file(Path(science).resolve()),inspect_file(Path(standard).resolve())
     if science['role']!='science' or standard['role']!='standard_candidate':
         raise ValueError('select an EFOSC2 science exposure and a raw spectrophotometric standard')
@@ -256,7 +258,7 @@ def reduce_pair(input_dir, science, standard, output, *, science_position=548., 
     output=Path(output).resolve();output.mkdir(parents=True,exist_ok=False)
     manifest={'schema_version':1,'status':'EXPERIMENTAL','method':'native_raw_calibration_with_PypeIt_extraction',
         'input_dir':str(Path(input_dir).resolve()),'output_dir':str(output),'python':sys.executable,
-        'pypeit_version':'3.0.0','results':[],'errors':[],'skipped':[],
+        'wavelength_coverage':wavelength_coverage,'pypeit_version':'3.0.0','results':[],'errors':[],'skipped':[],
         'limitations':['Experimental Gr11/Gr13 raw path; no IRAF runtime or calibration products.',
                       'Source position is an operator/acquisition hypothesis, not an astrometric identification.',
                       'No telluric/slit-loss correction; flux errors exclude response uncertainty.']}
@@ -267,15 +269,17 @@ def reduce_pair(input_dir, science, standard, output, *, science_position=548., 
         physical=standard_reference(standard,output/'physical-references')
         cached=Path(reuse_calibrations).resolve() if reuse_calibrations else None
         std=prepare(standard,associations[standard['path']],output/'standard',standard_position,
-                    cached/'standard/calibration' if cached else None)
-        response=build_response(standard,std['engine']['objects']['primary'][0],output/'response.fits',physical)
+                    cached/'standard/calibration' if cached else None,arc_supported_only=coverage.wavelength=='arc-bracket')
+        response=build_response(standard,std['engine']['objects']['primary'][0],output/'response.fits',physical,
+            wavelength_limits=shifted_arc_limits(std['arc'],std['shift']) if coverage.wavelength=='detector-review' else None)
         sci=prepare(science,associations[science['path']],output/'science-calibration',science_position,
-                    cached/'science-calibration/calibration' if cached else None)
+                    cached/'science-calibration/calibration' if cached else None,arc_supported_only=coverage.wavelength=='arc-bracket')
         for sub in ('products','native','qa','QA/PNGs'):(output/sub).mkdir(parents=True,exist_ok=True)
         raw_inputs={**std['bundle']['record']['raw_inputs'],**sci['bundle']['record']['raw_inputs']}
         calibration={'mode':'native_raw_only','sensitivity':response,'extinction':response['extinction'],
                      'raw_inputs':raw_inputs,'groups':[str(std['bundle']['directory']),str(sci['bundle']['directory'])]}
-        context=PreparedExposure(science,output,sci['detector'],sci['data'],sci['waveair'],sci['xlo']-99,4,
+        if coverage.wavelength=='detector-review':calibration['coverage_policy']=coverage.record()
+        context=PreparedExposure(science,output,sci['detector'],sci['data'],sci['waveair'],sci['xlo']-99,sci['ylo'],
             science_position-99,{'association':'UNVERIFIED_operator_acquisition_position','raw_spatial_pixel':science_position},
             sci['arc'],output/'response.fits',sci['shift'],sci['sky'],calibration,sci['processed'])
         result=export_spectrum(context,sci['engine'],'primary',output,sci['basename'])

@@ -28,6 +28,42 @@ class CoveragePolicy:
         return asdict(self)
 
 
+def nightly_coverage_policy(setup, wavelength_coverage='detector'):
+    """Fresh native reductions retain detector counts for every supported setup.
+
+    This changes extraction support, not the physical arc identifications or
+    measured response support. No sensitivity extrapolation is enabled.
+    """
+    if wavelength_coverage not in {'detector', 'arc-bracket'}:
+        raise ValueError('wavelength coverage must be detector or arc-bracket')
+    wide = wavelength_coverage == 'detector'
+    return CoveragePolicy(wavelength='detector-review' if wide else 'arc-bracket')
+
+
+def coverage_settings(wavelength_coverage=None, gr11_coverage=None):
+    """Freeze a new request; retain the earlier Gr11-only option for replay."""
+    if wavelength_coverage is not None and gr11_coverage is not None:
+        raise ValueError('choose wavelength coverage or the legacy Gr11 override, not both')
+    value = gr11_coverage if gr11_coverage is not None else ('detector' if wavelength_coverage is None else wavelength_coverage)
+    nightly_coverage_policy({}, value)
+    return {'gr11_coverage': value} if gr11_coverage is not None else {'wavelength_coverage': value}
+
+
+def saved_coverage_settings(record):
+    """Missing coverage metadata denotes historical strict cropping."""
+    if 'wavelength_coverage' in record:
+        return coverage_settings(record['wavelength_coverage'])
+    return coverage_settings(gr11_coverage=record.get('gr11_coverage', 'arc-bracket'))
+
+
+def saved_coverage_policy(setup, record):
+    settings = saved_coverage_settings(record)
+    if 'wavelength_coverage' in settings:
+        return nightly_coverage_policy(setup, settings['wavelength_coverage'])
+    legacy = settings['gr11_coverage'] if (setup.get('grism'),setup.get('filter')) == ('Gr11','Free') else 'arc-bracket'
+    return nightly_coverage_policy(setup, legacy)
+
+
 def shifted_arc_limits(arc, shift_air):
     """Arc support follows the applied exposure-specific air-wavelength shift."""
     from astropy import units as u

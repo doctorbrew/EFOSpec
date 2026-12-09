@@ -410,6 +410,8 @@ def test_new_nights_default_to_daily_responses_and_policy_is_immutable(epoch,mon
     root,_=epoch;calls=worker(monkeypatch)
     state=nightly.run_epoch('2026-10-28',project_root=root)
     assert state['flux_calibration']=='same-night'
+    assert state['wavelength_coverage']=='detector'
+    assert calls[0][calls[0].index('--wavelength-coverage')+1]=='detector'
     assert calls[0][0]=='reduce-daily'
     assert calls[0][calls[0].index('--night')+1]=='2026-10-28'
     assert '--reference-root' not in calls[0]
@@ -455,3 +457,23 @@ def test_default_report_attempts_host_review_and_propagates_partial(epoch, monke
     assert len(calls) == 1 and calls[0][0] == '2026-10-28'
     assert state['stages']['report']['status'] == 'partial'
     assert state['stages']['report']['host_review']['errors'] == ['catalogue unavailable']
+
+
+def test_old_daily_revision_retains_strict_gr11_coverage(epoch, monkeypatch):
+    root, _ = epoch; calls = worker(monkeypatch)
+    state = nightly.run_epoch('2026-10-28', project_root=root, stage='log')
+    path = Path(state['output_dir'])/'night.json'
+    del state['wavelength_coverage']; path.write_text(json.dumps(state))
+    with pytest.raises(ValueError, match='wavelength coverage changed'):
+        nightly.run_epoch('2026-10-28', project_root=root, stage='reduce', wavelength_coverage='detector')
+    nightly.run_epoch('2026-10-28', project_root=root, stage='reduce')
+    assert calls[0][calls[0].index('--gr11-coverage')+1]=='arc-bracket'
+
+
+def test_fresh_script_invocation_defaults_to_detector_after_strict_run(epoch):
+    root,_=epoch
+    strict=nightly.run_epoch('2026-10-28',project_root=root,stage='log',wavelength_coverage='arc-bracket')
+    fresh=nightly.run_epoch('2026-10-28',project_root=root,stage='log')
+    assert fresh['output_dir']!=strict['output_dir']
+    assert fresh['wavelength_coverage']=='detector'
+    assert json.loads((Path(strict['output_dir'])/'night.json').read_text())['wavelength_coverage']=='arc-bracket'

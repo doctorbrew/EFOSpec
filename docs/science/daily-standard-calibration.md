@@ -36,10 +36,12 @@ for a new dated correction revision; see the [workflow and critique](telluric-co
 
 ## Implemented
 
-For explicit response extrapolation or detector-wide experiments, use the
-[isolated spectral-coverage review](spectral-coverage.md). It retains strict
-nightly defaults, writes separate provisional products with pixel flags, and
-does not select a replacement standard or update the nightly log.
+New native reductions retain the usable detector window for all supported setups, including blue
+pixels outside the arc-line bracket, with explicit provisional calibration
+flags. Response support remains limited to the observed standard. For separate
+comparisons or explicit response extrapolation, use the
+[isolated spectral-coverage review](spectral-coverage.md); it does not select a
+replacement standard or update the nightly log.
 
 New `efospec night DATE` revisions default to **same-night** responses. The
 `reduce-daily` worker builds native raw bias/flat/arc calibrations, extracts the

@@ -67,3 +67,58 @@ def test_arc_bracket_is_shifted_in_air_before_returning_to_vacuum():
     from pypeit.core.wave import airtovac
     limits=shifted_arc_limits({'reference_lines':[3888.648,7383.980]},-5.)
     np.testing.assert_allclose(limits,airtovac(np.array([3883.648,7378.980])*u.AA).value)
+
+
+@pytest.mark.parametrize('grism,filter_name', [('Gr11','Free'),('Gr11','GG495'),('Gr13','Free'),('Gr13','GG495'),('Gr16','OG530')])
+def test_nightly_keeps_detector_counts_but_strict_replay_masks_them(grism,filter_name):
+    from efospec.spectral_coverage import nightly_coverage_policy
+    from efospec.filtered_reduction import supported_counts
+    from pypeit.specobj import SpecObj
+    from pypeit.specobjs import SpecObjs
+    spectrum = SpecObj('MultiSlit', 'DET01', SLITID=0)
+    wave = np.linspace(3360., 7500., 1000)
+    for kind in ('OPT', 'BOX'):
+        for name, value in [('WAVE', wave), ('COUNTS', np.ones(1000)),
+                            ('COUNTS_IVAR', np.ones(1000)), ('MASK', np.ones(1000, bool))]:
+            setattr(spectrum, kind+'_'+name, value.copy())
+    spectrum.OPT_COUNTS_IVAR[20] = 0
+    original = SpecObjs(np.array([spectrum], dtype=object))
+    setup = dict(grism=grism, filter=filter_name)
+    policy = nightly_coverage_policy(setup)
+    result = supported_counts(original, [3889.75, 7505.935], wavelength_coverage=policy.wavelength)[0]
+    blue = (wave < 3889.75) & (wave > 3400)
+    assert result.OPT_MASK[blue].sum() == blue.sum() - 1
+    assert not result.OPT_MASK[20]
+    np.testing.assert_array_equal(result.OPT_COUNTS, original[0].OPT_COUNTS)
+    strict = nightly_coverage_policy(setup, 'arc-bracket')
+    replay = supported_counts(original, [3889.75, 7505.935], wavelength_coverage=strict.wavelength)[0]
+    assert not replay.OPT_MASK[blue].any()
+    assert policy.extrap_blu == policy.extrap_red == 0
+
+
+@pytest.mark.parametrize('grism', ['Gr11','Gr13','Gr16'])
+def test_saved_policy_is_replayed_without_upgrading_historical_coverage(grism):
+    from efospec.spectral_coverage import coverage_settings, saved_coverage_policy
+    setup=dict(grism=grism,filter='Free')
+    assert saved_coverage_policy(setup, {}).wavelength=='arc-bracket'
+    assert saved_coverage_policy(setup, coverage_settings()).wavelength=='detector-review'
+    legacy=saved_coverage_policy(setup, {'gr11_coverage':'detector'})
+    assert legacy.wavelength==('detector-review' if grism=='Gr11' else 'arc-bracket')
+    with pytest.raises(ValueError,match='not both'):
+        coverage_settings('detector','arc-bracket')
+
+
+@pytest.mark.parametrize('command,function', [('reduce-filtered','reduce_filtered_night'),('reduce-red','reduce_red_night')])
+@pytest.mark.parametrize('value', [None,'arc-bracket'])
+def test_counts_cli_forwards_default_and_explicit_coverage(monkeypatch,command,function,value):
+    from efospec.__main__ import main
+    from efospec import filtered_reduction
+    calls=[]
+    def run(*args,**kwargs):
+        calls.append(kwargs)
+        return dict(output_dir='new',results=[],errors=[],status='complete')
+    monkeypatch.setattr(filtered_reduction,function,run)
+    args=[command,'raw','--night','2026-12-08','--output','new']
+    if value:args+=['--wavelength-coverage',value]
+    assert main(args)==0
+    assert calls[0]['wavelength_coverage']==(value or 'detector')

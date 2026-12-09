@@ -97,6 +97,9 @@ def main(argv=None):
     daily.add_argument('--night', required=True)
     daily.add_argument('--output', required=True)
     daily.add_argument('--target', action='append')
+    coverage = daily.add_mutually_exclusive_group()
+    coverage.add_argument('--wavelength-coverage', choices=['detector','arc-bracket'], help='Default: full usable detector coverage')
+    coverage.add_argument('--gr11-coverage', choices=['detector','arc-bracket'], help='Legacy Gr11-only coverage override')
     daily.add_argument('--reviewed-sources')
     daily.add_argument('--incremental-plan', help=argparse.SUPPRESS)
     daily.add_argument('--calibration-group',action='append',default=[],help='Hash-verified native calibration group to reuse')
@@ -117,6 +120,9 @@ def main(argv=None):
     red.add_argument('--spatial-half-width', type=int, default=100)
     red.add_argument('--target', action='append', help='Exact target name; repeatable')
     red.add_argument('--calibration-group', action='append', default=[])
+    for reduction in (raw,filtered,red):
+        reduction.add_argument('--wavelength-coverage',choices=['detector','arc-bracket'],default='detector',
+                               help='Default: full usable detector coverage')
     catalogues = commands.add_parser('acquisition-catalogues', help='Solve acquisition images locally and overlay NED/AllWISE catalogues')
     catalogues.add_argument('night', help='One observing date YYYY-MM-DD')
     catalogues.add_argument('--output', required=True, help='Fresh directory inside runs/DATE/efospec/QC/')
@@ -267,7 +273,7 @@ def main(argv=None):
                                        native_calibrations=args.native_calibrations,targets=args.target,
                                        reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                        calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
-                                       rerun_all=args.rerun_all,
+                                       rerun_all=args.rerun_all,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage,
                                        skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
         if args.command == 'background-gui':
             from .background_gui import launch
@@ -359,7 +365,7 @@ def main(argv=None):
             from .filtered_reduction import reduce_red_night
             result = reduce_red_night(args.path, args.output, night=args.night, position=args.position,
                 spatial_half_width=args.spatial_half_width, calibration_groups=args.calibration_group,
-                targets=args.target)
+                targets=args.target,wavelength_coverage=args.wavelength_coverage)
             print(json.dumps({'output_dir':result['output_dir'], 'counts_extracted':len(result['results']),
                               'errors':[{k:r[k] for k in ('object','error','log')} for r in result['errors']],
                               'science_validated':False}))
@@ -378,7 +384,8 @@ def main(argv=None):
             from .filtered_reduction import reduce_filtered_night
             result = reduce_filtered_night(args.path, args.output, night=args.night, position=args.position,
                 spatial_half_width=args.spatial_half_width, calibration_groups=args.calibration_group,
-                background_reviews=args.background_reviews, render_report=not args.skip_report)
+                background_reviews=args.background_reviews, render_report=not args.skip_report,
+                wavelength_coverage=args.wavelength_coverage)
             print(json.dumps({'output_dir': result['output_dir'], 'counts_extracted': len(result['results']),
                 'errors': result['errors'], 'report': result.get('report'), 'science_validated': False}))
             return int(result['status'] != 'complete' or result.get('report', {}).get('status') == 'incomplete')
@@ -386,7 +393,8 @@ def main(argv=None):
             from .native_reduction import reduce_pair
             result=reduce_pair(args.path,args.science,args.standard,args.output,
                 science_position=args.science_position,standard_position=args.standard_position,
-                render_report=not args.skip_report,reuse_calibrations=args.reuse_calibrations)
+                render_report=not args.skip_report,reuse_calibrations=args.reuse_calibrations,
+                wavelength_coverage=args.wavelength_coverage)
             print(json.dumps({'output_dir':result['output_dir'],'reduced':len(result['results']),
                               'report':result.get('report')}))
             return int(result.get('report',{}).get('status')=='incomplete')
@@ -441,7 +449,7 @@ def main(argv=None):
             from .daily_reduction import reduce_daily
             result = reduce_daily(args.path,args.output,night=args.night,targets=args.target,
                                   reviewed_sources=args.reviewed_sources,calibration_groups=args.calibration_group,
-                                  incremental_plan=args.incremental_plan)
+                                  incremental_plan=args.incremental_plan,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage)
             print(json.dumps(dict(output_dir=result['output_dir'], status=result['execution_status'],
                                   spectra=len(result['results']), counts=len(result['counts']),
                                   exposure_states=result['exposure_states'],

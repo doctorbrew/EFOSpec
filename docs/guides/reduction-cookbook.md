@@ -73,6 +73,12 @@ nightly spectrum card and retain the original counts in the archive.
 
 ## Review wider spectral coverage
 
+Every fresh native reduction retains usable detector coverage across supported setups
+for science and standards, without response extrapolation. The products flag
+wavelengths outside the arc-line bracket as unvalidated. Use
+`--wavelength-coverage arc-bracket` for the older strict crop; historical revisions
+retain their saved policy. See the [coverage policy](../science/spectral-coverage.md).
+
 The normal pipeline now uses the corrected [electrons/ADU conversion](../science/detector-gain.md).
 Fresh reductions rebuild their raw masters and standard responses. Explicitly
 reused old masters or responses with a different gain convention are rejected;

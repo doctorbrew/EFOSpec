@@ -176,26 +176,28 @@ def fit_standard_response(frame, objects, directory, *, wavelength_limits=None):
 
 
 def reduce_filtered_night(input_dir, output, *, night, position=548., spatial_half_width=100,
-                          calibration_groups=(), background_reviews=None, render_report=True):
+                          calibration_groups=(), background_reviews=None, render_report=True, wavelength_coverage="detector"):
     """Separate Gr13/GG495 standards; retain the established public interface."""
     return _reduce_counts_night(input_dir, output, night=night, position=position,
         spatial_half_width=spatial_half_width, calibration_groups=calibration_groups,
-        background_reviews=background_reviews, render_report=render_report)
+        background_reviews=background_reviews, render_report=render_report, wavelength_coverage=wavelength_coverage)
 
 
 def reduce_red_night(input_dir, output, *, night, position=548., spatial_half_width=100,
-                     calibration_groups=(), targets=None):
+                     calibration_groups=(), targets=None, wavelength_coverage="detector"):
     """Gr16/OG530 review counts, explicitly without accepted flexure or flux."""
     return _reduce_counts_night(input_dir, output, night=night, position=position,
         spatial_half_width=spatial_half_width, calibration_groups=calibration_groups,
-        render_report=False, red_counts_only=True, targets=targets)
+        render_report=False, red_counts_only=True, targets=targets, wavelength_coverage=wavelength_coverage)
 
 
 def _reduce_counts_night(input_dir, output, *, night, position=548., spatial_half_width=100,
                          calibration_groups=(), background_reviews=None, render_report=True,
-                         red_counts_only=False, targets=None):
+                         red_counts_only=False, targets=None, wavelength_coverage="detector"):
     """One explicitly named night, a fresh revision, and standalone standards."""
     import pypeit
+    from .spectral_coverage import nightly_coverage_policy, shifted_arc_limits
+    coverage=nightly_coverage_policy({},wavelength_coverage)
     from .run_record import snapshot_sources
     compact = datetime.strptime(night, '%Y-%m-%d').strftime('%Y%m%d')
     if datetime.strptime(night, '%Y-%m-%d').strftime('%Y-%m-%d') != night:
@@ -239,8 +241,9 @@ def _reduce_counts_night(input_dir, output, *, night, position=548., spatial_hal
            'status': 'running', 'scientific_status': 'EXPERIMENTAL', 'pypeit_version': pypeit.__version__,
            'input_dir': str(Path(input_dir).resolve()), 'output_dir': str(output),
            'source_sha256': snapshot_sources(output), 'second_order_correction_applied': False,
+           'wavelength_coverage': wavelength_coverage,
            'configuration': {'expected_raw_spatial_pixel': position, 'spatial_half_width_pixels': spatial_half_width,
-                             'arc_supported_rows_only': True},
+                             'arc_supported_rows_only': coverage.wavelength=='arc-bracket'},
            'background_reviews': reviews,
            'additional_validation_data': False, 'results': [], 'errors': [],
            'limitations': ['Arc-calibrated standard counts; exposure-specific flexure is unmeasured.',
@@ -263,13 +266,15 @@ def _reduce_counts_night(input_dir, output, *, night, position=548., spatial_hal
                 validate_associations(frame, selected)
                 key = calibration_key(association)
                 prepared = prepare(frame, selected, directory, position, cached=cache.get(key),
-                                   arc_supported_only=True, spatial_half_width=spatial_half_width,
+                                   arc_supported_only=coverage.wavelength=='arc-bracket', spatial_half_width=spatial_half_width,
                                    background_review=reviews.get(Path(frame['path']).name),
                                    **({'red_counts_only':True} if red_counts_only else {}))
                 cache[key] = prepared['bundle']['directory']
-                record, objects = export_counts(prepared, directory)
+                record, objects = export_counts(prepared, directory, wavelength_coverage=coverage.wavelength)
                 record['free_comparison_candidates'] = free_comparisons(frame, inv['frames'])
-                record['flux_response'] = (fit_standard_response(frame, objects, directory)
+                record['flux_response'] = (fit_standard_response(frame, objects, directory,
+                    wavelength_limits=shifted_arc_limits(prepared['arc'],prepared['shift'])
+                    if coverage.wavelength=='detector-review' else None)
                     if frame['role']=='standard_candidate' else
                     {'status':'not_applied', 'independent_flux_validation':False})
                 if sha256(Path(frame['path'])) != frame['sha256']:

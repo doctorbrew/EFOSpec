@@ -22,7 +22,7 @@ def test_raw_cli_passes_explicit_positions_and_cache(monkeypatch,capsys):
     monkeypatch.setattr(native_reduction,'reduce_pair',lambda *a,**k:calls.append((a,k)) or {'output_dir':'new','results':[{}]})
     assert main(['reduce-native','night','--science','science.fits','--standard','standard.fits',
         '--output','new','--science-position','530','--standard-position','550','--reuse-calibrations','prior','--skip-report'])==0
-    assert calls[0][1]==dict(science_position=530.,standard_position=550.,render_report=False,reuse_calibrations='prior')
+    assert calls[0][1]==dict(science_position=530.,standard_position=550.,render_report=False,reuse_calibrations='prior',wavelength_coverage='detector')
     assert json.loads(capsys.readouterr().out)['reduced']==1
 
 

@@ -75,6 +75,7 @@ def extract_native(run, raw_name, recipe, output, *, validation_policy="three-li
     from .products import export_spectrum
     from .run_record import snapshot_sources
     from .native_sky import wavelength_accepted, SkyValidationError
+    from .spectral_coverage import saved_coverage_settings, saved_coverage_policy
     if validation_policy not in {'three-line','two-anchor','full-spectrum'}:raise ValueError('unknown sky validation policy')
     e=FailedExposure(run,raw_name)
     if not e.context.calibration:raise ValueError('Native recovery requires native raw calibration')
@@ -86,6 +87,8 @@ def extract_native(run, raw_name, recipe, output, *, validation_policy="three-li
     output=Path(output).resolve();output.mkdir(parents=True,exist_ok=False)
     recipe['sky']['mode']='pypeit_local';save_json(output/'recipe.json',recipe)
     frame=e.frame;assoc=next(x['raw_calibrations'] for x in json.loads((e.run/'setup-checks.json').read_text())['exposures'] if x['path']==frame['path'])
+    settings=saved_coverage_settings(e.manifest)
+    coverage=saved_coverage_policy(frame.get('setup',{}),settings)
     groups=[p for p in e.run.rglob('calibration.json') if sha256(p)==e.hashes['calibration']]
     if not groups:raise ValueError('Native calibration group changed')
     obj=recipe['objects'][0];row=int(obj['spec']-e.window.origin[0])
@@ -94,11 +97,11 @@ def extract_native(run, raw_name, recipe, output, *, validation_policy="three-li
     selection=dict(recipe_path=str(output/'recipe.json'),recipe_sha256=sha256(output/'recipe.json'),raw_sha256=frame['sha256'],
         parent_run=str(e.run),raw_name=raw_name,object=e.result['object'],identity=dict(method='operator_background',candidate=candidate,evidence='Explicit manual raw-coordinate recipe; identity not newly inferred'))
     manifest=dict(night=e.manifest['night'],input_dir=e.manifest['input_dir'],output_dir=str(output),parent_run=str(e.run),parent_sha256=sha256(e.run/'run.json'),
-        method='native_raw_calibration_manual_recovery',validation_policy=validation_policy,flux_calibration='none' if counts_only else 'same-night',status='EXPERIMENTAL',results=[],errors=[],skipped=[],
+        method='native_raw_calibration_manual_recovery',validation_policy=validation_policy,flux_calibration='none' if counts_only else 'same-night',status='EXPERIMENTAL',results=[],errors=[],skipped=[],**settings,
         standards=e.manifest['standards'],held_out=e.manifest.get('held_out',[]),source_sha256=snapshot_sources(output),
         limitations=['Explicit manual background trial; not accepted automatically.','Absolute flux and host deblending remain unvalidated.'])
     try:
-        options=dict(cached=groups[0].parent,arc_supported_only=True,
+        options=dict(cached=groups[0].parent,arc_supported_only=coverage.wavelength=='arc-bracket',
                      spatial_half_width=(e.window.shape[1]-1)//2,reviewed_source=selection,
                      validation_policy=validation_policy)
         provisional=False
@@ -121,7 +124,7 @@ def extract_native(run, raw_name, recipe, output, *, validation_policy="three-li
 
         if counts_only:
             from .filtered_reduction import export_counts
-            counts,_=export_counts(p,output)
+            counts,_=export_counts(p,output,wavelength_coverage=coverage.wavelength)
             manifest['review_counts']=[counts]
             if FailedExposure(run,raw_name).hashes!=e.hashes:raise ValueError('Recovery inputs changed')
             manifest['execution_status']='complete'
@@ -134,6 +137,7 @@ def extract_native(run, raw_name, recipe, output, *, validation_policy="three-li
             standard_wavelength_status=chosen['counts']['sky_flexure'],
             independent_flux_validation=False)
         calibration=dict(mode='native_raw_only',sensitivity=response,extinction=response['extinction'],raw_inputs={**chosen['calibration']['raw_inputs'],**p['bundle']['record']['raw_inputs']},groups=[chosen['counts']['calibration_directory'],str(groups[0].parent)])
+        if coverage.wavelength=='detector-review':calibration['coverage_policy']=coverage.record()
         if provisional:calibration['wavelength_policy']='provisional_arc_only'
         context=PreparedExposure(frame,e.run,p['detector'],p['data'],p['waveair'],p['xlo']-99,p['ylo'],position-99.,dict(association='UNVERIFIED_manual_background_recovery',**p['engine']['source_selection']),p['arc'],Path(response['path']),p['shift'],p['sky'],calibration,p['processed'])
         result=export_spectrum(context,p['engine'],'primary',output,p['basename'],label=e.result['object'])

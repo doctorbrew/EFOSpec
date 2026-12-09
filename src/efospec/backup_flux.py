@@ -46,13 +46,15 @@ def standard_warning(sky):
     return ' Standard sky/flexure unvalidated; standard retains arc wavelengths.'
 
 
-def prepare_standard(input_dir, raw, output, *, night, arc=None, flats=()):
+def prepare_standard(input_dir, raw, output, *, night, arc=None, flats=(), wavelength_coverage="detector"):
     """Reduce just one named standard on its own observing night."""
     from .night_selection import reduction_inventory
     from .native_readiness import assess_native_readiness
     from .native_reduction import prepare
     from .filtered_reduction import export_counts, fit_standard_response
     from .run_record import snapshot_sources
+    from .spectral_coverage import nightly_coverage_policy, shifted_arc_limits
+    coverage=nightly_coverage_policy({},wavelength_coverage)
     frame = inspect_file(Path(raw).resolve())
     if frame['role'] != 'standard_candidate' or frame['night'] != night.replace('-', ''):
         raise ValueError('Standard must belong to the explicitly named observing night')
@@ -75,13 +77,14 @@ def prepare_standard(input_dir, raw, output, *, night, arc=None, flats=()):
             time_separation_days=abs(np.mean([f['metadata']['MJD-OBS'] for f in frames])-frame['metadata']['MJD-OBS']))
     output = Path(output).resolve(); output.mkdir(parents=True, exist_ok=False)
     record = dict(night=night, method='backup_standard_response', frame=frame,
-                  status='running', arc_override=arc, flat_overrides=list(flats), source_sha256=snapshot_sources(output))
+                  status='running', wavelength_coverage=wavelength_coverage, arc_override=arc, flat_overrides=list(flats), source_sha256=snapshot_sources(output))
     save_json(output/'run.json', record)
     try:
         prepared = prepare(frame, selected['raw_calibrations'], output/'standard', 548.,
-                           arc_supported_only=True, adaptive_window=True, validation_policy='full-spectrum')
-        counts, objects = export_counts(prepared, output/'standard')
-        fit = fit_standard_response(frame, objects, output/'standard')
+                           arc_supported_only=coverage.wavelength=='arc-bracket', adaptive_window=True, validation_policy='full-spectrum')
+        counts, objects = export_counts(prepared, output/'standard', wavelength_coverage=coverage.wavelength)
+        fit = fit_standard_response(frame, objects, output/'standard',
+            wavelength_limits=shifted_arc_limits(prepared['arc'],prepared['shift']) if coverage.wavelength=='detector-review' else None)
         record.update(counts=counts, fit=fit, status=fit['status'])
         if fit['status'] != 'response_built_unvalidated':
             raise ValueError(fit['error'])
@@ -160,6 +163,9 @@ def apply_backup(parent, standard_run, raw, output, *, night):
         sensitivity=response, extinction=response['extinction'],
         groups=[str(b['directory']) for b in bundles],
         raw_inputs={p:h for b in bundles for p,h in b['record']['raw_inputs'].items()})
+    if counts.get('wavelength_coverage')=='detector-review':
+        from .spectral_coverage import CoveragePolicy
+        calibration['coverage_policy']=CoveragePolicy(wavelength='detector-review').record()
     with np.load(counts['images']) as saved:
         arrays = {k:saved[k] for k in saved.files}
     objects = SpecObjs.from_fitsfile(counts['native_spec1d'])
@@ -196,6 +202,8 @@ def apply_backup(parent, standard_run, raw, output, *, night):
                       counts_product=counts['product'], interpretation=label)
         result['product_sha256'] = {str(p):sha256(p) for p in (Path(result['product']),
             Path(result['product']).with_suffix('.asci'), Path(result['native_spec1d']), Path(result['images']))}
+        quality=result.get('calibration_coverage',{}).get('quality_ascii')
+        if quality:result['product_sha256'][quality]=sha256(Path(quality))
         save_json(output/'qa'/(basename+'.json'),result)
         verify_files(inputs)
         run['results'].append(result);run['execution_status']='complete'
@@ -212,11 +220,12 @@ def main():
     commands=parser.add_subparsers(dest='command',required=True)
     standard=commands.add_parser('standard');standard.add_argument('input_dir');standard.add_argument('--arc')
     standard.add_argument('--flat',action='append',default=[])
+    standard.add_argument('--wavelength-coverage',choices=['detector','arc-bracket'],default='detector')
     apply=commands.add_parser('apply');apply.add_argument('parent');apply.add_argument('--standard-run',required=True)
     for command in (standard,apply):
         command.add_argument('--night',required=True);command.add_argument('--raw',required=True);command.add_argument('--output',required=True)
     a=parser.parse_args()
-    if a.command=='standard':prepare_standard(a.input_dir,a.raw,a.output,night=a.night,arc=a.arc,flats=a.flat)
+    if a.command=='standard':prepare_standard(a.input_dir,a.raw,a.output,night=a.night,arc=a.arc,flats=a.flat,wavelength_coverage=a.wavelength_coverage)
     else:apply_backup(a.parent,a.standard_run,a.raw,a.output,night=a.night)
 
 

@@ -152,8 +152,11 @@ def _reduce(state, output):
         if not associated or any(p not in known or supplied.get(p)!=known[p] for p in associated):
             raise ValueError('native calibration selection does not match this observing night and its raw hashes')
     if state.get('flux_calibration','archive') == 'same-night':
+        from .spectral_coverage import saved_coverage_settings
         arguments=['reduce-daily',state['input_dir'],'--night',state['night'],
                    '--output',str(output/'reduction')]
+        for key,value in saved_coverage_settings(state).items():
+            arguments += ['--'+key.replace('_','-'),value]
         for group in state.get('calibration_groups',[]):arguments+=['--calibration-group',group]
     else:
         arguments=['reduce-rapid',state['input_dir'],'--output',str(output/'reduction'),
@@ -337,8 +340,10 @@ def _index(state, output):
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
               iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None,
-              rerun_all=None):
+              rerun_all=None, wavelength_coverage=None, gr11_coverage=None):
     night=_date(night)
+    from .spectral_coverage import coverage_settings, saved_coverage_settings
+    coverage=coverage_settings(wavelength_coverage,gr11_coverage)
     if flux_calibration not in {None,'same-night','archive'}:raise ValueError('unknown flux calibration policy')
     if stage not in {'all','log','reduce','report'}:raise ValueError('unknown epoch stage')
     project=Path(project_root).resolve();input_dir=project/'data'/night
@@ -370,6 +375,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                    'plot_python':plot_python,
                    'native_calibrations':str(Path(native_calibrations).resolve()) if native_calibrations else None,
                    'targets':targets,'flux_calibration':flux_calibration or 'same-night',
+                   **coverage,
                    'reduction_mode':'all' if rerun_all else 'missing',
                    'iraf_comparison':bool(iraf_comparison),
                    'skip_lightcurves':bool(skip_lightcurves),
@@ -399,6 +405,8 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 raise ValueError('reduction mode changed; start a new dated revision')
             if flux_calibration is not None and flux_calibration != state.get('flux_calibration','archive'):
                 raise ValueError('flux calibration policy changed; start a new dated revision')
+            if (wavelength_coverage is not None or gr11_coverage is not None) and coverage != saved_coverage_settings(state):
+                raise ValueError('wavelength coverage changed; start a new dated revision')
             if calibration_groups is not None and [str(Path(p).resolve()) for p in calibration_groups]!=state.get('calibration_groups',[]):
                 raise ValueError('native calibration groups changed; start a new dated revision')
             if plot_python:state['plot_python']=plot_python
@@ -468,6 +476,10 @@ def add_arguments(parser):
     parser.add_argument('--project-root',default='.',help='Directory containing data/ and runs/')
     parser.add_argument('--plot-python',help='Python environment for house-style figures')
     parser.add_argument('--calibration-group',action='append',help='Reuse a hash-verified native raw calibration group; repeatable')
+    coverage = parser.add_mutually_exclusive_group()
+    coverage.add_argument('--wavelength-coverage', choices=['detector','arc-bracket'],
+                          help='New native reductions retain usable detector coverage for all supported setups (default: detector)')
+    coverage.add_argument('--gr11-coverage', choices=['detector','arc-bracket'], help='Legacy Gr11-only coverage override')
     parser.add_argument('--flux-calibration',choices=['same-night','archive'],default=None,
                         help='New revisions default to same-night raw responses; archive explicitly replays the legacy bridge')
     parser.add_argument('--native-calibrations',help='Explicit calibration run for contemporary raw-arc/sky diagnostics')
@@ -491,6 +503,6 @@ def script_main(stage):
                                   native_calibrations=args.native_calibrations,targets=args.target,
                                   reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                   calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
-                                  rerun_all=args.rerun_all,
+                                  rerun_all=args.rerun_all,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage,
                                   skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
     except (OSError,ValueError,ImportError) as exc:parser.exit(2,f'[{args.night}] {exc}\n')

@@ -98,6 +98,8 @@ def test_full_raw_reduction_without_legacy_access(synthetic_raw_night,tmp_path,m
     review=reextract(out,Path(row['product']).name,Exposure(out,Path(row['product']).name).default_recipe(),
                      tmp_path/'coverage-review',render_report=False)
     review_row=review['results'][0]
+    assert review_row['wavelength_validated'] is False
+    assert 'outside the identified arc-line bracket' in review_row['flux_warning']
     with fits.open(review_row['product']) as h:
         assert h[0].header['EPSTATUS']=='PROVISIONAL' and not h[0].header['WAVEVAL']
         flags=h['CALIBRATION_FLAGS'].data

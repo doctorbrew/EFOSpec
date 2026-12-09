@@ -71,6 +71,11 @@ def plan_reduction(state, revision, frames):
                 raw = raw_key(row)
                 if raw not in selected or raw in unsuccessful or Path(raw).name in forced:
                     continue
+                if policy == 'same-night':
+                    from .spectral_coverage import saved_coverage_policy
+                    setup = selected[raw]['setup']
+                    if saved_coverage_policy(setup, source) != saved_coverage_policy(setup, state):
+                        continue
                 if (row.get('status') == 'PROVISIONAL' or row.get('flux_calibrated') is False
                         or row.get('valid_flux_fraction', 1) <= 0):
                     continue

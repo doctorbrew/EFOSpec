@@ -47,7 +47,7 @@ def test_changed_inputs_cannot_be_applied(tmp_path,filename):
     std=entry(tmp_path);(tmp_path/filename).write_text('changed')
     with pytest.raises(ValueError,match='changed'):select_response(frame(),[std])
 
-@pytest.mark.parametrize('grism,filter_name,route', [('Gr13','GG495','optical'), ('Gr16','OG530','red')])
+@pytest.mark.parametrize('grism,filter_name,route', [('Gr13','GG495','optical'), ('Gr16','OG530','red'), ('Gr11','Free','optical')])
 def test_nightly_extracts_before_response_selection_and_retains_counts_on_failure(
         tmp_path, monkeypatch, capsys, grism, filter_name, route):
     """Exercise lifecycle independently of the expensive photon/calibration tests."""
@@ -67,18 +67,23 @@ def test_nightly_extracts_before_response_selection_and_retains_counts_on_failur
     attempted=[]
     def prepare(f, associations, directory, position, **kwargs):
         assert kwargs['validation_policy']=='full-spectrum'  # science and standards use the same default
+        assert not kwargs['arc_supported_only']
         attempted.append((f['role'], kwargs['red_counts_only']))
         return dict(frame=f,engine=dict(objects={}),sky={},directory=directory,
+                    arc={'reference_lines':[3888.646,7503.869]},shift=-3.,
                     bundle=dict(directory=directory,record={}))
-    def counts(p, directory):
+    def counts(p, directory, **kwargs):
+        assert kwargs.get('wavelength_coverage','arc-bracket') == 'detector-review'
         product=directory/'counts.fits'; product.write_text('retained counts')
         return dict(raw=p['frame']['path'],object=p['frame']['metadata']['OBJECT'],
             setup=p['frame']['setup'],product=str(product),flux_calibrated=False,
             product_sha256={str(product):sha256(product)}), []
     monkeypatch.setattr(daily, 'prepare', prepare)
     monkeypatch.setattr(daily, 'export_counts', counts)
-    monkeypatch.setattr(daily, 'fit_standard_response', lambda *a:
-        dict(status='reference_unavailable',error='physical reference unavailable'))
+    def fit(*args, **kwargs):
+        assert 'wavelength_limits' in kwargs
+        return dict(status='reference_unavailable',error='physical reference unavailable')
+    monkeypatch.setattr(daily, 'fit_standard_response', fit)
     run=daily.reduce_daily(tmp_path,tmp_path/'new',night='2026-10-29',targets=['Transient'])
     assert attempted == [('standard_candidate', route=='red'), ('science', route=='red')]
     assert run['execution_status']=='partial' and not run['skipped'] and not run['results']
@@ -155,6 +160,9 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
     assert len(run['counts'])==2 and not run['review_counts']
     with fits.open(result['product']) as h:
         assert h[0].header['FLUXCAL']=='NATIVE' and h[0].header['WAVEMED']=='air'
+        assert h[0].header['COVPOL']=='detector-review' and not h[0].header['WAVEVAL']
+        assert h[0].header['EXTRBLUE']==h[0].header['EXTRRED']==0
+        assert 'CALIBRATION_FLAGS' in h
         good=h['VALID'].data[0].astype(bool)
         # Known independent photon rate ratio: 3000/1200 versus 20000/100.
         assert np.median(h[0].data[0,0,good])/1.25e-16==pytest.approx(1.,rel=.08)

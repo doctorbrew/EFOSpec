@@ -166,7 +166,8 @@ def test_nightly_update_noop_and_explicit_rerun(tmp_path, monkeypatch):
     assert sha256(original) == digest
 
 
-def test_native_worker_reuses_response_and_extracts_only_pending_exposure(tmp_path, monkeypatch):
+@pytest.mark.parametrize('grism', ['Gr13', 'Gr11'])
+def test_native_worker_reuses_response_and_extracts_only_pending_exposure(tmp_path, monkeypatch, grism):
     from efospec import daily_reduction as daily
     from test_daily_reduction import frame, entry
     standard = entry(tmp_path)
@@ -176,7 +177,9 @@ def test_native_worker_reuses_response_and_extracts_only_pending_exposure(tmp_pa
         f = frame(); f.update(path=str(path), sha256=sha256(path), role=role, issues=[])
         f['metadata'].update(OBJECT='Standard' if role == 'standard_candidate' else 'SameSN',
                              **{'DATE-OBS':'2026-10-30T01:00:00'})
+        f['setup']['grism']=grism
         frames.append(f)
+    save(tmp_path/'run.json', dict(wavelength_coverage='detector'))
     standard.update(frame=frames[0], counts=dict(sky_flexure={}, calibration_directory=str(tmp_path)),
                     calibration=dict(raw_inputs={}))
     hashes = {f['path']: f['sha256'] for f in frames}
@@ -196,14 +199,15 @@ def test_native_worker_reuses_response_and_extracts_only_pending_exposure(tmp_pa
     def prepare(f, associations, directory, position, **kwargs):
         attempted.append(f['path'])
         return dict(frame=f, engine=dict(objects={}), sky={}, detector=None, data=None, waveair=None,
-                    xlo=99, ylo=0, arc={}, shift=0, processed={},
+                    xlo=99, ylo=0, arc={'reference_lines':[3888.646,7503.869]}, shift=0, processed={},
                     bundle=dict(directory=directory, record=dict(raw_inputs={})))
 
     monkeypatch.setattr(daily, 'prepare', prepare)
-    monkeypatch.setattr(daily, 'export_counts', lambda p, d:
+    monkeypatch.setattr(daily, 'export_counts', lambda p, d, **kwargs:
         (dict(raw=p['frame']['path'], product=str(d/'counts.fits')), [object()]))
 
     def export(context, engine, identity, output, basename):
+        assert context.calibration['coverage_policy']['wavelength']=='detector-review'
         assert context.sensitivity == Path(standard['fit']['response']['path'])
         return dict(raw=context.frame['path'], valid_flux_fraction=1)
 
@@ -261,3 +265,20 @@ def test_separate_stages_keep_the_selected_mode(tmp_path, monkeypatch):
     assert state['reduction_mode'] == 'all'
     with pytest.raises(ValueError, match='mode changed'):
         nightly.run_epoch('2026-10-28', project_root=tmp_path, stage='reduce', rerun_all=False)
+
+
+@pytest.mark.parametrize('coverage,expected_reuse', [('detector', False), ('arc-bracket', True)])
+@pytest.mark.parametrize('grism', ['Gr11','Gr13','Gr16'])
+def test_old_product_cannot_satisfy_detector_coverage(history, coverage, expected_reuse, grism):
+    (_, root, old, new, raw, _), frames, state = history
+    frames[0]['setup'].update(grism=grism,filter='OG530' if grism=='Gr16' else 'Free')
+    for folder in (old, new):save(folder/'observing-log.json', dict(frames=frames))
+    source=json.loads((old/'reduction/run.json').read_text())
+    source['flux_calibration']='same-night'
+    source['results'][0]['grism']=grism
+    save(old/'reduction/run.json', source)
+    save_report_products(EpochPage(root), old, [(old/'reduction', source)])
+    state.update(flux_calibration='same-night', wavelength_coverage=coverage)
+    plan=plan_reduction(state, new, frames)
+    assert bool(plan['reuse']) is expected_reuse
+    assert bool(plan['process']) is not expected_reuse

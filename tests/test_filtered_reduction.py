@@ -65,10 +65,10 @@ def test_red_science_is_explicitly_review_counts_not_flux(tmp_path, monkeypatch)
     monkeypatch.setattr(module, 'inventory', lambda paths: report([target]))
     monkeypatch.setattr(module, 'validate_associations', lambda *a: None)
     def prepare(target, associations, directory, position, **kwargs):
-        assert kwargs['red_counts_only'] and kwargs['arc_supported_only']
+        assert kwargs['red_counts_only'] and not kwargs['arc_supported_only']
         return {'bundle': {'directory':directory/'calibration'}}
     monkeypatch.setattr(module, 'prepare', prepare)
-    monkeypatch.setattr(module, 'export_counts', lambda *a: ({'object':'AT2026twd',
+    monkeypatch.setattr(module, 'export_counts', lambda *a, **k: ({'object':'AT2026twd',
         'flux_calibrated':False, 'science_validated':False}, counts()))
     monkeypatch.setattr(module, 'sha256', lambda p: p.stem)
     def no_response(*args): raise AssertionError('science is not a response standard')
@@ -96,11 +96,12 @@ def test_failed_extraction_keeps_completed_standard_and_cannot_overwrite(tmp_pat
     monkeypatch.setattr(module, 'validate_associations', lambda *a: None)
     def prepare(target, associations, directory, position, cached=None, **kwargs):
         if target == second: raise ValueError('background did not converge')
-        return {'bundle': {'directory': directory/'calibration'}}
+        assert not kwargs['arc_supported_only']
+        return {'arc':{'reference_lines':[5000.,9000.]},'shift':0.,'bundle': {'directory': directory/'calibration'}}
     monkeypatch.setattr(module, 'prepare', prepare)
-    monkeypatch.setattr(module, 'export_counts', lambda *a: ({'object': 'one'}, counts()))
+    monkeypatch.setattr(module, 'export_counts', lambda *a, **k: ({'object': 'one'}, counts()))
     monkeypatch.setattr(module, 'sha256', lambda path: path.stem)
-    monkeypatch.setattr(module, 'fit_standard_response', lambda *a: {'status': 'reference_unavailable'})
+    monkeypatch.setattr(module, 'fit_standard_response', lambda *a, **k: {'status': 'reference_unavailable'})
     result = module.reduce_filtered_night('/unused', tmp_path/'output', night='2024-11-14', render_report=False)
     saved = json.loads((tmp_path/'output/run.json').read_text())
     assert saved['status'] == 'partial' and len(saved['results']) == 1 and len(saved['errors']) == 1
@@ -194,7 +195,9 @@ def test_filtered_photons_to_counts_response_and_portable_report(synthetic_raw_n
     s = SpecObjs.from_fitsfile(row['native_spec1d'])[0]
     assert np.median(s.OPT_COUNTS[s.OPT_MASK]) == pytest.approx(20000., rel=.04)
     lo, hi = row['wavelength']['valid_wave_vacuum_angstrom']
-    assert np.all((s.OPT_WAVE[s.OPT_MASK] >= lo) & (s.OPT_WAVE[s.OPT_MASK] <= hi))
+    assert row['wavelength_coverage']=='detector-review'
+    assert s.OPT_WAVE[s.OPT_MASK].min()<lo
+    assert s.OPT_WAVE[s.OPT_MASK].max()>hi
     assert row['background']['minimum_side_samples'] >= 5
     assert row['background']['pypeit_exit_status'] == 0
     assert row['flux_response']['status'] == 'response_built_unvalidated'
@@ -204,6 +207,9 @@ def test_filtered_photons_to_counts_response_and_portable_report(synthetic_raw_n
     with fits.open(row['product'], checksum=True) as hdus:
         assert hdus[0].header['FLUXCAL'] == 'NONE'
         assert hdus[0].header['WAVEMED'] == 'vacuum'
+        assert hdus[0].header['COVPOL']=='detector-review' and not hdus[0].header['WAVEVAL']
+        np.testing.assert_array_equal(hdus['COUNTS'].data['OPT_WAVE_EXTRAPOLATED'],
+                                      (s.OPT_WAVE<lo)|(s.OPT_WAVE>hi))
         assert hdus['COUNTS'].columns['OPT_COUNTS'].unit == 'electron'
         np.testing.assert_array_equal(hdus['COUNTS'].data['OPT_VALID'], s.OPT_MASK)
         assert all(hdu.verify_checksum() == 1 for hdu in hdus)

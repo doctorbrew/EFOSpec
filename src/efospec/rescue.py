@@ -161,6 +161,9 @@ def rescue_daily(parent, output, *, night, counts_runs=(), targets=None, boxcar_
                 sensitivity=response,extinction=response['extinction'],
                 groups=[str(bundle['directory']),str(standard_bundle['directory'])],
                 raw_inputs={**bundle['record']['raw_inputs'],**standard_bundle['record']['raw_inputs']})
+            if record.get('wavelength_coverage')=='detector-review':
+                from .spectral_coverage import CoveragePolicy
+                calibration['coverage_policy']=CoveragePolicy(wavelength='detector-review').record()
             sky=dict(record['sky_flexure'],status='unvalidated',policy='provisional raw arc wavelengths; no flexure correction applied',
                      original_failure=failure,shift_angstrom=0.,applied_shift_angstrom=None)
             selection['association']='operator_selected' if selection.get('identity_confirmed') else 'UNVERIFIED_target_association'
@@ -184,6 +187,8 @@ def rescue_daily(parent, output, *, night, counts_runs=(), targets=None, boxcar_
                     result['interpretation']+=' Uses its own fitted response; this is not an independent flux check.'
             result['product_sha256']={str(p):sha256(p) for p in
                 (Path(result['product']),Path(result['product']).with_suffix('.asci'),Path(result['native_spec1d']))}
+            quality=result.get('calibration_coverage',{}).get('quality_ascii')
+            if quality:result['product_sha256'][quality]=sha256(Path(quality))
             save_json(output/'qa'/(basename+'.json'),result);run['results'].append(result)
         except Exception as exc:
             import traceback

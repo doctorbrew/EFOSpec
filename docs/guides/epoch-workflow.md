@@ -59,8 +59,11 @@ python scripts/03_report_epoch.py 2026-10-28
   report-only rebuilds reuse saved photometry. Retrieval failures do not block spectra.
 - New reductions use the corrected [detector gain](../science/detector-gain.md);
   old masters/responses must be rebuilt before mixing with newly processed counts.
-  Wider spectral coverage uses the separate `efospec coverage-review` command,
-  never an implicit nightly extrapolation. See the
+  Every fresh native reduction retains usable detector coverage for science
+  and standards across supported setups, with wavelength-extrapolation flags
+  and no response extension. This is automatic on every fresh script invocation.
+  `--wavelength-coverage arc-bracket` requests the older strict crop. Separate comparisons and explicit response
+  extension use `efospec coverage-review`. See the
   [coverage workflow](reduction-cookbook.md#review-wider-spectral-coverage).
 - Downloads print the archive URL before querying and show timeout details and
   per-file failures in the terminal. Connection/TLS and read-inactivity limits

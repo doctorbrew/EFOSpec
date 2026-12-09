@@ -86,7 +86,8 @@ def test_manual_recovery_report_accepts_only_bound_supported_products(tmp_path,c
 
 
 @pytest.mark.parametrize('valid_fraction,parent_accepted,new_accepted,sky_error',[(0.,True,True,False),(.9,True,True,False),(.9,False,True,False),(.9,False,False,False),(.9,False,False,True)])
-def test_native_flux_export_requires_supported_response_and_records_failures(tmp_path,monkeypatch,valid_fraction,parent_accepted,new_accepted,sky_error):
+@pytest.mark.parametrize('wide', [False, True])
+def test_native_flux_export_requires_supported_response_and_records_failures(tmp_path,monkeypatch,valid_fraction,parent_accepted,new_accepted,sky_error,wide):
     from efospec.native_recovery import extract_native
     from efospec.recipes import DetectorWindow
     import efospec.revisions as revisions
@@ -95,6 +96,8 @@ def test_native_flux_export_requires_supported_response_and_records_failures(tmp
     (run/'setup-checks.json').write_text(json.dumps({'exposures':[{'path':frame['path'],'raw_calibrations':associations}]}))
     hashes={k:'a'*64 for k in ('raw','images','manifest')};hashes['calibration']=sha256(group)
     e=SimpleNamespace(run=run,frame=frame,result={'object':'test'},window=DetectorWindow((100,201),(0,448)),images={'found_traces':np.full((1,100),100.)},hashes=hashes,context=SimpleNamespace(calibration={'mode':'native'},sky_qa={'held_out_6363_pass':parent_accepted}),manifest={'night':'2026-10-28','input_dir':'/raw','standards':[]})
+    frame['setup']={'grism':'Gr11','filter':'Free'}
+    if wide:e.manifest['wavelength_coverage']='detector'
     monkeypatch.setattr(revisions,'FailedExposure',lambda *a:e)
     response={'path':'response.fits','extinction':{}}
     standard_sky={'status':'unvalidated','warnings':[{'code':'standard_sky_unvalidated','message':'standard retains arc wavelengths'}]}
@@ -102,6 +105,7 @@ def test_native_flux_export_requires_supported_response_and_records_failures(tmp
         frame={'setup':{'grism':'Gr16'}},fit={'response':response},calibration={'raw_inputs':{}},
         counts={'calibration_directory':str(run),'sky_flexure':standard_sky}))
     def prepare(frame,assoc,output,position,**kw):
+        assert kw['arc_supported_only'] is not wide
         if sky_error and not kw.get('arc_only_review'):
             from efospec.native_sky import SkyValidationError
             raise SkyValidationError('measured sky SNR below reference',[{'peak_snr':5.6}])
@@ -111,6 +115,7 @@ def test_native_flux_export_requires_supported_response_and_records_failures(tmp
     monkeypatch.setattr('efospec.native_reduction.prepare',prepare)
     def export(context,*args,**kwargs):
         assert context.hint_info['association']=='UNVERIFIED_manual_background_recovery'
+        assert ('coverage_policy' in context.calibration) is wide
         assert context.calibration['mode']=='native_raw_only'
         assert context.calibration['sensitivity']['standard_wavelength_status']==standard_sky
         assert context.calibration['sensitivity']['independent_flux_validation'] is False

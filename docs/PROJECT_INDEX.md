@@ -34,7 +34,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Investigate nearby galaxy light with optional matched spatial apertures | [Nearby-light diagnostic](guides/nearby-light.md) |
 | Understand calibration and extraction responsibilities | [Pipeline stages](science/pipeline-stages.md) |
 | Understand raw masters and same-night flux responses | [Raw calibration](science/native-raw-run.md), [daily standards](science/daily-standard-calibration.md) |
-| Review response extrapolation and wider spectral coverage | [Coverage policy and command](science/spectral-coverage.md), [4 December evidence](history/spectral-coverage-2026-12-04.md) |
+| Review response extrapolation and wider spectral coverage | [Coverage policy and command](science/spectral-coverage.md), [Detector coverage and Gr11 evidence](history/gr11-blue-coverage-2026-12-09.md), [4 December evidence](history/spectral-coverage-2026-12-04.md) |
 | Check detector gain and the 3 December standard disagreement | [Count units and replay](science/detector-gain.md), [standard audit](history/standard-calibration-audit-2026-12-04.md) |
 | Understand background geometry and its limitations | [Bounded backgrounds](science/local-pypeit-background.md) |
 | Understand acquisition markers, WCS and catalogue evidence | [Acquisition catalogues](science/acquisition-catalogues.md) |

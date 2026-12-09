@@ -17,12 +17,13 @@ def reduce(parent, rescue, output, night, aperture_padding=.5, objects=None):
     from efospec.native_reduction import prepare
     from efospec.filtered_reduction import export_counts
     from efospec.run_record import snapshot_sources
+    from efospec.spectral_coverage import saved_coverage_settings,saved_coverage_policy
     parent=Path(parent).resolve();rescue=Path(rescue).resolve();output=Path(output).resolve()
     old=json.loads((parent/'run.json').read_text());previous=json.loads((rescue/'run.json').read_text())
     if old['night']!=night or previous['night']!=night or previous['parent_sha256']!=sha256(parent/'run.json'):
         raise ValueError('select matching same-night parent and rescue')
     output.mkdir(parents=True,exist_ok=False)
-    run=dict(night=night,method='native_optical_counts_diagnostic',status='running',results=[],errors=[],
+    run=dict(night=night,**saved_coverage_settings(old),method='native_optical_counts_diagnostic',status='running',results=[],errors=[],
         parent_run=str(parent),parent_sha256=sha256(parent/'run.json'),previous_rescue=str(rescue),
         previous_rescue_sha256=sha256(rescue/'run.json'),script_sha256=sha256(Path(__file__)),
         source_sha256=snapshot_sources(output),limitations=['Nearby background includes local extended light; no validated host deblending.','Arc-only wavelengths remain unvalidated.'])
@@ -60,9 +61,10 @@ def reduce(parent, rescue, output, night, aperture_padding=.5, objects=None):
                 identity=dict(candidate=result['target'].get('identity',{}).get('candidate',1),method='operator_background',
                     evidence='User requests closest supported background to the aperture; preserve prior selected trace, refit local extended light and sky; target identity unverified.'))
             reviews.append(review)
+            coverage=saved_coverage_policy(frame['setup'],old)
             prepared=prepare(frame,associations[frame['path']],directory,548.,cached=result['calibration']['groups'][0],
-                arc_supported_only=True,arc_only_review=True,reviewed_source=review)
-            counts,_=export_counts(prepared,directory);run['results'].append(counts)
+                arc_supported_only=coverage.wavelength=='arc-bracket',arc_only_review=True,reviewed_source=review)
+            counts,_=export_counts(prepared,directory,wavelength_coverage=coverage.wavelength);run['results'].append(counts)
             print('SUCCESS',result['object'],counts['background']['reduced_chi2'],flush=True)
         except Exception as exc:
             (directory/'error.log').write_text(traceback.format_exc())
