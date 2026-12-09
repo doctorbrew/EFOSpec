@@ -22,6 +22,44 @@ This updates display metadata and the report without rerunning classifiers or
 reduction. Target days since discovery are observer-frame elapsed days, distinct
 from template phases relative to maximum light.
 
+## Fit or skip objects from the nightly HTML
+
+Expand **Spectypus fitting choices** under the observing log. Uncheck private
+or unwanted objects, optionally enter a skip reason, then **Save fitting choices**.
+Choose `runs/YYYY-MM-DD/efospec` when the browser asks for a folder. This saves
+`spectypus-selection.json`; it does not start reduction or classification, accept
+a redshift, remove spectra from the reduction report, or change sharing permissions.
+
+If the browser cannot save to a folder, it downloads the JSON. Replace
+`runs/YYYY-MM-DD/efospec/spectypus-selection.json` with the downloaded file before
+the next run. Downloads alone are not applied. For older reports, **Load saved
+choices** reads the current JSON first. Direct folder saves reject stale edits
+and keep prior snapshots under `spectypus-selection-revisions/`; manual download
+replacement requires selecting the current file yourself.
+
+Choices belong to exact object names within this observing night and survive
+new reduction revisions. Every spectrum of a skipped object is excluded. Once a
+selection exists, new/unlisted object names start unchecked until reviewed.
+Without a selection file, Spectypus retains its previous fit-all behavior.
+Keep the file at the nightly root; its folder/date binding deliberately rejects
+copies to another night or relocated folder. Renamed objects require selection
+under their new name; no aliases are guessed.
+
+Use the updated Spectypus receiver:
+
+```sh
+spectypus night /path/to/EFOSpec/runs/YYYY-MM-DD/efospec --mode auto
+```
+
+It filters the selection before numerical staging, TNS lookups and fitting;
+`--mode auto` fixes accepted redshifts and searches freely for other selected
+objects. All unchecked is a valid zero-fit run. Previous attempts are retained.
+This selection is independent of the final-log export checkboxes and the
+reduction-bound redshift acceptance described below. Existing HTML must be
+rebuilt with `python scripts/build_epoch_fieldnotes.py YYYY-MM-DD` to add the
+controls; report generation alone never creates an accepted selection.
+Verification is recorded in the [9 December integration evidence](../history/spectypus-selection-2026-12-09.md).
+
 ## Desktop
 
 Open `efospec gui runs/2026-10-28/efospec` and choose **Host & redshift**.

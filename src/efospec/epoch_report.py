@@ -979,6 +979,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     from .slack_report import render_slack
     sharing_groups = [*reversed(manuals), *([(rescue_path, rescue)] if rescue else []),
                       (revision/'reduction', run), *retained]
+    from .fit_selection import render_selection
+    content[0] += render_selection(page, sharing_groups)
     titles.append(('delivery', 'Science Products (for TNS uploads)'))
     content.append(render_delivery(page, revision, run, [*retained,*manuals])
                    + render_astronote(night, page.read(revision/'observing-log.json').get('frames', []), sharing_groups)
