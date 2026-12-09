@@ -127,7 +127,12 @@ def extract_native(run, raw_name, recipe, output, *, validation_policy="three-li
             manifest['execution_status']='complete'
             return manifest
         if not provisional and not wavelength_accepted(p['sky']):raise ValueError('New wavelength check failed; validated flux recovery withheld')
-        chosen=select_response(frame,e.manifest['standards']);response=chosen['fit']['response']
+        chosen=select_response(frame,e.manifest['standards'])
+        response=dict(chosen['fit']['response'],
+            selection='nearest successful same-night response; exact grism/filter/slit/binning/readout',
+            setup=chosen['frame']['setup'],night=e.manifest['night'],
+            standard_wavelength_status=chosen['counts']['sky_flexure'],
+            independent_flux_validation=False)
         calibration=dict(mode='native_raw_only',sensitivity=response,extinction=response['extinction'],raw_inputs={**chosen['calibration']['raw_inputs'],**p['bundle']['record']['raw_inputs']},groups=[chosen['counts']['calibration_directory'],str(groups[0].parent)])
         if provisional:calibration['wavelength_policy']='provisional_arc_only'
         context=PreparedExposure(frame,e.run,p['detector'],p['data'],p['waveair'],p['xlo']-99,p['ylo'],position-99.,dict(association='UNVERIFIED_manual_background_recovery',**p['engine']['source_selection']),p['arc'],Path(response['path']),p['shift'],p['sky'],calibration,p['processed'])

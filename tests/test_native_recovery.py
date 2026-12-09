@@ -97,7 +97,10 @@ def test_native_flux_export_requires_supported_response_and_records_failures(tmp
     e=SimpleNamespace(run=run,frame=frame,result={'object':'test'},window=DetectorWindow((100,201),(0,448)),images={'found_traces':np.full((1,100),100.)},hashes=hashes,context=SimpleNamespace(calibration={'mode':'native'},sky_qa={'held_out_6363_pass':parent_accepted}),manifest={'night':'2026-10-28','input_dir':'/raw','standards':[]})
     monkeypatch.setattr(revisions,'FailedExposure',lambda *a:e)
     response={'path':'response.fits','extinction':{}}
-    monkeypatch.setattr('efospec.daily_reduction.select_response',lambda *a:dict(fit={'response':response},calibration={'raw_inputs':{}},counts={'calibration_directory':str(run)}))
+    standard_sky={'status':'unvalidated','warnings':[{'code':'standard_sky_unvalidated','message':'standard retains arc wavelengths'}]}
+    monkeypatch.setattr('efospec.daily_reduction.select_response',lambda *a:dict(
+        frame={'setup':{'grism':'Gr16'}},fit={'response':response},calibration={'raw_inputs':{}},
+        counts={'calibration_directory':str(run),'sky_flexure':standard_sky}))
     def prepare(frame,assoc,output,position,**kw):
         if sky_error and not kw.get('arc_only_review'):
             from efospec.native_sky import SkyValidationError
@@ -109,6 +112,8 @@ def test_native_flux_export_requires_supported_response_and_records_failures(tmp
     def export(context,*args,**kwargs):
         assert context.hint_info['association']=='UNVERIFIED_manual_background_recovery'
         assert context.calibration['mode']=='native_raw_only'
+        assert context.calibration['sensitivity']['standard_wavelength_status']==standard_sky
+        assert context.calibration['sensitivity']['independent_flux_validation'] is False
         if sky_error:
             assert context.calibration['wavelength_policy']=='provisional_arc_only'
             assert context.shift==0. and context.sky_qa['held_out_6363_pass'] is False

@@ -40,11 +40,13 @@ def validate_bounded_mask(mask, trace, radius, *, maximum_width=50):
 
 
 def closest_mask(shape, trace, *, radius, fwhm, width_pixels=30, minimum_width=15,
-                 neighbours=(), max_gap_pixels=5., aperture_padding=.5):
+                 neighbours=(), max_gap_pixels=5., aperture_padding=.5,
+                 inner_radius_pixels=None):
     """Prioritize proximity, then width, for two trace-following clean bands.
 
-    The protected core follows the existing 1.5-FWHM/aperture rule. A short
-    nearby clean run wins over a wider distant run. No one-sided fallback.
+    The default protects 1.5 FWHM and the aperture. An explicitly reviewed
+    inner radius may replace the FWHM guard, but never cross the padded
+    aperture. Neighbour guards remain unchanged. No one-sided fallback.
     """
     trace=np.asarray(trace,float);ny,nx=shape
     if trace.shape!=(ny,) or not np.isfinite(trace).all():raise ValueError('invalid background trace')
@@ -53,6 +55,11 @@ def closest_mask(shape, trace, *, radius, fwhm, width_pixels=30, minimum_width=1
         raise ValueError('invalid nearest-background geometry')
     if not np.isfinite(aperture_padding) or aperture_padding<.5:raise ValueError('aperture padding must be at least half a pixel')
     x=np.arange(nx);guard=max(radius+aperture_padding,1.5*fwhm)
+    if inner_radius_pixels is not None:
+        if (not np.isfinite(inner_radius_pixels)
+                or inner_radius_pixels < radius+aperture_padding):
+            raise ValueError('reviewed inner radius must remain outside the padded aperture')
+        guard=float(inner_radius_pixels)
     clean=np.broadcast_to((x>=3)&(x<nx-3),shape).copy()
     clean &= abs(x[None,:]-trace[:,None])>guard
     for other,fw,rad in neighbours:
@@ -79,6 +86,7 @@ def closest_mask(shape, trace, *, radius, fwhm, width_pixels=30, minimum_width=1
     validate_bounded_mask(mask,trace,radius)
     return mask,bounds,dict(policy='nearest clean run first, then widest within that run',
         source_guard_pixels=float(guard),core_fwhm_pixels=float(fwhm),
+        source_guard_policy='reviewed_inner_radius' if inner_radius_pixels is not None else 'aperture_and_fwhm',
         aperture_padding_pixels=float(aperture_padding),
         maximum_gap_beyond_guard_pixels=float(np.max(gaps)),
         minimum_actual_width_pixels=int(np.min(bounds[:,:,1]-bounds[:,:,0])),

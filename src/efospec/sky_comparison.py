@@ -3,7 +3,8 @@ from pathlib import Path
 import numpy as np
 
 
-def compare(data, waveair, good, *, ranges=((5200.,9000.),(5200.,6800.),(6800.,7900.),(7900.,9000.)), coverage_aware=False):
+def compare(data, waveair, good, *, ranges=((5200.,9000.),(5200.,6800.),(6800.,7900.),(7900.,9000.)),
+            coverage_aware=False, regional_boundaries=None):
     from astropy import units as u
     from astropy.stats import sigma_clip
     from pypeit.core.wave import airtovac
@@ -29,7 +30,19 @@ def compare(data, waveair, good, *, ranges=((5200.,9000.),(5200.,6800.),(6800.,7
     offset=0.
     if coverage_aware:
         lo=max(5200.,float(vacuum[0]));hi=min(9000.,float(vacuum[-1]))
-        ranges=((lo,hi),(lo,6000.),(6000.,6800.),(6800.,hi))
+        if hi <= lo:
+            raise ValueError('No native wavelength coverage overlaps the sky template validation interval')
+        if regional_boundaries is None:
+            # Keep the optical line complexes separated where they are covered.
+            # Red-only exposures need three regions of their own, not empty
+            # 5577/6300 intervals. This changes geometry, never quality gates.
+            regional_boundaries=([6000.,6800.] if lo < 6000. < 6800. < hi else
+                                 np.linspace(lo,hi,4)[1:3].tolist())
+        if (len(regional_boundaries)!=2 or not
+                lo < regional_boundaries[0] < regional_boundaries[1] < hi):
+            raise ValueError('Sky validation regions must be disjoint and inside native coverage')
+        a,b=regional_boundaries
+        ranges=((lo,hi),(lo,a),(a,b),(b,hi))
         if valid.any():offset=max(0.,1.-float(np.percentile(sky[valid],1)))
     template=dataPaths.sky_spec.get_file_path('paranal_sky.fits')
     records=[];arrays=dict(wave_vacuum=vacuum,sky_electron=sky,valid=valid)
@@ -65,6 +78,7 @@ def compare(data, waveair, good, *, ranges=((5200.,9000.),(5200.,6800.),(6800.,7
     return dict(method='pypeit.core.flexure.spec_flex_shift',template=str(template),template_sha256=sha256(template),
         wavelength_medium='vacuum',ranges=records,status='diagnostic_only',applied=False,
         coverage_policy='native-covered-three-regions' if coverage_aware else 'fixed-regions',
+        regional_boundaries_vacuum_angstrom=regional_boundaries,
         correlation_pedestal_electron=offset,
         limitations=['Full-spectrum correlation is not a line-by-line acceptance test.',
             'Regional shifts test consistency; discrepancies can indicate blends, sky variability, contamination or wavelength distortion.',
@@ -188,6 +202,8 @@ def covered_validation_warnings(before,after):
     The same regions must pass before and after correction. A second weak or
     discrepant region, aliases, or a poor full-spectrum fit still reject.
     """
+    if before.get('regional_boundaries_vacuum_angstrom') != after.get('regional_boundaries_vacuum_angstrom'):
+        return None
     excluded=set();warnings=[];retained=[]
     for record,corrected in ((before,False),(after,True)):
         rows=record.get('ranges',[])
@@ -234,7 +250,8 @@ def measure_validated(data,waveair,good):
     shift=before['ranges'][0]['approximate_shift_angstrom']
     # Existing native products use a scalar air-Angstrom flexure correction.
     # Remeasure on exactly that map; never substitute a pixel-shift approximation silently.
-    after,after_arrays=compare(data,waveair+shift,good,coverage_aware=True)
+    after,after_arrays=compare(data,waveair+shift,good,coverage_aware=True,
+        regional_boundaries=before.get('regional_boundaries_vacuum_angstrom'))
     warnings=covered_validation_warnings(before,after)
     if warnings is None:
         error=SkyValidationError('Corrected full-sky residual check failed',[])

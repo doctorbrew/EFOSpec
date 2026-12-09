@@ -694,3 +694,18 @@ def test_automatic_background_recovery_is_visible_beside_spectrum(epoch_page):
     assert 'Automatic background recovery; review required' in html
     assert 'qc-status-bad' in html
     assert 'bounded two-sided polynomial retry succeeded' in html
+
+
+def test_unvalidated_response_standard_is_visible_without_an_existing_warning_list(epoch_page):
+    from efospec.epoch_report import EpochPage
+    _,root,_=epoch_page
+    folder=root/'nightly/revision-1/reduction'
+    run=json.loads((folder/'run.json').read_text())
+    result=run['results'][0]
+    result.update(role='science',sensitivity={'standard_wavelength_status':{
+        'status':'unvalidated','applied_shift_angstrom':None}})
+    html=EpochPage(root).spectra(folder,run)
+    assert 'Response standard wavelength unvalidated' in html
+    assert 'response standard retains unvalidated arc wavelengths' in html
+    assert 'qc-status-bad' in html
+    assert 'Provisional: wavelength unvalidated' not in html

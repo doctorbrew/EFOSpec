@@ -67,6 +67,26 @@ def test_closest_bands_follow_curvature_and_fail_if_one_side_crowded():
         closest_mask((100,115),trace,radius=7.,fwhm=4.)
 
 
+def test_reviewed_inner_radius_preserves_aperture_neighbours_and_default():
+    from efospec.local_sky import closest_mask
+    trace=95+3*np.sin(np.arange(100)/25.)
+    geometry=dict(radius=6.25,fwhm=6.6,width_pixels=15,
+                  neighbours=[(trace+34,4.,5.)])
+    automatic,_,info=closest_mask((100,240),trace,**geometry)
+    assert info['source_guard_pixels']==pytest.approx(9.9)
+    reviewed,bounds,info=closest_mask((100,240),trace,inner_radius_pixels=7.,**geometry)
+    assert info['source_guard_policy']=='reviewed_inner_radius'
+    assert np.any(reviewed & ~automatic)
+    dx=np.arange(240)-trace[:,None]
+    assert not np.any(reviewed & (abs(dx)<=7.))
+    assert not np.any(reviewed & (abs(dx-34)<=6.))
+    assert np.all(bounds[:,:,1]-bounds[:,:,0]==15)
+    assert np.ptp(bounds[:,0,0])>2
+    for invalid in (6.25,6.74,float('nan'),float('inf')):
+        with pytest.raises(ValueError,match='padded aperture'):
+            closest_mask((100,240),trace,inner_radius_pixels=invalid,**geometry)
+
+
 def test_bands_follow_curved_trace_avoid_neighbour_and_keep_fixed_width():
     trace = 95+3*np.sin(np.arange(100)/25.)
     neighbour = trace+22

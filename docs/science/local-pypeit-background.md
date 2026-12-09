@@ -34,6 +34,16 @@ New automatic recipes use `bounded`; anchored recipes use `pypeit_local`.
   This is not validated SN/host deblending. Saved candidate guards are
   conservative: old records lack neighbour FWHM measurements.
 
+For a hash-bound native background review, `nearest_to_aperture` recipes may
+specify `inner_radius_pixels` in their `sky` record. This explicit choice replaces
+the default 1.5-FWHM source guard, following the saved curved trace, but cannot
+cross the aperture plus its padding (at least half a pixel). Neighbour guards,
+finite two-sided bands and fit-quality gates still apply. The executed provenance
+records the chosen guard and `reviewed_inner_radius` policy. Compare withheld
+background pixels, core/wings and source-injection losses before using a closer
+guard; a Gaussian-looking residual alone does not establish host removal. This
+is a native review option, not a change to automatic or desktop recipe defaults.
+
 ## Automatic width and degree selection
 
 `efospec.local_sky.select_bounded_background` chooses the band width and the

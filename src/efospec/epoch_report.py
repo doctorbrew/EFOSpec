@@ -206,6 +206,11 @@ class EpochPage:
             elif result.get('flux_warning'):
                 issues.append('Flux calibration warning')
                 notes.append(result['flux_warning'])
+            standard_wave=result.get('sensitivity',{}).get('standard_wavelength_status',{})
+            if (result.get('role')=='science' and standard_wave.get('status')=='unvalidated'
+                    and not standard_wave.get('warnings')):
+                issues.append('Response standard wavelength unvalidated')
+                notes.append('Response standard wavelength warning: the response standard retains unvalidated arc wavelengths; no sky correction was applied.')
             for prefix, warnings in [
                     ('Wavelength warning', result.get('sky_flexure', {}).get('warnings', [])),
                     ('Response standard wavelength warning', result.get('sensitivity', {}).get(

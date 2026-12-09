@@ -101,7 +101,8 @@ def test_native_reselection_retains_raw_anchor_but_refits_background(reviewed):
         native_review_arguments(selection,frame,data.shape,(0,0),output/'changed')
 
 
-def test_nearest_native_background_uses_hash_bound_curved_trace(reviewed):
+@pytest.mark.parametrize('inner_radius',[None,3.75])
+def test_nearest_native_background_uses_hash_bound_curved_trace(reviewed,inner_radius):
     from pathlib import Path
     from efospec.reviewed_sources import native_review_arguments
     selection,frame,data,wave,output=reviewed
@@ -110,13 +111,15 @@ def test_nearest_native_background_uses_hash_bound_curved_trace(reviewed):
     source=output/'images.npz';trace=40+np.linspace(-2,2,10)
     np.savez(source,data=data,trace=trace,raw_y_origin=0,spatial_origin=-99,found_names=np.array([]),found_traces=np.empty((0,10)))
     p=Path(selection['recipe_path']);recipe=json.loads(p.read_text())
-    recipe['sky'].update(placement='nearest_to_aperture',core_fwhm_pixels=2.,
+    recipe['sky'].update(placement='nearest_to_aperture',core_fwhm_pixels=4.,
         trace_reference=dict(path=str(source),sha256=sha256(source),raw_sha256=frame['sha256']))
+    if inner_radius is not None:recipe['sky']['inner_radius_pixels']=inner_radius
     p.write_text(json.dumps(recipe));selection['recipe_sha256']=sha256(p)
     args,evidence=native_review_arguments(selection,frame,data.shape,(0,0),output/'native-nearest')
     assert np.array_equal(args['sky_trace'],trace)
     assert np.ptp(np.argmax(args['sky_input_mask'],axis=1))>1
     assert evidence['proximity']['maximum_gap_beyond_guard_pixels']<=1.
+    assert evidence['proximity']['source_guard_pixels']==(6. if inner_radius is None else inner_radius)
     source.write_bytes(b'changed reference')
     with pytest.raises(ValueError,match='trace reference changed'):
         native_review_arguments(selection,frame,data.shape,(0,0),output/'invalid-reference')

@@ -173,3 +173,15 @@ def test_full_sky_single_line_disagreement_warns_for_science_and_standards(monke
     assert shift==-6. and record['status']=='validated_sky'
     assert record['warnings'][0]['code']=='individual_sky_line_disagreement'
     assert record['individual_line_check']['error']
+
+
+def test_red_full_sky_records_uncovered_optical_lines_without_false_disagreement(monkeypatch):
+    from efospec import native_sky,sky_comparison
+    wave=np.broadcast_to(np.linspace(6680.,9780.,729)[:,None],(729,201))
+    monkeypatch.setattr(sky_comparison,'measure_validated',lambda *args:(-5.7,dict(
+        warnings=[],held_out_6363_pass=False,validation_passed=True,validation_policy='full-spectrum')))
+    shift,record=native_sky.measure_flexure(np.ones_like(wave),wave,validation_policy='full-spectrum')
+    assert shift==-5.7 and record['warnings']==[]
+    assert record['individual_line_check']['status']=='not_covered'
+    assert record['individual_line_check']['missing_rest_air_angstrom']==[5577.338,6300.304,6363.776]
+    assert record['individual_line_check']['held_out_6363_pass'] is False

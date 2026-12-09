@@ -68,6 +68,14 @@ def measure_flexure(data, waveair, *, validation_policy='three-line', **options)
         from .sky_comparison import measure_validated
         good=options.get('good_pixels')
         shift,record=measure_validated(data,waveair,np.ones_like(data,dtype=bool) if good is None else good)
+        corrected=np.asarray(waveair)+shift
+        rest=np.array([5577.338,6300.304,6363.776])
+        missing=rest[(rest<np.nanmin(corrected)) | (rest>np.nanmax(corrected))]
+        if len(missing):
+            record['individual_line_check']=dict(status='not_covered',
+                missing_rest_air_angstrom=missing.tolist(),held_out_6363_pass=False,
+                note='Optical isolated-line diagnostic is outside the recorded wavelength range; full-spectrum and covered regional checks apply.')
+            return shift,record
         # The isolated-line test remains visible, but never vetoes a passing
         # full-spectrum and regional check. Evaluate on the corrected grid.
         try:

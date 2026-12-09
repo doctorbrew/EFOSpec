@@ -115,8 +115,12 @@ def accepted(shift):
 def test_validated_shift_is_remeasured_on_air_grid_without_mutating_inputs(grid, monkeypatch):
     calls = []
     def compare(data, wave, good, **kwargs):
+        if calls:
+            assert kwargs['regional_boundaries']==[7450.,8220.]
         calls.append(wave.copy())
-        return accepted(-2. if len(calls) == 1 else .1), {'sky': data.copy()}
+        record=accepted(-2. if len(calls) == 1 else .1)
+        record['regional_boundaries_vacuum_angstrom']=[7450.,8220.]
+        return record, {'sky': data.copy()}
     monkeypatch.setattr(sky, 'compare', compare)
     original = grid[1].copy()
     shift, record = sky.measure_validated(*grid)
@@ -124,6 +128,13 @@ def test_validated_shift_is_remeasured_on_air_grid_without_mutating_inputs(grid,
     assert record['held_out_6363_pass'] is False
     np.testing.assert_array_equal(calls[1], original - 2.)
     np.testing.assert_array_equal(grid[1], original)
+
+
+def test_covered_validation_rejects_changed_regional_partition():
+    before=accepted(-2.);after=accepted(.1)
+    before['regional_boundaries_vacuum_angstrom']=[7450.,8220.]
+    after['regional_boundaries_vacuum_angstrom']=[7448.,8218.]
+    assert sky.covered_validation_warnings(before,after) is None
 
 
 @pytest.mark.parametrize('failure', ['initial-quality', 'corrected-quality', 'corrected-residual'])
@@ -192,3 +203,21 @@ def test_saved_comparison_binds_recipe_masks_and_input_hashes(tmp_path, monkeypa
         assert (output / 'comparison.npz').exists()
         with pytest.raises(FileExistsError):
             sky.run_comparison(run, 'raw.fits', recipe, output)
+def test_red_coverage_uses_three_disjoint_measurable_regions(template_path, monkeypatch):
+    import numpy as np
+    from efospec import sky_comparison as sky
+    from pypeit.core import flexure
+    # Gr16 has no 5577/6300 sky complexes. Coverage alone must not veto it.
+    wave = np.broadcast_to(np.linspace(6680., 9780., 729)[:, None], (729, 24)).copy()
+    data = np.ones_like(wave)*100
+    bounds = []
+    def measure(spectrum, **kwargs):
+        bounds.append((kwargs['minwave'], kwargs['maxwave']))
+        raise ValueError('recorded test interval')
+    monkeypatch.setattr(flexure, 'spec_flex_shift', measure)
+    record, _ = sky.compare(data, wave, np.ones_like(data, bool), coverage_aware=True)
+    assert len(bounds) == 4
+    full, *regions = [r['range_vacuum_angstrom'] for r in record['ranges']]
+    assert all(lo < hi and lo >= full[0] and hi <= full[1] for lo, hi in regions)
+    assert regions[0][1] == regions[1][0] and regions[1][1] == regions[2][0]
+    assert all(r['samples'] >= 60 for r in record['ranges'])

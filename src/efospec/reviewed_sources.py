@@ -86,6 +86,7 @@ def native_review_arguments(selection, frame, shape, origin, output):
         mask,bounds,proximity=closest_mask(shape,trace,radius=obj['radius'],
             fwhm=recipe['sky']['core_fwhm_pixels'],neighbours=neighbours,
             aperture_padding=recipe['sky'].get('aperture_padding_pixels',.5),
+            inner_radius_pixels=recipe['sky'].get('inner_radius_pixels'),
             width_pixels=recipe['sky'].get('width_pixels',30),
             minimum_width=recipe['sky'].get('minimum_width_pixels',15))
         Path(output).mkdir(parents=True,exist_ok=True)

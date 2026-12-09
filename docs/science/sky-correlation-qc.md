@@ -73,3 +73,19 @@ missing dispersion or failed corrected residuals remain failures. No clipping
 algorithm is changed. These are cross-estimator checks on the same data, not
 independent observations or an absolute wavelength accuracy certification.
 The saved result carries a localized warning; v1 records retain v1 semantics.
+
+## Native coverage and red exposures (full-sky-v3)
+
+The covered check uses the intersection of the native spectrum with 5200–9000 Å
+(vacuum). Optical spectra retain the 6000/6800 Å internal boundaries. When those
+boundaries are not both covered, three equal-width regions partition the actual
+overlap. The same saved internal boundaries apply before and after the scalar
+air-wavelength correction. Empty blue intervals cannot count as red diagnostics.
+Sample coverage, correlation quality, regional agreement and corrected-residual
+thresholds remain unchanged. The isolated 5577/6300/6363 Å diagnostic is recorded
+as `not_covered` when these lines lie outside the spectrum, without claiming an
+independent line validation or a measured disagreement.
+
+This enables an explicitly reviewed Gr16 recovery to attempt the covered check;
+it does not change the default nightly red counts-only policy. Recovery products
+retain the response standard's wavelength evidence and absolute-flux limitations.
