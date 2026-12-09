@@ -186,3 +186,146 @@ def test_folder_save_history_cancellation_and_stale_page_guard(epoch_page):
         page.locator('[data-fit-save]').click()
         expect(page.locator('[data-fit-status]')).to_contain_text('Choose the EFOSpec nightly folder')
         browser.close()
+
+
+def test_optional_redshift_details_preserve_precision_without_asserting_measurement(epoch_page):
+    from playwright.sync_api import expect, sync_playwright
+    # This is a synthetic ASCII input, not a measured astronomical spectrum.
+    spectrum = epoch_page[2].with_suffix('.asci')
+    spectrum.write_text('4000 1\n5000 2\n')
+    root = browser_report(epoch_page)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.goto((root/'index-portable.html').as_uri())
+        page.locator('#spectypus-fitting > summary').click()
+        page.evaluate('window.showDirectoryPicker = undefined')
+        page.locator('[data-fit-z]').fill('0.023456789')
+        page.locator('[data-fit-z-kind]').select_option('host_catalogue')
+        expect(page.locator('[data-fit-z-host]')).to_be_visible()
+        page.locator('[data-fit-z-source]').fill('NED catalogue record for the reviewed host')
+        page.locator('[data-fit-z-host]').fill('Test host')
+        page.get_by_text('Measurement details', exact=True).click()
+        page.locator('[data-fit-z-uncertainty]').fill('0.000123')
+        page.locator('[data-fit-z-frame]').fill('heliocentric')
+        page.locator('[data-fit-z-method]').fill('Spectroscopic catalogue redshift')
+        with page.expect_download() as downloaded:
+            page.locator('[data-fit-save]').click()
+        downloaded.value.save_as(root/'spectypus-selection.json')
+        record = load(root, '2026-10-28')
+        assert record['schema'] == 'efospec-spectypus-selection/2'
+        fixed = record['objects'][0]['fixed_redshift']
+        assert fixed['value'] == .023456789 and fixed['kind'] == 'user_input' and fixed['source_kind'] == 'host_catalogue'
+        assert fixed['host_name'] == 'Test host' and fixed.get('host_confirmed') is not True
+        assert fixed['uncertainty'] == .000123 and fixed['reference_frame'] == 'heliocentric'
+        assert fixed['spectra'][0]['source_sha256'] == sha256(spectrum)
+        page.locator('[data-fit-file]').set_input_files(root/'spectypus-selection.json')
+        expect(page.locator('[data-fit-status]')).to_contain_text('Loaded saved choices')
+        # A chosen fit parameter remains editable without measurement approval.
+        page.locator('[data-fit-z]').fill('0.04')
+        with page.expect_download() as downloaded:
+            page.locator('[data-fit-save]').click()
+        downloaded.value.save_as(root/'spectypus-selection.json')
+        spectrum.write_text('4000 4\n5000 5\n')
+        build_epoch_page('2026-10-28', epoch_page[0])
+        page.reload()
+        page.locator('#spectypus-fitting').evaluate('node => node.open = true')
+        expect(page.locator('[data-fit-z]')).to_have_value('0.04')
+        assert page.locator('[data-fit-z-confirm]').count() == 0
+        for width in (1440, 390):
+            page.set_viewport_size({'width': width, 'height': 1000})
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        browser.close()
+
+
+def test_zero_redshift_and_blank_redshift_downloads(epoch_page):
+    from playwright.sync_api import expect, sync_playwright
+    epoch_page[2].with_suffix('.asci').write_text('4000 1\n5000 2\n')
+    root = browser_report(epoch_page)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.goto((root/'index-portable.html').as_uri())
+        page.locator('#spectypus-fitting > summary').click()
+        page.evaluate('window.showDirectoryPicker = undefined')
+        page.locator('[data-fit-z]').fill('0')
+        page.locator('[data-fit-z-kind]').select_option('narrow_lines')
+        page.locator('[data-fit-z-source]').fill('Synthetic line measurement')
+        with page.expect_download() as downloaded:
+            page.locator('[data-fit-save]').click()
+        downloaded.value.save_as(root/'spectypus-selection.json')
+        assert load(root, '2026-10-28')['objects'][0]['fixed_redshift']['value'] == 0
+        page.locator('[data-fit-file]').set_input_files(root/'spectypus-selection.json')
+        expect(page.locator('[data-fit-status]')).to_contain_text('Loaded saved choices')
+        page.locator('[data-fit-z]').fill('')
+        with page.expect_download() as downloaded:
+            page.locator('[data-fit-save]').click()
+        downloaded.value.save_as(root/'spectypus-selection.json')
+        assert 'fixed_redshift' not in load(root, '2026-10-28')['objects'][0]
+        browser.close()
+
+
+def test_folder_manual_redshift_can_be_saved_after_spectrum_changes(epoch_page):
+    from playwright.sync_api import expect, sync_playwright
+    spectrum = epoch_page[2].with_suffix('.asci')
+    spectrum.write_text('4000 1\n5000 2\n')
+    root = browser_report(epoch_page)
+    manifest = spectrum.parent.parent/'run.json'
+    files = {path.relative_to(root).as_posix(): path.read_text()
+             for path in (spectrum, manifest, root/'spectypus-selection-context.json')}
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.goto((root/'index-portable.html').as_uri())
+        page.locator('#spectypus-fitting > summary').click()
+        page.evaluate('''files => {
+          window.files = files;
+          function directory(prefix = '') { return {
+            async getFileHandle(name, options = {}) {
+              const key = prefix + name;
+              if (!(key in files) && !options.create) throw new DOMException('missing', 'NotFoundError');
+              return {
+                async getFile() { return {text: async () => files[key],
+                  arrayBuffer: async () => new TextEncoder().encode(files[key]).buffer}; },
+                async createWritable() { let pending; return {
+                  async write(value) { pending = value; }, async close() { files[key] = pending; }, async abort() {}
+                }; }
+              };
+            },
+            async getDirectoryHandle(name) { return directory(prefix + name + '/'); }
+          }; }
+          window.showDirectoryPicker = async () => directory();
+        }''', files)
+        page.locator('[data-fit-z]').fill('0.035')
+        page.locator('[data-fit-z-kind]').select_option('narrow_lines')
+        page.locator('[data-fit-z-source]').fill('Test line record')
+        page.locator('[data-fit-reviewer]').fill('Observer')
+        page.locator('[data-fit-save]').click()
+        expect(page.locator('[data-fit-status]')).to_contain_text('Saved for the next')
+        saved = page.evaluate("JSON.parse(files['spectypus-selection.json'])")
+        assert saved['objects'][0]['fixed_redshift']['value'] == .035
+        page.evaluate("path => { files[path] += 'changed'; }", spectrum.relative_to(root).as_posix())
+        page.locator('[data-fit-save]').click()
+        expect(page.locator('[data-fit-status]')).to_contain_text('Saved for the next')
+        assert page.evaluate("JSON.parse(files['spectypus-selection.json']).objects[0].fixed_redshift.value") == .035
+        browser.close()
+
+
+def test_entering_z_alone_saves_without_provenance_or_confirmation(epoch_page):
+    from playwright.sync_api import sync_playwright
+    epoch_page[2].with_suffix('.asci').write_text('4000 1\n5000 2\n')
+    root = browser_report(epoch_page)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.goto((root/'index-portable.html').as_uri())
+        page.locator('#spectypus-fitting > summary').click()
+        page.evaluate('window.showDirectoryPicker = undefined')
+        page.locator('[data-fit-z]').fill('0.035')
+        with page.expect_download(timeout=3000) as downloaded:
+            page.locator('[data-fit-save]').click()
+        downloaded.value.save_as(root/'spectypus-selection.json')
+        selected = load(root, '2026-10-28')['objects'][0]['fixed_redshift']
+        assert selected['value'] == .035 and selected['kind'] == 'user_input'
+        assert selected.get('confirmed') is not True
+        browser.close()

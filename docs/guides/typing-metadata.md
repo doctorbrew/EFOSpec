@@ -27,8 +27,26 @@ from template phases relative to maximum light.
 Expand **Spectypus fitting choices** under the observing log. Uncheck private
 or unwanted objects, optionally enter a skip reason, then **Save fitting choices**.
 Choose `runs/YYYY-MM-DD/efospec` when the browser asks for a folder. This saves
-`spectypus-selection.json`; it does not start reduction or classification, accept
-a redshift, remove spectra from the reduction report, or change sharing permissions.
+`spectypus-selection.json`; it does not start reduction or classification,
+remove spectra from the reduction report, or change sharing permissions.
+
+The **Redshift z** column chooses the fit input independently of **Skip reason**.
+Enter a finite, nonnegative z and **Save fitting choices**. Source, reference,
+host name, your name and measurement details are optional. No confirmation
+checkbox is required. A chosen fit input does not assert an accepted host
+association or independently confirmed measurement.
+
+The next `--mode auto` run uses your chosen z for fixed-z fits only. Your value
+overrides other supplied redshifts, which remain recorded in the plan, and
+persists across fresh reductions of that named object in this night. Blank z
+keeps existing metadata/target z, or remains unknown if none exists. Clearing a
+saved HTML z removes this override; it does not withdraw desktop acceptance.
+
+New saves use selection schema 2 with `kind: user_input` and require the updated
+Spectypus receiver. Old fit/skip-only files still load. Historical explicitly
+reviewed measurement records keep their original science-file bindings until
+resaved as chosen fit inputs. Optional uncertainty, frame and method remain
+under **Measurement details**; no frame conversion is inferred.
 
 If the browser cannot save to a folder, it downloads the JSON. Replace
 `runs/YYYY-MM-DD/efospec/spectypus-selection.json` with the downloaded file before
@@ -52,13 +70,14 @@ spectypus night /path/to/EFOSpec/runs/YYYY-MM-DD/efospec --mode auto
 ```
 
 It filters the selection before numerical staging, TNS lookups and fitting;
-`--mode auto` fixes accepted redshifts and searches freely for other selected
+`--mode auto` fixes supplied redshifts and searches freely for other selected
 objects. All unchecked is a valid zero-fit run. Previous attempts are retained.
-This selection is independent of the final-log export checkboxes and the
-reduction-bound redshift acceptance described below. Existing HTML must be
+The fit/skip selection is independent of final-log export checkboxes. HTML choices persist across reductions; desktop measurement acceptance below
+remains reduction-bound. Existing HTML must be
 rebuilt with `python scripts/build_epoch_fieldnotes.py YYYY-MM-DD` to add the
 controls; report generation alone never creates an accepted selection.
 Verification is recorded in the [9 December integration evidence](../history/spectypus-selection-2026-12-09.md).
+The redshift extension is covered by the [HTML redshift checks](../history/spectypus-redshifts-2026-12-09.md).
 
 ## Desktop
 
