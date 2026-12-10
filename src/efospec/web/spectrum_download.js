@@ -35,10 +35,11 @@ var EFOSpecSpectrumDownload = (() => {
     ev.setUint32(12, centralSize, true); ev.setUint32(16, offset, true);
     return new Blob([...local, ...central, end], {type:'application/zip'});
   }
-  function build(config, indices, now = new Date()) {
+  function build(config, indices, now = new Date(), {includeHost = true} = {}) {
     const selected = [...new Set(indices)].map(i => config.targets[i]);
     if (!selected.length || selected.some(t => !t)) throw Error('Select at least one target.');
-    const files = selected.flatMap(t => t.files.map(f => ({...f, name:(selected.length > 1 ? t.name+'/' : '')+f.name})));
+    const files = selected.flatMap(t => t.files.filter(f => includeHost || !f.name.startsWith('_hostemission/'))
+      .map(f => ({...f, name:(selected.length > 1 ? t.name+'/' : '')+f.name})));
     const prefix = selected.length === 1 ? selected[0].name : 'EFOSpec-spectra';
     return {name:prefix+'-'+config.night+'-'+now.toISOString().replace(/[:.]/g,'-')+'.zip', blob:zip(files)};
   }
@@ -50,15 +51,17 @@ if (typeof document !== 'undefined') {
     const config = JSON.parse(document.getElementById('spectrum-download-payload').textContent);
     const status = document.getElementById('spectrum-download-status');
     const button = document.getElementById('spectrum-download-build');
-    const chosen = () => [...root.querySelectorAll('input:checked')].map(e => Number(e.value));
+    const host = document.getElementById('spectrum-download-host');
+    const chosen = () => [...root.querySelectorAll('.spectrum-download-target:checked')].map(e => Number(e.value));
     button.disabled = true;
     root.addEventListener('change', () => {
       const count = chosen().length; button.disabled = !count;
       status.textContent = count ? count+' target(s) selected.' : 'No targets selected.';
+      root.querySelectorAll('.spectrum-host-note').forEach(e => { e.hidden = !host.checked; });
     });
     button.addEventListener('click', () => {
       try {
-        const result = EFOSpecSpectrumDownload.build(config, chosen());
+        const result = EFOSpecSpectrumDownload.build(config, chosen(), new Date(), {includeHost:host.checked});
         const url = URL.createObjectURL(result.blob), link = document.createElement('a');
         link.href = url; link.download = result.name; document.body.append(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 60000);

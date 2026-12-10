@@ -65,6 +65,8 @@ def collect_downloads(page, revision, groups, sections):
     names = sorted({f.get('metadata', {}).get('OBJECT', '') for f in frames if f.get('role') == 'science'})
     parser = Articles()
     parser.feed(sections)
+    from .host_download_evidence import saved_host_figures
+    host_evidence = saved_host_figures(page, revision, groups)
     results = []
     for name in filter(None, names):
         safe_name(name)
@@ -84,12 +86,15 @@ def collect_downloads(page, revision, groups, sections):
         for index, card in enumerate(cards):
             science = 'spectrum' in card['id'] and 'counts' not in card['id']
             if not science and not any(word in card['title'].lower() for word in
-                                      ('redshift', 'host', 'acquisition', 'catalogue')):
+                                      ('redshift', 'host', 'acquisition', 'catalogue',
+                                       'emission close to', 'trace and nearby-region')):
                 continue
             assets = []
             for filename, href in card['files']:
                 safe_name(filename)
                 if Path(filename).suffix.lower() not in {'.fits', '.asci', '.jpg'}:
+                    continue
+                if not science and not filename.endswith('.jpg'):
                     continue
                 if not href.startswith('data:') or ';base64,' not in href:
                     continue
@@ -143,8 +148,30 @@ def collect_downloads(page, revision, groups, sections):
                     break
             if not matched:
                 warnings.append('No matching saved reduction for an additional 2D FITS attachment.')
+        host_warnings = []
+        host_hashes = {digest(b) for n, b in files.items() if n.startswith('_hostemission/')}
         if spectra:
-            results.append(dict(name=name, spectra=spectra, warnings=list(dict.fromkeys(warnings)), files=[
+            for evidence in host_evidence:
+                if evidence['object'] != name:
+                    continue
+                added = False
+                for path in evidence['paths']:
+                    data = read(path)
+                    if digest(data) in host_hashes:
+                        continue
+                    prefix = 'previous-reduction_' if evidence['earlier'] else ''
+                    filename = prefix+Path(evidence['raw']).stem+'_'+path.name
+                    add(sharing_name(filename, '_hostemission/'), data)
+                    host_hashes.add(digest(data)); added = True
+                if added:
+                    message = Path(evidence['raw']).name+': saved host analysis — '+evidence['status']+'.'
+                    if evidence['earlier']:
+                        message += (' Earlier-reduction diagnostics, not refitted to the downloaded spectrum; '
+                                    'filenames begin with previous-reduction_.')
+                    host_warnings.append(message)
+        if spectra:
+            results.append(dict(name=name, spectra=spectra, warnings=list(dict.fromkeys(warnings)),
+                host_warnings=host_warnings, host_plot_count=sum(n.startswith('_hostemission/') for n in files), files=[
                 dict(name=n, data=base64.b64encode(b).decode('ascii'), sha256=digest(b))
                 for n, b in files.items()]))
     return dict(night=page.night, targets=results)
@@ -155,11 +182,15 @@ def render_spectrum_download(page, revision, groups, sections):
     rows = []
     for i, target in enumerate(payload['targets']):
         warnings = ' '.join(target['warnings'])
-        rows.append(f'<label class="spectrum-download-choice"><input type="checkbox" value="{i}"> '
+        rows.append(f'<label class="spectrum-download-choice"><input class="spectrum-download-target" type="checkbox" value="{i}"> '
                     f'{escape(target["name"])} — {target["spectra"]} spectrum/spectra'
                     f'</label><p class="qc-status-bad">{escape(warnings)}</p>' if warnings else
-                    f'<label class="spectrum-download-choice"><input type="checkbox" value="{i}"> '
+                    f'<label class="spectrum-download-choice"><input class="spectrum-download-target" type="checkbox" value="{i}"> '
                     f'{escape(target["name"])} — {target["spectra"]} spectrum/spectra</label>')
+        rows.append('<p class="spectrum-host-note caption">'+str(target['host_plot_count'])+
+                    ' available host/context JPGs.'+(' No saved host plots are available.' if not target['host_plot_count'] else '')+'</p>')
+        if target['host_warnings']:
+            rows.append('<p class="spectrum-host-note qc-status-bad">'+escape(' '.join(target['host_warnings']))+'</p>')
     config = json.dumps(payload).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     script = (Path(__file__).parent/'web/spectrum_download.js').read_text()
     return ('<div id="spectrum-download"><p>Select one or several targets to download their saved products. '
@@ -169,6 +200,11 @@ def render_spectrum_download(page, revision, groups, sections):
             '<p class="caption">Plots are JPG only. No PDFs, JSON, manifests or text notes are included. '
             'Saved masks, units, source names and scientific status are unchanged. '
             'Review the warnings in this log before sharing. Nothing is uploaded or sent.</p>'
+            '<p><label><input id="spectrum-download-host" type="checkbox" checked> '
+            'Include host-emission and redshift plots</label></p>'
+            '<p class="caption">Includes available 2D host-line diagnostics, line-profile/redshift fits, '
+            'spatial checks and acquisition context in <code>_hostemission/</code>. Earlier-reduction '
+            'diagnostics are labelled in their filenames and below; no analysis is rerun.</p>'
             '<div style="display:grid;gap:8px">'+(''.join(rows) or '<p>No saved science spectra available.</p>')+
             '</div><p><button type="button" id="spectrum-download-build">Download selected ZIP</button></p>'
             '<p id="spectrum-download-status" role="status" aria-live="polite">No targets selected.</p>'

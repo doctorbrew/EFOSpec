@@ -9,7 +9,10 @@ and does not send files, run extraction, or change source names or scientific st
 - One target: original FITS, ASCII and spectrum JPGs at the ZIP root.
 - Coverage-review spectra also retain their `.quality.asci` sidecars at the root.
 - `_extraction/`: available trace/profile JPGs and checksum-verified native 2D FITS.
-- `_hostemission/`: available acquisition, cross-match and redshift-evidence JPGs.
+- **Include host-emission and redshift plots** is checked by default. Uncheck it
+  for spectra and extraction diagnostics only; target selection is independent.
+- `_hostemission/`: available 2D host-line diagnostics, line-profile/redshift fits,
+  spatial checks, acquisition and cross-match JPGs.
   The sharing copy of `FitQC_TARGET_catalogues.jpg` is named
   `FitQC_TARGET_acquisition.jpg`; the original file and figure content are unchanged.
 - Several targets: one folder per target containing that same layout.
@@ -20,7 +23,14 @@ The export uses downloads displayed in the current report, including retained
 reductions. Missing products are not replaced with older successes. A 2D FITS
 is attached only when its saved reduction matches the displayed spectrum and
 its recorded checksum passes. Missing attachments and scientific warnings remain
-visible in the log; review them before sharing. Packaging does not validate a
+visible in the log; review them before sharing. When current host diagnostics are
+unavailable, the latest saved host evidence for the same raw exposure may be
+included after its parent, raw data, products and figure checksums pass. Diagnostics
+from an earlier reduction carry `previous-reduction_` in their filenames and a
+warning beside the download options. These are not refitted to the downloaded
+spectrum; no reliable line system remains a non-detection, not a measured redshift.
+Changed or incomplete evidence is withheld, without falling back to an older fit.
+Packaging does not validate a
 spectrum or establish a host association. Native 2D FITS are processing products,
 not an assertion of flux-calibrated 2D data.
 

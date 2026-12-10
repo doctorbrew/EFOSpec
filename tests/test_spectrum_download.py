@@ -83,13 +83,69 @@ def test_missing_declared_coverage_flags_rejected(saved):
         collect_downloads(*saved)
 
 
+def test_near_trace_and_comparison_plots_are_included(saved):
+    page, revision, groups, cards = saved
+    for title in ('Emission close to the SN trace', 'Trace and nearby-region comparison'):
+        cards += '<article><h3>AT2026a / '+title+'</h3>'+link(title+'.jpg',title.encode())+'</article>'
+    target = collect_downloads(page, revision, groups, cards)['targets'][0]
+    assert target['host_plot_count'] == 3
+    assert any(f['name'].endswith('Emission close to the SN trace.jpg') for f in target['files'])
+
+
+@pytest.fixture
+def archived_host(saved):
+    page, revision, groups, cards = saved
+    folder, run = groups[0]
+    row = run['results'][0]
+    # A previous reduction of the same raw exposure, with bound line-fit figures.
+    raw = page.root/'science.fits'; raw.write_bytes(b'raw')
+    row.update(raw=str(raw), raw_sha256=digest(b'raw'), images_sha256=digest(b'new images'))
+    (folder/'run.json').write_text(json.dumps(run))
+    evidence = page.root/'QC/host-evidence'; evidence.mkdir(parents=True)
+    record = dict(object=row['object'], raw=str(raw), raw_sha256=digest(b'raw'),
+                  spectral={'status':'no_reliable_line_system'}, figures={})
+    for key in ('product', 'images', 'diagnostic_arrays'):
+        p = evidence/key; p.write_bytes(key.encode())
+        record[key] = str(p); record[key+'_sha256'] = digest(p.read_bytes())
+    query = evidence/'ned.json'; query.write_text('{}')
+    record['ned'] = dict(query_file=str(query),query_sha256=digest(query.read_bytes()))
+    figure = evidence/'FitQC_AT2026a_redshift.jpg'; figure.write_bytes(b'2d and fits')
+    record['figures'][str(figure)] = digest(figure.read_bytes())
+    path = evidence/'record.json'; path.write_text(json.dumps(record))
+    manifest = evidence/'redshifts.json'
+    manifest.write_text(json.dumps(dict(night=page.night,status='complete',
+        parent_run_sha256={str(folder/'run.json'):digest((folder/'run.json').read_bytes())},
+        results=[dict(raw=str(raw),path=str(path),sha256=digest(path.read_bytes()))])))
+    (page.root/'QC/redshift-current.json').write_text(json.dumps(dict(night=page.night,
+        path=str(manifest.relative_to(page.root)),sha256=digest(manifest.read_bytes()))))
+    return saved, figure
+
+
+def test_previous_host_figures_labelled_and_byte_exact(archived_host):
+    saved, figure = archived_host
+    target = collect_downloads(*saved)['targets'][0]
+    exported = next(f for f in target['files'] if 'previous-reduction_' in f['name'])
+    assert base64.b64decode(exported['data']) == figure.read_bytes()
+    assert 'not refitted' in ' '.join(target['host_warnings'])
+    assert 'no reliable line system' in ' '.join(target['host_warnings'])
+
+
+def test_changed_host_figure_withheld(archived_host):
+    saved, figure = archived_host
+    figure.write_bytes(b'changed')
+    target = collect_downloads(*saved)['targets'][0]
+    assert not any('previous-reduction_' in f['name'] for f in target['files'])
+    assert any('redshift figure changed' in w for w in saved[0].warnings)
+
+
 @pytest.mark.parametrize('name', ['../bad', 'bad\\name', '.', 'a\x00b'])
 def test_unsafe_names(name):
     with pytest.raises(ValueError): safe_name(name)
 
 
 @pytest.mark.parametrize('selection', [[0], [0,1]])
-def test_browser_zip_readable_and_byte_exact(saved, tmp_path, selection):
+@pytest.mark.parametrize('include_host', [True, False])
+def test_browser_zip_readable_and_byte_exact(saved, tmp_path, selection, include_host):
     node = shutil.which('node')
     if not node: pytest.skip('Node unavailable')
     config = collect_downloads(*saved)
@@ -98,14 +154,15 @@ def test_browser_zip_readable_and_byte_exact(saved, tmp_path, selection):
     harness = tmp_path/'run.cjs'
     harness.write_text("const fs=require('fs');eval(fs.readFileSync(process.argv[2],'utf8'));"
                        "const c=JSON.parse(fs.readFileSync(process.argv[3],'utf8'));"
-                       "const r=EFOSpecSpectrumDownload.build(c,JSON.parse(process.argv[4]));"
+                       "const r=EFOSpecSpectrumDownload.build(c,JSON.parse(process.argv[4]),new Date(),{includeHost:JSON.parse(process.argv[6])});"
                        "r.blob.arrayBuffer().then(b=>{fs.writeFileSync(process.argv[5],Buffer.from(b));console.log(r.name)});")
     out = tmp_path/'result.zip'
-    run = subprocess.run([node,str(harness),str(script),str(payload),json.dumps(selection),str(out)],
+    run = subprocess.run([node,str(harness),str(script),str(payload),json.dumps(selection),str(out),json.dumps(include_host)],
                          capture_output=True,text=True,check=True)
     assert 'collaborator' not in run.stdout
     expected = {(t['name']+'/' if len(selection)>1 else '')+f['name']:base64.b64decode(f['data'])
-                for i in selection for t in [config['targets'][i]] for f in t['files']}
+                for i in selection for t in [config['targets'][i]] for f in t['files']
+                if include_host or not f['name'].startswith('_hostemission/')}
     with zipfile.ZipFile(out) as z:
         assert z.testzip() is None
         assert set(z.namelist()) == set(expected)

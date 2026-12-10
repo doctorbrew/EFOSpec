@@ -91,6 +91,7 @@ def trace_comparison_cards(page, *, source=None):
         card+=_comparison_summary(r)
         links=[link]
         links.extend(page.download(Path(p),'Figure PDF') for p in figures if p.endswith('.pdf'))
+        links.extend(page.download(Path(p),'Comparison JPG') for p in figures if p.endswith('.jpg'))
         links.extend(page.download(path.parent/(label+'.npz'),title) for label,title in
                      (('transient','Transient aperture data'),('nearby_host','Nearby-region data')))
         card+='<p>'+' · '.join(links)+'</p></article>'
