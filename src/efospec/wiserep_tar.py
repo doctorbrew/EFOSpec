@@ -134,6 +134,18 @@ def validate_tar(path, *, strict=False):
                         raise ValueError('Not a calibrated release-ready EFOSpec product')
                     if samples[:, 0].min() < 1000 or samples[:, 0].max() > 30000:
                         raise ValueError('Implausible EFOSC Angstrom wavelengths')
+                    if h.get('EFOSPEC EXPORT PROFILE') == 'pessto':
+                        two_d = row[27]
+                        if (two_d == 'NULL' or h.get('ASSON1') != two_d
+                                or h.get('ASSOC1') != 'ANCILLARY.2DSPECTRUM'
+                                or two_d != row[2].replace('_f.fits', '_2df.fits')):
+                            raise ValueError('Missing or inconsistent required PESSTO 2D attachment')
+                        from .wiserep_pessto import inspect_2d
+                        payload = tar.extractfile(members[two_d]).read()
+                        inspect_2d(io.BytesIO(payload), h)
+                        with fits.open(io.BytesIO(payload)) as image:
+                            if len(image) != 1 or image[0].header.get('FILETYPE') != 22209:
+                                raise ValueError('Expected primary-only calibrated PESSTO 2D attachment')
                 for hdu in hdus:
                     if ('CHECKSUM' in hdu.header and hdu.verify_checksum() != 1
                             or 'DATASUM' in hdu.header and hdu.verify_datasum() != 1):

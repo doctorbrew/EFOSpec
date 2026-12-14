@@ -20,13 +20,18 @@ def reviewed_name(row, header):
     return name
 
 
-def delivery_filename(source, header, name):
+def delivery_filename(source, header, name, *, profile='standard', run_mjd=None):
     """Preserve an existing exposure counter/full-run MJD; canonicalize the stem."""
     if source.name.startswith('EFOSC.') or not source.name.endswith('_f.fits'):
         raise ValueError('Select reduced _f.fits, never raw EFOSC or count extraction files')
     token = re.sub(r'[^A-Za-z0-9_.+-]', '_', name.replace(' ', ''))
     stem = science_stem(token, header['DATE-OBS'], header['GRISM'], header['FILTER'], header['SLIT'])
     suffix = re.search(r'(_(?:\d+_)?[1-9]\d*)_f\.fits$', source.name)
+    if profile == 'pessto':
+        if type(run_mjd) is not int or run_mjd < 0:
+            raise ValueError('PESSTO naming requires an explicit nonnegative integer run_mjd')
+        counter = suffix.group(1).split('_')[-1] if suffix else '1'
+        return stem + f'_{run_mjd}_{counter}_f.fits'
     return stem + (suffix.group(1) if suffix else '_1') + '_f.fits'
 
 

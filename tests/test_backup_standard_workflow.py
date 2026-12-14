@@ -22,11 +22,11 @@ def standard(tmp_path, monkeypatch):
     calls = []
     def prepare(value, selected, output, hint, **kwargs):
         calls.append((value, selected, kwargs))
-        return {'frame': value}
+        return {'frame': value, 'arc': {'reference_lines': [3900., 9000.]}, 'shift': 0.}
     monkeypatch.setattr('efospec.native_reduction.prepare', prepare)
-    monkeypatch.setattr('efospec.filtered_reduction.export_counts', lambda *a: ({'product': 'counts.fits'}, ['spectrum']))
+    monkeypatch.setattr('efospec.filtered_reduction.export_counts', lambda *a, **k: ({'product': 'counts.fits'}, ['spectrum']))
     monkeypatch.setattr('efospec.filtered_reduction.fit_standard_response',
-                        lambda *a: {'status': 'response_built_unvalidated', 'response': {'path': 'response.fits'}})
+                        lambda *a, **k: {'status': 'response_built_unvalidated', 'response': {'path': 'response.fits'}})
     return SimpleNamespace(frames=frames, lookup=lookup, calls=calls, root=tmp_path,
                            raw=frames[0]['path'], output=tmp_path/'response')
 
@@ -75,7 +75,7 @@ def test_failed_standard_response_retains_failed_attempt_record(standard, monkey
         monkeypatch.setattr('efospec.native_reduction.prepare', fail)
     else:
         monkeypatch.setattr('efospec.filtered_reduction.fit_standard_response',
-                            lambda *a: {'status': 'failed', 'error': 'unsupported response'})
+                            lambda *a, **k: {'status': 'failed', 'error': 'unsupported response'})
     with pytest.raises(ValueError, match='unsupported'):
         run(standard)
     record = json.loads((standard.output/'run.json').read_text())

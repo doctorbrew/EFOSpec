@@ -1,9 +1,13 @@
 """Real IRAF arithmetic regression; skipped when the IRAF runtime is absent."""
 import os
+from importlib.util import find_spec
 from pathlib import Path
 import numpy as np
 import pytest
 from astropy.io import fits
+
+pytestmark = pytest.mark.skipif(find_spec('pyraf') is None,
+                                reason='PyRAF unavailable in this Python environment')
 
 
 @pytest.mark.parametrize('transmission', [np.full(20,0.5),np.linspace(0.4,0.8,20)])

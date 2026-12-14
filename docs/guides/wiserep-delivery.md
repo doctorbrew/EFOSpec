@@ -83,6 +83,110 @@ per-spectrum list overrides it. Public spectra never inherit private groups.
 Older manifests without `private_defaults` still require an explicit private
 group list. No embargo date is inferred.
 
+## Colleague-style PESSTO profile
+
+**Implemented in the CLI:** `--profile pessto` reproduces the supplied colleague
+archive conventions while retaining EFOSpec's actual calibration and extraction.
+The default `standard` profile and existing offline HTML exports retain their
+previous naming. The new profile does not change raw data or source products.
+
+```sh
+python scripts/package_wiserep.py init 2026-12-08 \
+  runs/2026-12-08/efospec/nightly/REVISION/reduction/products/SELECTED_f.fits \
+  --profile pessto --run-mjd 61383 \
+  --output runs/2026-12-08/efospec/pessto-review.json
+
+# Complete the existing review/access fields, then:
+python scripts/package_wiserep.py build \
+  runs/2026-12-08/efospec/pessto-review.json \
+  runs/2026-12-08/efospec/delivery/pessto-001
+```
+
+The manifest persists `export_profile: "pessto"` and the explicit `run_mjd`.
+`61383` is the legacy **processing-run MJD** in the supplied examples; it happens
+to equal their exposure-day MJD. Choose the intended run tag explicitly, rather
+than deriving it silently from today's date. Build also accepts `--profile` and
+`--run-mjd` overrides for an existing manifest.
+
+| Item | PESSTO profile behavior |
+| --- | --- |
+| Archives | `priv_pessto_TIMESTAMP_QUALITY_upload.tgz`, `pub_pessto_TIMESTAMP_QUALITY_upload.tgz` |
+| Primary files | `tOBJECT_NIGHT_GRISM_FILTER_SLIT_RUNMJD_COUNTER_f.fits` and `.asci` |
+| Related 2D | Same stem ending `_2df.fits`; `Related-file2`, `ASSON1`, `ASSOC1` agree |
+| Observational headers | Restore original ESO telemetry, telescope/program/OB metadata and original filename from a hash-bound, exposure-matched raw FITS |
+| Derived headers | Actual grid-edge `WAVELMIN/MAX`, `SPEC_BW/VAL/BIN` in nm; `XMIN/MAX` in Angstrom; `TITLE`, `PRODCATG`, truthful `PROCSOFT` |
+| WCS/data | Preserve the complete saved 1D grid, float precision and four bands; add legacy reader WCS cards as before |
+| Provenance/quality | Keep PypeIt extraction labels, calibration provenance, quality and review gates; do not manufacture IRAF processing flags or accuracy estimates |
+| Audit | `coverage.json` outside the upload archives records grid bounds, valid ASCII bounds, sampling, invalid samples and contiguous valid segments |
+
+`init` locates `raw` and `raw_sha256` through the selected product's own `run.json`.
+For externally arranged products, fill those two fields explicitly. Build checks
+the raw hash and exact ARCFILE, DATE-OBS, EXPTIME, RA and DEC against the selected
+spectrum before restoring observational cards. Raw detector WCS, quality,
+OBSERVER and reduction/calibration cards never replace calibrated source values.
+
+### Wavelength coverage
+
+The packager preserves saved coverage; it cannot recover cropped or uncalibrated
+wavelengths. It does not impose a 3900-A cutoff, adopt the colleague's pixel grid,
+interpolate over masked samples or extrapolate a response. The FITS keeps the full
+saved primary array; ASCII includes valid samples only. Header range cards describe
+the **grid edges**, not a guarantee of valid/calibrated data at every wavelength.
+
+To require a particular valid wavelength span, use e.g.
+`build MANIFEST DESTINATION --require-coverage 4000 9000`, or set
+`required_wavelength_range: [4000, 9000]` in the manifest. A per-spectrum field of
+the same name overrides the global requirement, allowing separate Gr11/13/16
+ranges. The requirement checks valid ASCII endpoint coverage; internal gaps are
+listed in `coverage.json`. Insufficient coverage fails before a delivery is exposed.
+To extend an older cropped spectrum, produce and validate a new detector-coverage
+reduction first; changing packaging metadata cannot do that. Provisional products
+remain blocked, and flagged calibration samples cannot enter the new profile.
+
+### Calibrated 2D attachments
+
+To create a reviewable calibrated image from a selected native reduction:
+
+```sh
+python scripts/package_wiserep.py make-2d \
+  runs/2026-12-08/efospec/nightly/REVISION/reduction/products/SELECTED_f.fits \
+  runs/2026-12-08/efospec/delivery/attachments-001/SELECTED_2df.fits
+```
+
+This verifies the saved raw image, extraction-image bundle, response and extinction
+file hashes; applies the same native response to the saved electron image; and
+rectifies each spatial column onto the selected 1D air wavelength grid using the
+shared bin-overlap flux-density routine. The saved wavelength image already contains
+the science flexure correction; no second shift is applied. Sky is retained, bad or
+unsupported pixels become NaN, and the saved **spatial extraction window** is
+preserved. It does not regenerate a full-detector slit image or re-extract the source.
+The output is a primary-only, physical-flux FITS with FILETYPE=22209 and dispersion
+along axis 2, plus a local JSON provenance file. No slit-loss correction, response
+uncertainty or resampling covariance is added; successful export is not an
+independent scientific validation. This route currently supports native responses.
+
+After reviewing it, copy the JSON's `related_file` entry into that spectrum's
+`related_files` list. The `pessto` profile **always requires one calibrated 2D
+attachment per spectrum**, matching the supplied colleague archives. Missing
+attachments stop the build; `require_2d: false` cannot disable this profile rule.
+For the default `standard` profile, attachments remain optional unless
+`--require-2d` (or `require_2d: true`) is supplied.
+Native electron-valued `spec2d` files cannot be attached directly.
+Strict archive validation also checks that the required 2D member and FITS
+association agree, that its source identity and exposure match the 1D spectrum,
+and that its wavelength frame, flux units, calibration status and checksums are
+valid. Empty or entirely nonfinite images are rejected.
+Explicitly scaled physical-flux attachments, e.g. `1e-20 erg / (s cm2 Angstrom)`,
+are converted to unscaled physical flux in the delivery copy. Ambiguous positive
+power-of-ten units are rejected rather than copied from the colleague examples.
+The upload profile keeps float64 precision; matching the format does not require
+rounding the data to the colleague's float32 storage.
+
+Both `make-2d` and build require new destinations. Initialization leaves all review
+flags false; neither command authorizes release or uploads anything.
+
+## Review manifest fields
+
 Complete each spectrum's manifest entry:
 
 | Field | Required value |
@@ -116,6 +220,9 @@ performed. Attachments are copied byte-for-byte. Do not attach a whole nightly
 report containing other targets to an individual public spectrum.
 
 ## Output and headers
+
+This section describes the default `standard` profile. The `pessto` profile's
+additional headers, archive naming and attachment conversion are described above.
 
 Both public and private export copies write the full names to `OBSERVER` and
 `REDUCER`, and the entered reduction date to `DATE-RED`, with matching upload-table

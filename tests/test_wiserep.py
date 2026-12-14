@@ -53,6 +53,232 @@ def rewrite(manifest, rows, **extra):
     manifest.write_text(json.dumps(dict(observing_night='2026-11-10', spectra=rows, **extra)))
 
 
+def pessto_inputs(manifest, rows):
+    """Real FITS fixture with independently bound raw observational metadata."""
+    for row in rows:
+        source = manifest.parent / row['product']
+        raw = manifest.parent / (row['object'] + '_raw.fits')
+        h = fits.getheader(source)
+        h['ARCFILE'] = raw.name
+        h['ORIGFILE'] = 'observing-template-001.fits'
+        h['HIERARCH ESO OBS PROG ID'] = '117.TEST.001'
+        h['HIERARCH ESO TEL AMBI TEMP'] = 12.5
+        h['CTYPE1'] = 'PIXEL'  # Must never replace the calibrated wavelength WCS.
+        h['QUALITY'] = 'Final'  # Must never promote the source quality.
+        fits.PrimaryHDU(np.zeros((8, 8)), h).writeto(raw, checksum=True)
+        with fits.open(source, mode='update') as hd:
+            hd[0].header['ARCFILE'] = raw.name
+            for x in hd: x.add_checksum()
+        row.update(sha256=digest(source), raw=str(raw), raw_sha256=digest(raw))
+        image = manifest.parent / (row['object'] + '_2df.fits')
+        ih = fits.getheader(source)
+        ih['DISPAXIS'] = 2; ih['CTYPE2'] = 'LINEAR'
+        ih['CRVAL2'] = 4000.; ih['CRPIX2'] = 1.; ih['CD2_2'] = 5.5
+        fits.PrimaryHDU(np.full((5, 3), 1e-17), ih).writeto(image, checksum=True)
+        row['related_files'] = [dict(path=str(image), sha256=digest(image), role='2d')]
+
+
+def test_pessto_profile_roundtrip_preserves_science_and_restores_observational_headers(reviewed):
+    import tarfile
+    manifest, rows = reviewed
+    pessto_inputs(manifest, rows)
+    rewrite(manifest, rows, export_profile='pessto', run_mjd=61383)
+    out = package(manifest, manifest.parent/'pessto', timestamp='2026-12-14T12:00:00')
+    for prefix, row in zip(['pub', 'priv'], rows):
+        name = f"t{row['object']}_20261110_Gr13_Free_slit1.0_61383_1_f.fits"
+        with tarfile.open(out/f'{prefix}_pessto_20261214_12_00_Rapid_upload.tgz') as tar:
+            table = tar.extractfile('pessto_20261214_12_00_Rapid_upload.txt').read().decode().splitlines()[2].split('\t')
+            assert table[2] == name
+            with fits.open(io.BytesIO(tar.extractfile(name).read())) as hd:
+                h = hd[0].header
+                np.testing.assert_array_equal(hd[0].data, fits.getdata(manifest.parent/row['product']))
+                assert h['ESO OBS PROG ID'] == '117.TEST.001'
+                assert h['ORIGFILE'] == 'observing-template-001.fits'
+                assert h['CTYPE1'] == 'LINEAR' and h['QUALITY'] == 'Rapid'
+                assert h['WAVELMIN'] == pytest.approx(399.725)
+                assert h['WAVELMAX'] == pytest.approx(402.475)
+                assert h['SPEC_BIN'] == .55
+                assert h['OBSERVER'] == 'Test Observer'
+                assert hd[0].verify_checksum() == 1
+        assert digest(manifest.parent/row['product']) == row['sha256']
+    coverage = json.loads((out/'coverage.json').read_text())
+    assert coverage['spectra'][0]['grid_angstrom'] == [4000., 4022.]
+    assert coverage['spectra'][0]['ascii_samples'] == 4
+    assert coverage['spectra'][0]['invalid_samples'] == 1
+
+
+def test_pessto_refuses_missing_coverage_without_extending_spectrum(reviewed):
+    manifest, rows = reviewed
+    pessto_inputs(manifest, rows)
+    rewrite(manifest, rows, export_profile='pessto', run_mjd=61383,
+            required_wavelength_range=[3900., 4020.])
+    out=manifest.parent/'short-coverage'
+    with pytest.raises(ValueError, match='coverage'):
+        package(manifest, out)
+    assert not out.exists()
+
+
+@pytest.mark.parametrize('damage', ['missing', 'wrong_object', 'uncalibrated', 'empty'])
+def test_pessto_archive_validator_checks_required_2d_contents(reviewed, damage):
+    import tarfile
+    from efospec.wiserep_tar import validate_tar
+    manifest, rows = reviewed
+    pessto_inputs(manifest, rows)
+    rewrite(manifest, rows[:1], export_profile='pessto', run_mjd=61383)
+    out = package(manifest, manifest.parent/'complete')
+    broken = manifest.parent/'broken.tgz'
+    with tarfile.open(next(out.glob('*.tgz'))) as src, tarfile.open(broken, 'w:gz') as dst:
+        for member in src:
+            data = src.extractfile(member).read()
+            if member.name.endswith('_2df.fits'):
+                if damage == 'missing':
+                    continue
+                with fits.open(io.BytesIO(data)) as hd:
+                    if damage == 'wrong_object':
+                        hd[0].header['OBJECT'] = 'AT2026wrong'
+                    elif damage == 'uncalibrated':
+                        hd[0].header['FLXVALID'] = False
+                    else:
+                        hd[0].data[:] = np.nan
+                    payload = io.BytesIO()
+                    hd.writeto(payload, checksum=True)
+                    data = payload.getvalue()
+            elif damage == 'missing' and member.name.endswith('.txt'):
+                lines = data.decode().splitlines()
+                row = lines[2].split('\t'); row[27] = 'NULL'
+                lines[2] = '\t'.join(row); data = ('\n'.join(lines)+'\n').encode()
+            member.size = len(data)
+            dst.addfile(member, io.BytesIO(data))
+    with pytest.raises(ValueError, match='2D'):
+        validate_tar(broken, strict=True)
+
+
+def test_pessto_rejects_raw_header_from_another_exposure(reviewed):
+    manifest, rows = reviewed
+    pessto_inputs(manifest, rows)
+    raw=Path(rows[0]['raw'])
+    with fits.open(raw,mode='update') as hd:
+        hd[0].header['EXPTIME']=99.
+        hd[0].add_checksum()
+    rows[0]['raw_sha256']=digest(raw)
+    rewrite(manifest, rows, export_profile='pessto', run_mjd=61383)
+    with pytest.raises(ValueError, match='Raw.*EXPTIME'):
+        package(manifest, manifest.parent/'wrong-raw')
+
+
+@pytest.mark.parametrize('options', [{}, {'require_2d': False}])
+def test_pessto_always_requires_2d_and_canonicalizes_scaled_attachment(reviewed, options):
+    import tarfile
+    manifest, rows = reviewed
+    pessto_inputs(manifest, rows)
+    rows[0]['related_files'] = []
+    rewrite(manifest, rows[:1], export_profile='pessto', run_mjd=61383, **options)
+    with pytest.raises(ValueError, match='2D'):
+        package(manifest, manifest.parent/'missing-2d')
+    h=fits.getheader(manifest.parent/rows[0]['product'])
+    h['BUNIT']='1e-20 erg / (s cm2 Angstrom)'
+    h['CRVAL2']=4000.; h['CRPIX2']=1.; h['CD2_2']=5.5
+    h['CTYPE2']='LINEAR';h['DISPAXIS']=2
+    image=manifest.parent/'arbitrary_2df.fits'
+    fits.PrimaryHDU(np.full((5,8),1000.),h).writeto(image,checksum=True)
+    rows[0]['related_files']=[dict(path=str(image),sha256=digest(image),role='2d')]
+    rewrite(manifest, rows[:1], export_profile='pessto', run_mjd=61383, require_2d=True)
+    out=package(manifest, manifest.parent/'with-2d',timestamp='2026-12-14T12:00:00')
+    with tarfile.open(next(out.glob('*.tgz'))) as tar:
+        table=tar.extractfile('pessto_20261214_12_00_Rapid_upload.txt').read().decode().splitlines()[2].split('\t')
+        assert table[27] == 'tAT2026public_20261110_Gr13_Free_slit1.0_61383_1_2df.fits'
+        with fits.open(io.BytesIO(tar.extractfile(table[27]).read())) as hd:
+            np.testing.assert_allclose(hd[0].data,1e-17,rtol=1e-12,atol=0)
+            assert hd[0].header['FILETYPE']==22209
+            assert hd[0].header['BUNIT']=='erg/cm2/s/Angstrom'
+        with fits.open(io.BytesIO(tar.extractfile(table[2]).read())) as hd:
+            assert hd[0].header['ASSON1']==table[27]
+
+
+def test_pessto_2d_rectification_preserves_flux_and_masks_bad_pixels():
+    # A two-to-one binning must average density, not add it or fill masked bins.
+    from efospec.wiserep_2d import rectify_columns
+    wave=np.array([[4000.,4000.],[4002.,4002.],[4004.,4004.],[4006.,4006.]])
+    image=np.array([[1.,2.],[3.,4.],[5.,6.],[7.,8.]])
+    mask=np.ones((4,2),bool);mask[0,1]=False
+    flux,valid=rectify_columns(image,wave,np.ones_like(image),mask,
+                               np.full_like(image,1e-17),np.array([4001.,4005.]))
+    np.testing.assert_allclose(flux[:,0],[2e-17,6e-17],rtol=1e-12,atol=0)
+    assert np.isnan(flux[0,1]) and not valid[0,1]
+    assert flux[1,1]==pytest.approx(7e-17,rel=1e-12,abs=0)
+
+
+def test_pessto_init_binds_raw_and_2d_export_rejects_changed_saved_inputs(reviewed):
+    from efospec.wiserep_2d import export_saved_2d
+    manifest,rows=reviewed
+    source=manifest.parent/rows[0]['product']
+    # Mirror the real dated reduction/products directory and saved run manifest.
+    product_dir=manifest.parent/'reduction'/'products';product_dir.mkdir(parents=True)
+    import shutil
+    product=product_dir/source.name;shutil.copyfile(source,product)
+    with fits.open(product,mode='update') as hd:
+        hd[0].header['FLUXCAL']='NATIVE'
+        for x in hd:x.add_checksum()
+    run=product_dir.parent/'run.json'
+    run.write_text(json.dumps({'results':[dict(product=str(product),raw=str(source),
+        raw_sha256='wrong',images='missing.npz',images_sha256='wrong')]}))
+    output=manifest.parent/'profile-review.json'
+    init_manifest('2026-11-10',[product],output,profile='pessto',run_mjd=61383)
+    assert json.loads(output.read_text())['spectra'][0]['raw']==str(source)
+    with pytest.raises(ValueError,match='hash'):
+        export_saved_2d(product,manifest.parent/'export_2df.fits')
+
+
+def test_saved_2d_export_uses_real_response_and_preserves_input_bytes(reviewed):
+    pytest.importorskip('pypeit')
+    from pypeit import dataPaths
+    from pypeit.core.wave import airtovac
+    from astropy import units as u
+    from efospec.wiserep_2d import export_saved_2d
+    manifest,rows=reviewed
+    pessto_inputs(manifest,rows)
+    source=manifest.parent/rows[0]['product']
+    product_dir=manifest.parent/'native-run'/'products';product_dir.mkdir(parents=True)
+    import shutil
+    product=product_dir/source.name;shutil.copyfile(source,product)
+    with fits.open(product,mode='update') as hd:
+        hd[0].header['FLUXCAL']='NATIVE';hd[0].header['GAINEPAD']=1.1
+        for x in hd:x.add_checksum()
+    raw=Path(rows[0]['raw'])
+    with fits.open(raw,mode='update') as hd:
+        hd[0].header['HIERARCH ESO TEL AIRM START']=1.1;hd[0].add_checksum()
+    response=product_dir.parent/'response.fits'
+    w=airtovac(np.linspace(3900.,4200.,100)*u.AA).value
+    table=fits.BinTableHDU.from_columns([
+        fits.Column(name='WAVE',format='D',array=w),
+        fits.Column(name='ZEROPOINT',format='D',array=np.full(100,20.)),
+        fits.Column(name='VALID',format='L',array=np.ones(100,bool))],name='RESPONSE')
+    fits.HDUList([fits.PrimaryHDU(header=fits.Header(dict(EXTFILE='lasillaextinct.dat',GAINEPAD=1.1))),table]).writeto(response,checksum=True)
+    extinction=Path(dataPaths.extinction.get_file_path('lasillaextinct.dat'))
+    image=product_dir.parent/'images.npz'
+    wave=np.broadcast_to((4000.+np.arange(5)*5.5)[:,None],(5,3))
+    mask=np.zeros((5,3),int);mask[2,1]=1
+    np.savez(image,data=np.full((5,3),10.),waveair=wave,ivar=np.ones((5,3)),mask=mask,
+             spatial_origin=350,raw_y_origin=25)
+    run=product_dir.parent/'run.json'
+    run.write_text(json.dumps({'results':[dict(product=str(product),raw=str(raw),raw_sha256=digest(raw),
+        images=str(image),images_sha256=digest(image),sensitivity=dict(path=str(response),sha256=digest(response)),
+        extinction=dict(path=str(extinction),sha256=digest(extinction)))]}))
+    before={p:digest(p) for p in (product,raw,image,response,run)}
+    target=manifest.parent/'new_2df.fits';export_saved_2d(product,target)
+    with fits.open(target) as hd:
+        assert len(hd)==1 and hd[0].data.shape==(5,3)
+        assert np.isnan(hd[0].data[2,1])
+        assert np.sum(np.isfinite(hd[0].data))==14
+        assert np.all(hd[0].data[:,0]>0) and np.all(hd[0].data[:,0]<1e-10)
+        assert hd[0].header['CRVAL2']==4000. and hd[0].header['CD2_2']==5.5
+        assert hd[0].header['CRVAL1']==450. and hd[0].header['RAWX0']==449
+        assert hd[0].verify_checksum()==1
+    assert all(digest(p)==value for p,value in before.items())
+    with pytest.raises(ValueError,match='exists'):
+        export_saved_2d(product,target)
+
+
 def test_split_roundtrip_and_metadata(reviewed):
     manifest, rows = reviewed
     sources = {manifest.parent / row['product']: row['sha256'] for row in rows}
