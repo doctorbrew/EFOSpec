@@ -56,6 +56,14 @@ def plan_reduction(state, revision, frames):
                      and 'duplicate_of' not in f and not f.get('selection_exclusion')
                      and any(matches(t, f) for t in selected.values() if supported(t))]
         selected.update({f['path']: f for f in standards})
+    scope = state.get('flat_selection')
+    if scope:
+        raws = set(scope['raws'])
+        if not raws or not raws.issubset(selected):
+            raise ValueError('Selected raw exposure unavailable')
+        return dict(schema_version=1, night=state['night'], mode='all',
+                    input_sha256={k:selected[k]['sha256'] for k in sorted(raws)},
+                    process=[dict(raw=k) for k in sorted(raws)], reuse=[], warnings=[], scope=scope)
     reused = {}
     if state.get('reduction_mode', 'missing') != 'all':
         groups = retained_reductions(history, revision, {}, incremental=True, current_frames=frames)

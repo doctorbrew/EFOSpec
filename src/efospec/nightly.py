@@ -296,6 +296,8 @@ def _report(state, output):
 
 def _index(state, output):
     """A dated entry point; the existing Fieldnotes page keeps its full plots."""
+    if state.get('flat_worker'):
+        return
     links=[]
     for path,label in [(output/'observing-log.csv','Observing log (CSV)'),(output/'observing-log.json','Input records (JSON)'),
                        (output/'reduction/index.html','Spectra, traces and spatial profiles'),(output/'night.json','Workflow record')]:
@@ -340,7 +342,7 @@ def _index(state, output):
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
               iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None,
-              rerun_all=None, wavelength_coverage=None, gr11_coverage=None):
+              rerun_all=None, wavelength_coverage=None, gr11_coverage=None, worker=False, flat_selection=None):
     night=_date(night)
     from .spectral_coverage import coverage_settings, saved_coverage_settings
     coverage=coverage_settings(wavelength_coverage,gr11_coverage)
@@ -382,6 +384,9 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                    'argus_repo':str(Path(argus_repo).expanduser().resolve()) if argus_repo else None,
                    'argus_python':str(argus_python) if argus_python else None,
                    'stages':{},'status':'running'}
+            if worker:
+                state['flat_worker'] = True
+                state['flat_selection'] = flat_selection
             if calibration_groups:
                 if state['flux_calibration']!='same-night':raise ValueError('native calibration groups require same-night flux policy')
                 state['calibration_groups']=[str(Path(p).resolve()) for p in calibration_groups]

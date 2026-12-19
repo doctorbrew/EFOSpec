@@ -1,0 +1,142 @@
+"""Restrict a new engine revision to the reviewed dependency set."""
+from copy import deepcopy
+from graphlib import TopologicalSorter
+from pathlib import Path
+
+from .inventory import sha256
+from .night_records import read
+from .rerun_plan import plan_rerun
+
+
+def merge_attempt(current, attempt):
+    view = deepcopy(current)
+    affected = {attempt['job']}
+    view['outcomes'][attempt['job']] = attempt
+    if attempt['status'] in ('failed', 'blocked'):
+        for job in TopologicalSorter(view['dependencies']).static_order():
+            if affected.intersection(view['dependencies'].get(job, ())):
+                view['outcomes'][job] = dict(status='blocked', parent=attempt['job'])
+                affected.add(job)
+        view['deliverable'] = [key for key in view['deliverable'] if key not in affected]
+    return view
+
+
+def selection(plan, current):
+    """Select the original response per exposure. Never import an unrelated standard."""
+    from .incremental import _check, _standard_hashes
+    rows, responses, reapply = {}, {}, {}
+    for key in plan['affected']:
+        if key not in current['raw']:
+            continue
+        entry = current['artifacts']['extraction/'+key]
+        folder = Path(entry['source'])
+        _check({str(folder/'run.json'):entry['run_sha256']})
+        run = read(folder/'run.json')
+        raw = current['raw'][key]['path']
+        _check({raw: current['raw'][key]['sha256']})
+        rows[raw] = entry
+        result = next((r for r in run['results'] if r['raw']==raw), None)
+        if not result:
+            continue
+        standard = result.get('sensitivity', {}).get('standard_raw')
+        if standard:
+            original = next((s for s in run.get('standards', []) if s['frame']['path']==standard), None)
+            if original is None:
+                source = current['artifacts']['extraction/'+Path(standard).name]
+                manifest = Path(source['source'])/'run.json'
+                _check({str(manifest): source['run_sha256']})
+                original = next(s for s in read(manifest)['standards'] if s['frame']['path']==standard)
+            if original['fit']['response']['sha256'] != result['sensitivity']['sha256']:
+                raise ValueError('Selected response changed')
+            _check(_standard_hashes(original))
+            responses[raw] = original
+        if 'flux/'+key in plan['jobs'] and 'extraction/'+key not in plan['jobs']:
+            if not standard:
+                raise ValueError('No verified same-night response')
+            for name in ('images', 'native_spec1d', 'native_spec2d'):
+                p = Path(result[name])
+                if sha256(p) != entry['files']['QC/pypeit/'+p.name]:
+                    raise ValueError('Changed native extraction')
+            reapply[raw] = result
+    return dict(raws=sorted(rows), responses=responses, reapply=reapply,
+                refit=plan['calibration'] if plan['step']=='flux' else None)
+
+
+def execute_plan(plan, current, work):
+    from .night_records import collect
+    from .nightly import run_epoch
+    from .nightly_host import run_host_review
+    from .epoch_report import build_epoch_page
+    expected = plan_rerun(current, step=plan['step'], exposure=plan['exposure'],
+                          calibration=plan['calibration'])
+    if expected != plan:
+        raise ValueError('Rerun plan changed')
+    if plan['blocked']:
+        raise ValueError('Missing dependency. Review the selected inputs.')
+    night = current['night']
+    engine = work/'runs'/night/'efospec'
+    revision = engine/'nightly'/current['revision']
+    if plan['step'] in ('host', 'acquisition'):
+        run_host_review(revision, requested=plan)
+    elif plan['step'] != 'report':
+        options = selection(plan, current)
+        if not options['raws']:
+            raise ValueError('No selectable spectra')
+        options['jobs'] = plan['jobs']
+        options['cached_ned'] = current.get('cached_ned', {})
+        state = run_epoch(night, project_root=work, skip_lightcurves=True,
+                          flat_selection=options, worker=True)
+        revision = Path(state['output_dir'])
+    build_epoch_page(night, work, worker=True)
+    view, files = collect(revision, revision.name)
+    view['review'] = plan['review']
+    for job, outcome in list(view['outcomes'].items()):
+        if outcome['status'] in ('errors','skipped'):
+            view = merge_attempt(view, dict(job=job, status='failed', reason=outcome['reason']))
+    return view, files
+
+
+def recalibrate(frame, scope, fitted, directory, output):
+    """Reuse the actual OPT/BOX counts, masks, trace and sky in the normal exporter."""
+    import numpy as np
+    from astropy.io import fits
+    from pypeit.specobjs import SpecObjs
+    from .daily_reduction import select_response
+    from .filtered_reduction import fit_standard_response
+    from .products import PreparedExposure, export_spectrum
+    from .spectral_coverage import shifted_arc_limits
+
+    raw = frame['path']
+    old = scope['reapply'][raw]
+    source = scope['responses'][raw]
+    standard_raw = source['frame']['path']
+    if old['raw_sha256'] != frame['sha256'] or sha256(Path(raw)) != old['raw_sha256']:
+        raise ValueError('Saved spectrum belongs to another raw exposure')
+    spectra = SpecObjs.from_fitsfile(old['native_spec1d'])
+    shift = fits.getheader(old['product'])['WAVSHIFT']
+    cal = deepcopy(old['calibration'])
+    original = deepcopy(source) if standard_raw == raw else None
+    if scope.get('refit') == Path(standard_raw).name:
+        if original:
+            limits = shifted_arc_limits(old['arc'], shift) if cal.get('coverage_policy') else None
+            original['fit'] = fit_standard_response(frame, spectra, directory, wavelength_limits=limits)
+            source = original
+        else:
+            source = next(s for s in fitted if s['frame']['path'] == standard_raw)
+    chosen = select_response(frame, [source])
+    response = dict(old['sensitivity'], **chosen['fit']['response'])
+    cal.update(sensitivity=response, extinction=response['extinction'])
+    with np.load(old['images']) as images:
+        context = PreparedExposure(frame, output, spectra[0].DETECTOR, images['data'], images['waveair'],
+            int(images['spatial_origin']), int(images['raw_y_origin']), old['target']['hint_trimmed_pixel'],
+            old['target'], old['arc'], Path(response['path']), shift, old['sky_flexure'], cal)
+    engine = dict(saved_extraction=old, objects={'primary':spectra},
+                  sky_policy=old['processing']['sky_policy'],
+                  trace_geometry=old['processing'].get('trace_geometry') or {})
+    if 'background_fit' in old['processing']:
+        engine['background_fit'] = old['processing']['background_fit']
+    result = export_spectrum(context, engine, 'primary', output, Path(old['product']).name[:-7],
+                             primary_extraction=old['primary_extraction'])
+    if result['valid_flux_fraction'] <= 0:
+        raise ValueError('No valid calibrated pixels')
+    return result, original

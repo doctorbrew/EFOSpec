@@ -52,7 +52,7 @@ def collect(revision, generation):
     files, owners = {}, {}
     record = dict(schema=1, night=night, generation=generation, revision=revision.name,
                   parent=None, files={}, artifacts={}, outcomes={}, deliverable=[],
-                  dependencies={}, raw={}, targets={}, warnings=[])
+                  dependencies={}, cached_ned={}, raw={}, targets={}, warnings=[])
     graph = record['dependencies']
 
     def add(category, source, owner, prefix='', expected=None):
@@ -127,10 +127,13 @@ def collect(revision, generation):
                     if hashes and str(path) not in hashes:
                         raise ValueError(f'Unbound product: {path}')
                     add(category, path, result, expected=hashes.get(str(path)))
+                quality = row.get('calibration_coverage', {}).get('quality_ascii')
+                if quality:
+                    add(category, quality, result)
                 plot = plots.get(product.name, {})
                 for path, digest in plot.get('output_sha256', {}).items():
                     if Path(path).suffix.lower() in ('.pdf', '.jpg'):
-                        add(category, path, result, expected=digest)
+                        add('extraction' if group == 'results' else category, path, result, expected=digest)
                 for name in ('native_spec1d','native_spec2d','images'):
                     if row.get(name):
                         add('QC/pypeit', row[name], job, expected=row.get(name+'_sha256'))
@@ -139,7 +142,10 @@ def collect(revision, generation):
                     owner = 'response/'+src.name
                     graph[owner] = ['extraction/'+src.name]
                     add('flux_calib', response['path'], owner, src.stem+'_', response.get('sha256'))
-                for source in (folder/'exposures'/Path(raw).stem).rglob('*'):
+                exposure_dir = folder/'wavelength-review/exposures'/Path(raw).stem
+                if not exposure_dir.is_dir():
+                    exposure_dir = folder/'exposures'/Path(raw).stem
+                for source in exposure_dir.rglob('*'):
                     if not source.is_file():
                         continue
                     dest = None
@@ -175,9 +181,12 @@ def collect(revision, generation):
                 add('acquisition_NEDCrossmatch', path, owner, raw.stem+'_', digest)
     pointer = root/'QC/redshift-current.json'
     if pointer.exists():
-        from .redshift_report import load_redshifts
-        for item in load_redshifts(page, revision/'reduction').values():
+        from .redshift_report import load_redshifts, retained_redshifts
+        saved = load_redshifts(page, revision/'reduction')
+        earlier = [(p, m) for p,m,_ in groups if p != revision/'reduction']
+        for item in retained_redshifts(page, earlier, saved).values():
             raw = Path(item['raw'])
+            record['cached_ned'][raw.name] = item['ned']
             job = 'host/'+raw.name
             graph[job] = ['flux/'+raw.name] if item.get('product') else []
             add('host_search_2Dspec', item['record_path'], job, raw.stem+'_')

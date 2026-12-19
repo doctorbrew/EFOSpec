@@ -78,6 +78,9 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     reviews = load_reviewed_sources(reviewed_sources, requested)
     from .incremental import load_plan
     plan = load_plan(incremental_plan, inv['frames'], night=night)
+    scope = (plan or {}).get('scope') or {}
+    if scope:
+        selected = {k:v for k,v in selected.items() if k in scope['raws']}
     if plan is not None and set(plan['input_sha256']) != set(selected):
         raise ValueError('incremental plan does not match daily exposure selection')
     reused = {r['raw']: r for r in plan['reuse']} if plan else {}
@@ -222,6 +225,15 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         counts = None
         with (directory/'execution.log').open('w') as stream, diagnostic_tee(stream):
             try:
+                if frame['path'] in scope.get('reapply', {}):
+                    from .rerun_steps import recalibrate
+                    result, standard = recalibrate(frame, scope, fitted, directory, output)
+                    if standard:
+                        fitted.append(standard)
+                        run['standards'].append(standard)
+                    run['results'].append(result)
+                    state.update(stage='flux_export', status='flux_calibrated_experimental')
+                    continue
                 wavelength_error = None
                 try:
                     prepared = extract(frame, directory)
@@ -271,7 +283,11 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     workflow_event('exposure_step', step='Standard response fit', detail='unvalidated')
                     fitted.append(entry); objects[frame['path']] = spectra[0]
                 stage = 'response_selection'
-                chosen = select_response(frame, fitted)
+                saved = scope.get('responses', {}).get(frame['path'])
+                candidates = fitted
+                if saved and not any(s['frame']['path']==saved['frame']['path'] for s in fitted):
+                    candidates = [saved]
+                chosen = select_response(frame, candidates)
                 workflow_event('exposure_step', step='Same-night response selection')
                 counts['selected_response'] = chosen['fit']['response']
                 if counts['pending_checks']:

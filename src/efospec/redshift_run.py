@@ -123,7 +123,14 @@ def catalogue_only_sources(runs, selected):
     return list(missing.values())
 
 
-def measure_night(night,output,*,project_root='.',rescue=None):
+def measure_night(night,output,*,project_root='.',rescue=None,raw_names=None,cached_ned=None):
+    def lookup(raw, header, directory):
+        if cached_ned is None:
+            return ned_candidate(header, directory)
+        prior = cached_ned.get(Path(raw).name)
+        if not prior or sha256(Path(prior['query_file'])) != prior['query_sha256']:
+            raise ValueError('Verified saved NED query unavailable')
+        return prior
     from .run_record import snapshot_sources
     root=efospec_root(project_root, night)
     pointer=json.loads((root/'nightly/current.json').read_text())
@@ -155,6 +162,8 @@ def measure_night(night,output,*,project_root='.',rescue=None):
         limitations=['Automatic line-system candidates, not confirmed hosts.','No NED prior enters spectral fitting.','Formal errors exclude wavelength, background and resampling systematics.','Search covers -0.003 <= z <= 1 and optical emission lines; absorption-only galaxies may have no estimate.'])
     save_json(output/'redshifts.json',manifest)
     for folder,result in selected:
+        if raw_names is not None and Path(result['raw']).name not in raw_names:
+            continue
         directory=output/Path(result['raw']).stem;directory.mkdir()
         try:
             if sha256(Path(result['raw']))!=result['raw_sha256']:raise ValueError('raw exposure changed')
@@ -172,7 +181,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                     product=result['product'],product_sha256=sha256(Path(result['product'])),
                     images=str(image),images_sha256=sha256(image),
                     spectral=dict(status='unsupported_setup',z=None,reason=reason),
-                    ned=ned_candidate(fits.getheader(result['raw']),directory/'catalogue'),
+                    ned=lookup(result['raw'],fits.getheader(result['raw']),directory/'catalogue'),
                     figures={},host_identified=False,reference_frame='heliocentric')
                 extracted=extract_2d_line_spectrum(arrays,radius=20.)
                 record['host_review']=save_review(record,extracted,None,directory)
@@ -213,7 +222,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
                 evidence_kind=result.get('evidence_kind','calibrated_spectrum'),
                 product=result['product'],product_sha256=sha256(Path(result['product'])),
                 images=str(image),images_sha256=sha256(image),spectral=spectral,
-                ned=ned_candidate(header,directory/'catalogue'),reference_frame='heliocentric',
+                ned=lookup(result['raw'],header,directory/'catalogue'),reference_frame='heliocentric',
                 input_wavelength_medium='air',fit_wavelength_medium='vacuum',host_identified=False)
             # Optional diagnostic: only extract a pair after a localized nearby
             # 2D feature passes the gate. Its conditional z never enters spectral.
@@ -241,13 +250,15 @@ def measure_night(night,output,*,project_root='.',rescue=None):
             print('ERROR',result['object'],str(exc),flush=True)
         save_json(output/'redshifts.json',manifest)
     for item in catalogue_only_sources(runs,selected):
+        if raw_names is not None and Path(item['raw']).name not in raw_names:
+            continue
         directory=output/Path(item['raw']).stem;directory.mkdir(exist_ok=True)
         try:
             if sha256(Path(item['raw']))!=item['raw_sha256']:raise ValueError('raw exposure changed')
             record=dict(object=item['object'],raw=item['raw'],raw_sha256=item['raw_sha256'],
                 evidence_kind='catalogue_only',spectral=dict(status='reduction_unavailable',z=None,
                     wavelength_validated=False,reason='; '.join(item['reasons'])),
-                ned=ned_candidate(fits.getheader(item['raw']),directory/'catalogue'),
+                ned=lookup(item['raw'],fits.getheader(item['raw']),directory/'catalogue'),
                 figures={},host_identified=False,reference_frame='heliocentric')
             path=directory/'redshift.json';save_json(path,record)
             manifest['results'].append(dict(object=item['object'],raw=item['raw'],path=str(path),sha256=sha256(path)))
@@ -258,7 +269,7 @@ def measure_night(night,output,*,project_root='.',rescue=None):
     return manifest
 
 
-def activate_measurements(directory, *, project_root='.'):
+def activate_measurements(directory, *, project_root='.', render=True):
     """Publish a completed measurement revision into the same-night report."""
     from datetime import datetime,timezone
     from shutil import copy2
@@ -297,7 +308,8 @@ def activate_measurements(directory, *, project_root='.'):
         save_json(pointer,dict(night=manifest['night'],path=str(path.relative_to(root)),sha256=sha256(path)))
         # Fail closed on changed products, plots or provenance before rendering.
         load_redshifts(EpochPage(root),parent,rescue,manuals=manuals)
-        return build_epoch_page(manifest['night'],project_root)
+        if render:
+            return build_epoch_page(manifest['night'],project_root)
     except Exception:
         if previous is None:pointer.unlink(missing_ok=True)
         else:pointer.write_bytes(previous)

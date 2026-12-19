@@ -75,8 +75,12 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     hint, hint_info = context.hint, context.hint_info
     arc_qa, shift, sky_qa = context.arc_qa, context.shift, context.sky_qa
     inst = EFOSpecEFOSC2Spectrograph()
-    result, sky_selection = engine['arrays'], engine['selection']
-    candidates = [{'name':s.NAME, 'trimmed_spatial_pixel':float(s.SPAT_PIXPOS+xlo)}
+    replay = engine.get('saved_extraction')
+    if replay:
+        candidates = replay['target']['candidates']
+    else:
+        result, sky_selection = engine['arrays'], engine['selection']
+        candidates = [{'name':s.NAME, 'trimmed_spatial_pixel':float(s.SPAT_PIXPOS+xlo)}
                   for s in engine['found']]
     objects = engine['objects'][identity]
     target_name = objects[0].NAME
@@ -116,7 +120,11 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                          STDWVAL=wavelength_accepted(response['standard_wavelength_status']), COMMENT=backup_label)
     if coverage_record is not None and coverage.wavelength=='detector-review':
         subheader['WAVEVAL']=False
-    objects.write_to_fits(subheader,str(native),overwrite=False)
+    if replay:
+        from shutil import copyfile
+        copyfile(replay['native_spec1d'], native)
+    else:
+        objects.write_to_fits(subheader,str(native),overwrite=False)
     check = SpecObjs.from_fitsfile(str(native))
     if len(check)!=1 or not np.array_equal(check[0].OPT_COUNTS,s.OPT_COUNTS,equal_nan=True):
         raise ValueError('native spectrum did not round-trip')
@@ -130,7 +138,12 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
             diagnostics['tilts'],result[0],arrays=result,raw_origin=(ymin,99+xlo),
             stage='extracted')
     images_path=output/'native'/(basename+'_images.npz')
-    np.savez_compressed(images_path,data=data,
+    if replay:
+        copyfile(replay['images'], images_path)
+        diagnostic_path = str(output/'native'/Path(replay['native_spec2d']).name)
+        copyfile(replay['native_spec2d'], diagnostic_path)
+    else:
+        np.savez_compressed(images_path,data=data,
         sky=result[0],object_model=result[1],ivar=result[2],mask=result[3].mask, waveair=w,
         trace=s.TRACE_SPAT,spatial_origin=xlo,raw_y_origin=ymin, **sky_selection,
         **({('processed_'+k):v for k,v in context.processed.items()} if context.processed else {}))
