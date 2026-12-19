@@ -16,7 +16,8 @@ concurrency:
 jobs:
   tests:
     runs-on: ubuntu-22.04
-    timeout-minutes: 25
+    # Include setup, the full LaTeX/PypeIt suite and report uploads.
+    timeout-minutes: 45
     outputs:
       metrics: ${{ steps.metrics.outcome }}
     env:
@@ -26,10 +27,10 @@ jobs:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.11'
           cache: pip
@@ -75,7 +76,7 @@ jobs:
           mkdir -p runs/development/test-results
           rm -f runs/development/test-results/junit.xml runs/development/test-results/coverage.xml .coverage
           set +e
-          xvfb-run -a python -m pytest -v --junitxml=runs/development/test-results/junit.xml --cov=efospec --cov-fail-under=0 --cov-report=term-missing --cov-report=xml:runs/development/test-results/coverage.xml
+          xvfb-run -a python -m pytest -v --durations=10 --junitxml=runs/development/test-results/junit.xml --cov=efospec --cov-fail-under=0 --cov-report=term-missing --cov-report=xml:runs/development/test-results/coverage.xml
           test_status=$?
           printf 'exit_code=%s\n' "$test_status" >> "$GITHUB_OUTPUT"
           exit "$test_status"
@@ -95,14 +96,14 @@ jobs:
       - name: Save metric payloads
         if: always() && steps.metrics.outcome == 'success'
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: badge-data
           path: runs/development/badge-data/
           retention-days: 14
       - name: Save test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-reports
           path: runs/development/test-results/
@@ -123,11 +124,11 @@ jobs:
       contents: write
       actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         continue-on-error: true
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         continue-on-error: true
         with:
           name: badge-data

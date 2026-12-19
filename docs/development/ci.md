@@ -46,7 +46,7 @@ QT_API=pyside6 QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBL
 
 ## Badge updates
 
-- Python badge: declared package floor; full CI currently exercises 3.11.
+- The Python badge shows the observer environment and CI version (3.11).
 - Build badge: real GitHub Actions result.
 - Test count and coverage: parsed JUnit/coverage XML from each default-branch push.
 - Metrics live on the repository's `badges` branch; `source.json` links their source commit/run.
@@ -54,6 +54,11 @@ QT_API=pyside6 QT_QPA_PLATFORM=offscreen MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBL
 - Trusted default-branch pushes publish using a temporary GitHub token.
 - Pull requests receive read-only permissions and never publish metrics.
 - Badge errors cannot turn passing tests into a failed build.
+
+The [14 December run](https://github.com/doctorbrew/EFOSpec/actions/runs/49281807051)
+reached 94% of the tests at the old 25-minute job limit. Pytest had yet to write
+either XML report. The job now allows 45 minutes including setup and uploads.
+Check the ten slowest pytest durations in completed runs before adjusting the limit.
 
 ## Merge repair — 2 November 2026
 
