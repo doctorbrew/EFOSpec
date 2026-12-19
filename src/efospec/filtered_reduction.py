@@ -80,7 +80,8 @@ def export_counts(prepared, directory, *, wavelength_coverage='arc-bracket'):
     header = {key: h[key] for key in ('RA', 'DEC', 'EXPTIME', 'DATE-OBS', 'INSTRUME', 'MJD-OBS')}
     header.update(TARGET=h['OBJECT'], PYP_SPEC='ntt_efosc2_epessto', PYPELINE='MultiSlit',
                   WAVEMED='vacuum', SPECSYS='TOPOCENT', EPSTATUS='EXPERIMENTAL',
-                  FLUXCAL='NONE', FLEXURE=('VALIDATED' if wavelength_accepted(prepared['sky'])
+                  FLUXCAL='NONE', WAVSHIFT=float(prepared['shift']), SHIFTMED='air',
+                  FLEXURE=('VALIDATED' if wavelength_accepted(prepared['sky'])
                                           else 'UNMEASURED'), BUNIT='electron',
                   GRISM=setup['grism'], FILTER=setup['filter'], SLIT=setup['slit'],
                   GAINEPAD=float(prepared['detector']['gain'][0]))

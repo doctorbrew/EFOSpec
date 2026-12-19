@@ -182,6 +182,11 @@ def collect(revision, generation, *, saved=None, reselect=False):
                                or row.get('wavelength_validated') is False
                                or 'rescue' in folder.relative_to(root).parts)
                 product, ascii_file = product_paths(folder, row, group)
+                from .wavelength_review import verified_files
+                for path, digest in verified_files(row, product):
+                    review = 'oxygen/'+key
+                    graph[review] = [result]
+                    add('wavelength_calib', path, review, Path(raw).stem+'_', digest)
                 bulk = group == 'results' and not provisional
                 if bulk:
                     from .delivery import inspect_product

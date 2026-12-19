@@ -150,6 +150,16 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
                    status='unvalidated', applied_shift_angstrom=None,
                    review_file=str(directory/'red-sky/check.json'), correlation=diagnostic['correlation'],
                    band_consistency=diagnostic['band_consistency'])
+        if validation_policy == 'full-spectrum' and not arc_only_review:
+            from .native_sky import red_counts_flexure
+            good = (~planes['bad_pixels']) & (abs(np.arange(xlo, xhi)[None, :] - position) > 30.)
+            if 'sky_input_mask' in arguments:
+                good &= arguments['sky_input_mask']
+                obj = arguments['manual'][0]
+                good &= abs(np.arange(xhi-xlo)[None, :]-obj['spat']) > max(obj['radius']+.5, 1.5*obj['fwhm'])
+            shift, sky = red_counts_flexure(data, waveair, good, sky)
+            sky['measurement_raw_bounds_yx'] = [ylo, yhi, xlo, xhi]
+            waveair += shift
     elif arc_only_review:
         sky.update(policy='raw_arc_only; failed science wavelength validation; review counts only',
                    status='unvalidated',applied_shift_angstrom=None)

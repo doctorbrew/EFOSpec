@@ -62,9 +62,16 @@ def check_offsets(wave, flux, sigma, valid, template_wave, transmission, *,
         error=float(np.sqrt(cov[0,0]));delta=float(fit.x[0])
         if chi>3 or error>shift_limit/3:
             row.update(reason='poor fit or weak shift constraint',reduced_chi2=chi);continue
-        row.update(status='measured_review_required',delta_angstrom=delta,sigma_angstrom=error,
+        continuum = np.column_stack((np.ones_like(x), x)) / s[:, None]
+        null = continuum @ np.linalg.lstsq(continuum, y/s, rcond=None)[0] - y/s
+        row.update(continuum_delta_chi2=float(null @ null - fit.fun @ fit.fun),
+                   status='measured_review_required',delta_angstrom=delta,sigma_angstrom=error,
                    delta_pixels=delta/float(np.median(np.diff(wave))),reduced_chi2=chi,
                    samples=int(len(y)),parameters=fit.x.tolist())
+    return summarize_bands(results, medium, frame)
+
+
+def summarize_bands(results, medium, frame):
     usable=[r for r in results if 'delta_angstrom' in r]
     status='unavailable' if not usable else 'single_band_review_required'
     if len(usable)==2:

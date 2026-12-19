@@ -86,6 +86,17 @@ thresholds remain unchanged. The isolated 5577/6300/6363 Å diagnostic is record
 as `not_covered` when these lines lie outside the spectrum, without claiming an
 independent line validation or a measured disagreement.
 
-This enables an explicitly reviewed Gr16 recovery to attempt the covered check;
-it does not change the default nightly red counts-only policy. Recovery products
-retain the response standard's wavelength evidence and absolute-flux limitations.
+### Nightly Gr16 review counts
+
+The default full-spectrum path checks the masked 2D sky before extraction.
+The covered fit must pass before and after the shift. The separate 6500–8500 Å
+estimate and both disjoint estimates (6500–7450 and 7650–8500 Å in air) must
+each agree with that shift within 3 Å. The two disjoint estimates must agree
+with one another within 3 Å as well. If a check fails, keep the arc grid.
+The standalone red diagnostic still measures offsets without applying them.
+
+A passing shift applies once to the air wavelength map. The original arc map
+and separate red estimates remain available. These checks use the same sky
+pixels and do not establish absolute accuracy. Gr16 stays counts-only pending
+independent validation. See [O₂ review trials](../guides/pipeline-diagnostics.md#nightly-wavelength-review)
+for the later object-only measurement.

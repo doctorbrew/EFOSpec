@@ -88,3 +88,25 @@ def test_response_versions_for_unchanged_target(revision):
     (folder/'run.json').write_text(json.dumps(run))
     record,files=collect(revision,'g')
     assert len({sha256(path) for name,path in files.items() if name.startswith('flux_calib/')})==2
+
+
+def test_oxygen_trial_stays_out_of_delivery_even_when_parent_is_eligible(revision):
+    path = revision/'reduction/run.json'
+    run = json.loads(path.read_text())
+    row = run['results'][0]
+    trial = revision/'reduction/oxygen-trial.fits'
+    trial.write_bytes(b'object wavelength trial')
+    check = trial.with_name('oxygen-check.json')
+    check.write_text('{}')
+    row['oxygen_review'] = dict(parent_sha256=sha256(Path(row['product'])), raw_sha256=row['raw_sha256'],
+        path=str(check), sha256=sha256(check), trial=dict(path=str(trial), sha256=sha256(trial)))
+    path.write_text(json.dumps(run))
+    record, files = collect(revision, 'g')
+    name = 'wavelength_calib/raw1_oxygen-trial.fits'
+    assert files[name] == trial
+    assert 'flux/raw1.fits' in record['deliverable']
+    assert all(name not in record['artifacts'][job]['files'] for job in record['deliverable'])
+    assert record['dependencies']['oxygen/raw1.fits'] == ['flux/raw1.fits']
+    trial.write_bytes(b'changed')
+    with pytest.raises(ValueError, match='Changed O2'):
+        collect(revision, 'next')

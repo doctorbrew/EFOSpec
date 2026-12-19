@@ -34,6 +34,8 @@ def exposure_flexure(data, waveair, *, required, **options):
 
 def wavelength_accepted(record):
     """Recheck the evidence for the explicitly recorded wavelength policy."""
+    if record.get('counts_only') and not _red_agreement(record, record.get('shift_angstrom', np.nan)):
+        return False
     if record.get('validation_policy')=='full-spectrum':
         from .sky_comparison import quality_passed,validation_warnings,covered_validation_warnings
         before=record.get('full_sky',{});after=record.get('corrected_full_sky',{})
@@ -193,3 +195,27 @@ def _measure_three_lines(data,waveair, *, slit_width_pixels=None, good_pixels=No
                       held_out_6363_pass=True,policy='isolated 5577/6300 fits and held-out 6363 validation',
                       spatial_estimator='3-sigma clipped mean of all interior columns',
                       spatial_samples=int(len(columns)))
+
+
+def _red_agreement(record, shift):
+    consistency = record.get('band_consistency', {})
+    bands = consistency.get('bands', [])
+    return (consistency.get('status') == 'consistent' and len(bands) == 2
+            and all(row.get('status') == 'measured'
+                    and abs(row.get('shift_angstrom', np.nan) - shift) <= 3.
+                    for row in [record.get('correlation', {}), *bands])
+            and abs(bands[0]['shift_angstrom'] - bands[1]['shift_angstrom']) <= 3.)
+
+
+def red_counts_flexure(data, waveair, good, diagnostic):
+    """Require the covered sky fit and both disjoint red checks for Gr16 review counts."""
+    try:
+        shift, fit = exposure_flexure(data, waveair, required=True, good_pixels=good,
+                                       validation_policy='full-spectrum')
+    except SkyValidationError as exc:
+        return 0., dict(diagnostic, validation_error=str(exc), attempted_sky=exc.diagnostics)
+    if not wavelength_accepted(fit) or not _red_agreement(diagnostic, shift):
+        return 0., dict(diagnostic, validation_error='Red sky estimates do not corroborate the full fit',
+                        attempted_sky=fit)
+    return shift, dict(fit, review_file=diagnostic['review_file'], correlation=diagnostic['correlation'],
+                       band_consistency=diagnostic['band_consistency'], counts_only=True)

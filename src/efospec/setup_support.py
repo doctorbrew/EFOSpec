@@ -54,7 +54,7 @@ def setup_support(setup):
     if red:
         development.extend([
             'Nightly processing retains native Gr16/OG530 review counts with propagated variance; these are not accepted science products.',
-            'Validate red-sky flexure with held-out features; 5577 A is outside Gr16 coverage. Existing correlation is diagnostic only.',
+            'Validate red-sky flexure with held-out features; 5577 A is outside Gr16 coverage. A passing sky fit can shift review counts only.',
             'Register the observed standard against a physical flux reference and validate an OG530 response.',
             'Measure red fringing and define supported wavelength/telluric masks.',
         ])

@@ -61,8 +61,8 @@ two-sided background gate remain unchanged.
 - Extract and retain counts before selecting a response. Optical flux uses only
   a successful response with the identical setup and passing science wavelength
   checks. Gr16 counts and standard-response diagnostics remain available while
-  independent red-wavelength/flexure validation is pending; no red shift or flux
-  correction is silently accepted.
+  independent red-wavelength validation is pending. A passing
+  [red sky fit](sky-correlation-qc.md#nightly-gr16-review-counts) shifts review counts only.
 - Optical standards attempt the independent sky check; failed checks retain
   arc-only wavelengths and their measured failure reasons. Their wavelength status, observed
   raw exposure/hash, physical reference, response/hash and extinction/hash follow

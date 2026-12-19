@@ -17,6 +17,7 @@ from .native_reduction import prepare
 from .filtered_reduction import export_counts, fit_standard_response
 from .products import PreparedExposure, export_spectrum
 from .setup_support import nightly_route
+from .wavelength_review import attach_review
 
 SETUP_KEYS = ('grism', 'filter', 'slit', 'binx', 'biny', 'readout')
 
@@ -163,7 +164,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
             run['automatic_recoveries'].append(dict(raw=frame['path'], object=frame['metadata']['OBJECT'], **recovery))
         return prepared
 
-    def deliver(frame, prepared, chosen):
+    def deliver(frame, prepared, chosen, directory):
         response = dict(chosen['fit']['response'],
             selection='nearest successful same-night response; exact grism/filter/slit/binning/readout',
             setup=chosen['frame']['setup'], night=night,
@@ -193,6 +194,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         row = export_spectrum(context, prepared['engine'], 'primary', output, basename)
         if row['valid_flux_fraction'] <= 0:
             raise ValueError('response and extraction have no supported flux bins')
+        attach_review(row, directory)
         run['results'].append(row)
 
     review_root = output/'wavelength-review'
@@ -231,6 +233,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     if standard:
                         fitted.append(standard)
                         run['standards'].append(standard)
+                    attach_review(result, directory)
                     run['results'].append(result)
                     state.update(stage='flux_export', status='flux_calibrated_experimental')
                     continue
@@ -267,7 +270,9 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     counts['pending_checks'].append('Exposure-specific wavelength/flexure validation: '+wavelength_error)
                     run['errors'][-1]['counts_review']=counts['product']
                 if route == 'red':
-                    counts['pending_checks'].append('Gr16 red-wavelength/flexure validation with independent held-out sky features; no correction applied.')
+                    applied = prepared['sky'].get('applied_shift_angstrom')
+                    message = 'no correction applied' if applied is None else f'{applied:+.2f} Å applied to review counts only'
+                    counts['pending_checks'].append(f'Gr16 independent red sky validation pending ({message}).')
                     consistency = prepared['sky'].get('band_consistency', {})
                     counts['pending_checks'].append('Red sky disjoint-band check: '+consistency.get('status','unavailable')+'.')
                 if frame['role']=='standard_candidate':
@@ -294,7 +299,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                 if counts['pending_checks']:
                     continue
                 stage = 'flux_export'
-                deliver(frame, prepared, chosen)
+                deliver(frame, prepared, chosen, directory)
                 state.update(stage='flux_export', status='flux_calibrated_experimental')
                 workflow_event('exposure_step', step='Flux export', detail='experimental')
             except Exception as exc:
@@ -312,6 +317,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                     state['pending_checks']=list(counts['pending_checks'])
                     if counts['pending_checks']:
                         counts['delivery_status']='Counts extracted; flux calibration pending'
+                        attach_review(counts, directory)
                         run['review_counts'].append(counts)
                     save_json(directory/'extraction.json', counts)
                 save_json(output/'run.json', run)

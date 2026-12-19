@@ -62,6 +62,28 @@ class EpochPage:
                 '.log':'text/plain', '.pdf':'application/pdf', '.html':'text/html'}.get(path.suffix, 'application/octet-stream')
         return f'<a download="{_text(filename or path.name)}" href="{self.data(path, mime)}">{_text(label)}</a>'
 
+    def wavelength_summary(self, row, product):
+        from .wavelength_review import verified_files
+        check = row.get('oxygen_review')
+        if not check:
+            return ''
+        sky = row.get('sky_flexure', {}).get('applied_shift_angstrom')
+        fields = ['Sky unshifted' if sky is None else f'Sky applied {sky:+.2f} Å']
+        for band in check['bands']:
+            label = 'O₂ '+band['band'][-1]
+            if 'delta_angstrom' in band:
+                fields.append(f"{label} residual {band['delta_angstrom']:+.2f} ± {band['sigma_angstrom']:.2f} Å")
+            else:
+                fields.append(label+' unavailable')
+        if not check['bands']:
+            fields.append('O₂ unavailable')
+        prefix = Path(product).stem
+        for path, _ in verified_files(row, product):
+            label = ('O₂ measurements' if path.suffix == '.json' else
+                     f"Trial only {check['trial']['delta_angstrom']:+.2f} Å (FITS)")
+            fields.append(self.download(path, label, filename=prefix+'_'+path.name))
+        return '<p class="caption">'+' · '.join(fields)+'</p>'
+
     def figure(self, path, title, *, full_width=False, aspect_ratio=None):
         if not path or not path.is_file():
             return self.empty_figure(title,'figure unavailable')
@@ -227,7 +249,7 @@ class EpochPage:
             section_order.append(source_order(result))
             sections.append(f'<article class="exposure" {plot_attrs(result.get("object", "Unknown"), "extraction")} id="{_text(id_prefix)}-{i}"><h3>{_text(title)}</h3>'
                 f'<p class="caption">{downloads}</p>'
-                +notice+log+telluric_notice+
+                +self.wavelength_summary(result, product)+notice+log+telluric_notice+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
                 f'<div class="plots">{"".join(cards)}</div>'+self.lightcurve(result.get("object", ""))+'</article>')
         for i, result in numbered('review_counts'):
@@ -248,6 +270,7 @@ class EpochPage:
                 + ('<details class="qc-unvalidated"><summary>Pending checks</summary><ul>'
                    + ''.join('<li class="qc-status-bad">'+_text(check)+'</li>' for check in pending)+'</ul></details>' if pending else '')
                 +(self.failure_notice(run_dir,handoff) if handoff else '')
+                +self.wavelength_summary(result, Path(result['product']))
                 +'<p>'+links+'</p><div class="plots">'+''.join(self.figure(plots/(kind+'.png'),title+' / '+kind)
                     for kind in ('counts','traces','profiles'))+'</div>'+self.lightcurve(result.get('object',''))+'</article>')
         for group in ('errors', 'skipped'):

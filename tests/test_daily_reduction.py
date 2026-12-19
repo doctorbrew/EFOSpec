@@ -156,6 +156,7 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
     assert len(run['standards'])==1 and len(run['results'])==2
     result=next(r for r in run['results'] if r['role']=='science')
     assert result['sky_flexure']['held_out_6363_pass']
+    assert 'oxygen_review' in result and 'trial' not in result['oxygen_review']
     assert result['processing']['bias'] and result['processing']['flat']
     assert result['sensitivity']['standard_raw']==str(standard)
     assert result['sensitivity']['night']=='2024-11-14'
@@ -200,6 +201,10 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
         assert replay['execution_status']=='complete',replay['errors']
         after=next(r for r in replay['results'] if r['role']=='science')
         assert after['sensitivity']['standard_raw']==str(standard)
+        assert 'oxygen_review' in after
+        if 'path' in after['oxygen_review']:
+            assert Path(after['oxygen_review']['path']).is_relative_to(tmp_path/mode)
+
         with fits.open(result['product']) as a, fits.open(after['product']) as b:
             for name in (0,'VALID','CALIBRATION_FLAGS'):
                 np.testing.assert_array_equal(a[name].data,b[name].data)
@@ -251,6 +256,7 @@ def test_failed_science_wavelengths_retain_only_explicit_review_counts(synthetic
     assert all(r['role']=='standard_candidate' for r in run['results'])
     counts=run['review_counts'][0]
     assert not counts['flux_calibrated'] and not counts['science_validated']
+    assert 'trial' not in counts['oxygen_review']
     assert counts['sky_flexure']['shift_angstrom']==0.
     assert counts['sky_flexure']['held_out_6363_pass'] is False
     with fits.open(counts['product']) as hdus:
