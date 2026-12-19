@@ -116,7 +116,8 @@ def catalogue_qc(page, run, retained=()):
         content += _table(['Source','Query status','Sources in Search Cone (30″)','Best-match redshift'],status)
         selection=field.get('candidate_selection')
         if selection:
-            content += '<p class="caption">Showing '+str(selection['selected'])+' of '+str(selection['available'])+' nearest NED candidates · SDSS disabled.</p>'
+            content += ('<p class="caption">Nearest NED galaxies · '+str(selection['selected'])+' of '
+                        +str(selection['available'])+' candidates · maximum 10 · SDSS disabled.</p>')
         if field['status'] == 'failed':
             log = Path(field.get('display_parent_record',{}).get('path',page.root/current['fields'][field['raw']]['path']))
             download = page.download(log.parent/'astrometry/solve.log', 'Astrometry log')
