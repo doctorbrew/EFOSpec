@@ -66,7 +66,6 @@ def execute_plan(plan, current, work):
     from .night_records import collect
     from .nightly import run_epoch
     from .nightly_host import run_host_review
-    from .epoch_report import build_epoch_page
     expected = plan_rerun(current, step=plan['step'], exposure=plan['exposure'],
                           calibration=plan['calibration'])
     if expected != plan:
@@ -87,7 +86,6 @@ def execute_plan(plan, current, work):
         state = run_epoch(night, project_root=work, skip_lightcurves=True,
                           flat_selection=options, worker=True)
         revision = Path(state['output_dir'])
-    build_epoch_page(night, work, worker=True)
     view, files = collect(revision, revision.name)
     view['review'] = plan['review']
     for job, outcome in list(view['outcomes'].items()):

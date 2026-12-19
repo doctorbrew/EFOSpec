@@ -820,7 +820,14 @@ def reduction_summary(run, manuals=(), rescue=None):
     return ' · '.join(parts)
 
 
-def build_epoch_page(night, project_root='.', *, revision_dir=None):
+def render_night(record, files):
+    """Render the verified selection once, before committing any observer files."""
+    from .night_records import verify
+    verify(record, files)
+    return build_epoch_page(record['night'], record['worker'], worker=record)
+
+
+def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None):
     """Rebuild presentation only; saved science products and recipes stay unchanged."""
     if date.fromisoformat(night).isoformat() != night:
         raise ValueError('observing date must be YYYY-MM-DD')
@@ -848,6 +855,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
             raise ValueError('review revision must belong to this observing night')
         destination=revision/'index.html'
     state = page.read(revision/'night.json')
+    if worker and revision.name != worker['revision']:
+        raise ValueError('Worker selection changed before rendering')
     if state.get('night') != night:
         raise ValueError('workflow belongs to a different observing date')
     run = page.read(revision/'reduction/run.json')
@@ -994,6 +1003,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     summary_run=dict(run, **{key: run.get(key,[])+[row for _,saved in retained for row in saved.get(key,[])]
                             for key in ('results','review_counts','errors','skipped')})
     stats = reduction_summary(summary_run, manuals, rescue)
+    if worker:
+        stats += '<br>Reduced '+_text(worker['reduced_utc'])+' · Log '+_text(worker['generated_utc'])
+        page.warnings.extend(worker.get('warnings', []))
     warning = '<p class="note">'+_text('; '.join(page.warnings))+'</p>' if page.warnings else ''
     scope = ('<p class="caption">Processed in this revision: '+_text(', '.join(state['targets']))
              +'. Unchanged earlier spectra remain in this log.</p>') if state.get('targets') else ''
@@ -1010,6 +1022,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
 {warning}{sections}</div><footer>EFOSpec · {night}</footer></main>
 <dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog><script>{SCRIPT}</script><script>{asset('js')}</script></body></html>'''
     from .report_assets import write_report_bundle
+    if worker:
+        save_report_products(page, revision, sharing_groups)
+        worker.update(embedded_figures=page.images, warnings=page.warnings)
+        return html.encode('utf-8')
     bundle=write_report_bundle(destination,html)
     save_report_products(page,revision,[*reversed(manuals),*([(rescue_path,rescue)] if rescue else []),
                                       (revision/'reduction',run),*retained])

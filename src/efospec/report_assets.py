@@ -49,6 +49,23 @@ document.addEventListener('click', function(event) {
 '''
 
 
+def report_names(utc, taken):
+    """Allocate both names without consulting local time or file mtimes."""
+    if utc.tzinfo is None:
+        raise ValueError('A timezone-aware report time is required')
+    utc = utc.astimezone(timezone.utc)
+    while True:
+        seconds = utc.strftime('%Y-%m-%dT%H-%M-%S')
+        stamp = seconds + utc.strftime('.%f')
+        visible = 'NightlyLog_'+seconds+'.html'
+        if visible in taken:
+            visible = 'NightlyLog_'+stamp+'.html'
+        archive = 'NightlyLog-'+stamp+'Z.html'
+        if visible not in taken and archive not in taken:
+            return visible, archive
+        utc += timedelta(microseconds=1)
+
+
 def write_timestamped_report(destination, html):
     """Save an immutable UTC-named copy, including identical regenerations."""
     destination = Path(destination)
