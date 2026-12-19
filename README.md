@@ -47,7 +47,7 @@ efospec download 2024-11-14 --with-calibrations
 python scripts/01_log_epoch.py 2024-11-14
 python scripts/02_reduce_epoch.py 2024-11-14
 python scripts/03_report_epoch.py 2024-11-14
-efospec gui runs/2024-11-14/efospec
+efospec gui runs/2024-11-14
 ```
 
 ESO access uses `ESO_USERNAME` and `ESO_PASSWORD`, or `ESO_TOKEN`.
@@ -88,14 +88,16 @@ These are separate, flagged provisional revisions; nightly coverage remains
 strict. The [detector-gain correction](docs/science/detector-gain.md) applies to
 fresh processing and requires rebuilding incompatible old masters/responses.
 
-Open `runs/2024-11-14/efospec/index.html`; share `index-portable.html` from the same
-folder as a standalone report. GUI edits create new revisions; publishing them
+For a fresh date, open or copy `runs/DATE/NightlyLog_*.html`. See the
+[folder map and step reruns](docs/guides/epoch-workflow.md#new-night-folders).
+For an existing historical reduction, open `runs/2024-11-14/efospec/index.html`
+and share its sibling `index-portable.html`. GUI edits create new revisions. Publishing them
 to the nightly report requires the [reviewed-geometry workflow](docs/guides/epoch-workflow.md#gui-revisions-and-nightly-publication).
 
 Optional nearby-light comparison: `efospec nearby-light DATE --run RUN --target OBJECT --offset PIXELS`.
 Saves a separate diagnostic revision; never runs automatically. [Usage](docs/guides/nearby-light.md).
 
-## Restart a corrupt PypeIt reduction
+## Restart a historical PypeIt reduction
 
 From the EFOSpec directory with `conda activate efospec`, stop pipeline jobs and
 close desktop reduction workers, then run:
@@ -126,7 +128,8 @@ ASCII, metadata and optional related files. Packaging does not upload data.
 | Location | Contents |
 | --- | --- |
 | `data/DATE/` | Original inputs |
-| `runs/DATE/efospec/` | PypeIt reductions, calibrations, QA, logs and HTML |
+| `runs/DATE/` | Current log, five science folders, QC and history for new dates |
+| `runs/DATE/efospec/` | Historical PypeIt reductions, calibrations, QA, logs and HTML |
 | `runs/DATE/pyraf/` | IRAF working copies, products, lists and logs |
 | `runs/development/` | Temporary build/test staging, created only when needed |
 | `runs/publication/` | Temporary publishing copies, created only when needed |

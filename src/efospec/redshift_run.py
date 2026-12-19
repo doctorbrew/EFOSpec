@@ -160,6 +160,17 @@ def measure_night(night,output,*,project_root='.',rescue=None,raw_names=None,cac
         parent_run_sha256={str(p/'run.json'):sha256(p/'run.json') for p,_ in runs},source_sha256=snapshot_sources(output),
         superseded_science=superseded,
         limitations=['Automatic line-system candidates, not confirmed hosts.','No NED prior enters spectral fitting.','Formal errors exclude wavelength, background and resampling systematics.','Search covers -0.003 <= z <= 1 and optical emission lines; absorption-only galaxies may have no estimate.'])
+    if raw_names is not None:
+        manifest['raw_names'] = sorted(raw_names)
+        pointer = root/'QC/redshift-current.json'
+        if pointer.is_file():
+            previous = json.loads(pointer.read_text())
+            prior = (root/previous['path']).resolve()
+            if not evidence_inside_night(prior,root) or previous['sha256'] != sha256(prior):
+                raise ValueError('Previous host evidence changed')
+            saved = json.loads(prior.read_text())
+            if saved['night']==night and file_hashes_match(saved['parent_run_sha256'],manifest['parent_run_sha256']):
+                manifest['previous'] = previous
     save_json(output/'redshifts.json',manifest)
     for folder,result in selected:
         if raw_names is not None and Path(result['raw']).name not in raw_names:

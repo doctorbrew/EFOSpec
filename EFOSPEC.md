@@ -1,5 +1,10 @@
 # EFOSpec operating notes
 
+For new dates, open `runs/DATE/NightlyLog_*.html`. See
+[new night folders](docs/guides/epoch-workflow.md#new-night-folders) for
+step reruns and history. Paths containing `efospec/` below refer to
+historical reductions or explicit low-level commands.
+
 - **Install:** [compact README](README.md).
 - **Science:** [engine boundaries](docs/science/pipeline-stages.md).
 - **Design:** [pipeline design](docs/science/pipeline-stages.md).

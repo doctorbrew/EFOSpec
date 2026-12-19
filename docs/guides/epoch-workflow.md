@@ -15,6 +15,37 @@ efospec night 2026-10-28
 python scripts/reduce_epoch.py 2026-10-28
 ```
 
+## New night folders
+
+- Run `efospec night DATE` for one night. The default retries missing or unsuccessful work. Use `--target OBJECT` to narrow the selection or `--rerun-all` to process every selected exposure again.
+- Open or copy `runs/DATE/NightlyLog_*.html`. The filename gives the UTC build time. The header also gives the reduction time. A partial run keeps its warnings and returns exit code 1. Check failed stages and logs on exit code 2.
+- Look in `extraction/` for spectrum, trace and profile plots and eligible spectra. Provisional and counts-only files stay in `QC/diagnostics/` with individual downloads in the report. An empty FITS selection can be expected when all spectra are provisional. Review [delivery requirements](wiserep-delivery.md) separately.
+- Use `wavelength_calib/` for arcs and sky checks, `flux_calib/` for responses, `host_search_2Dspec/` for host evidence and `acquisition_NEDCrossmatch/` for field and catalogue matches.
+- `QC/` also holds calibrations, PypeIt arrays, recipes, logs and metadata. Keep the private `runs/development/engine-DATE/` workspace. The native engine needs its original paths for replay and report updates.
+- Open `history/CHANGELOG.md` for earlier standalone logs. Each UTC folder includes an inventory. Superseded files move into the replacing generation's `superseded/` directory. Resolve saved inventory entries by checksum with `efospec.night_records.resolve_artifact`.
+- After separate log and reduce stages, finish with the report stage. While `QC/metadata/pending.json` exists the selection is unsettled. Keep interrupted work for review. Legacy cleanup refuses flat nights.
+
+### Repeat one step
+
+Use the raw basename including the extension. Read the affected exposures and
+review flags before applying the returned digest. A changed parent invalidates it.
+
+```sh
+efospec rerun DATE --step extraction --exposure RAW_BASENAME
+efospec rerun DATE --step extraction --exposure RAW_BASENAME --apply DIGEST
+efospec rerun DATE --step flux --calibration STANDARD_RAW_BASENAME
+efospec night DATE --stage report
+```
+
+Other steps are `wavelength`, `flux`, `host`, `acquisition` and `report`.
+A report refresh uses saved data. For an isolated compatibility copy with
+`index.html`, use `efospec.report_assets.export_compat(layout, destination)`
+with `layout = efospec.night_layout.resolve_night(project, night)` and a new
+directory under `runs/publication/`. No upload is performed.
+
+Existing dates with `efospec/` keep their original commands and paths.
+The dated examples below refer to those historical reductions.
+
 ### Daily spectrum collage
 
 Every full nightly report rebuild also composes one dated spectrum collage from
@@ -645,13 +676,12 @@ hash checks. Raw data and the preserved legacy checkout were outside deletion sc
 
 ## Output layout
 
-New EFOSpec results and HTML live below `runs/DATE/efospec/`; IRAF attempts live
+On historical nights EFOSpec results and HTML live below `runs/DATE/efospec/`; IRAF attempts live
 below `runs/DATE/pyraf/iraf-full-NN/`. Raw archives remain in `data/DATE/`.
 The EFOSpec current pointer is `runs/DATE/efospec/nightly/current.json`, and the
-main report is `runs/DATE/efospec/index.html`. Start a new `log`/`all` invocation
-to use this layout. The former `efosc/` output folders were renamed to
+main report is `runs/DATE/efospec/index.html`. The former `efosc/` output folders were renamed to
 `efospec/`; read-only compatibility links at `efosc/` preserve saved absolute
-paths and historical links. New work must use `efospec/`. Product files,
+paths and historical links. Product files,
 manifests and aperture databases are unchanged. Keep those compatibility
 links while saved revisions reference them; do not move individual products.
 

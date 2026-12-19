@@ -20,6 +20,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | --- | --- |
 | Install and reduce an observing date | [README](../README.md) |
 | Find CLI options | [Command reference](../EFOSPEC.md) |
+| Find the current log, repeat one step or retrieve an earlier version | [New night folders](guides/epoch-workflow.md#new-night-folders) |
 | Download, reduce, publish and locate nightly outputs | [Epoch workflow](guides/epoch-workflow.md) |
 | Finish a spectrum, apply provisional flux and keep earlier spectra in the nightly HTML | [Reduction cookbook](guides/reduction-cookbook.md) |
 | View or download all nightly spectra in one collage | [Daily spectrum collage](guides/epoch-workflow.md#daily-spectrum-collage) |

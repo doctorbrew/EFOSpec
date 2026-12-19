@@ -23,8 +23,9 @@ def _current(layout):
 
 def _worker(project, work):
     data = project/'data'
-    if not data.is_dir():
-        raise ValueError('Missing raw data directory')
+    night = work.name.removeprefix('engine-')
+    if not (data/night).is_dir():
+        raise ValueError(f'{night}: raw directory missing: {data/night}')
     mirror = work/'data'
     if not mirror.exists() and not mirror.is_symlink():
         mirror.symlink_to(data,target_is_directory=True)
@@ -40,6 +41,14 @@ def finish(layout, work, state, *, action='reduce', selection=None, affected=Non
     prior = _current(layout)
     now = datetime.now(timezone.utc)
     generation = now.strftime('%Y-%m-%dT%H-%M-%S.%fZ')
+    manifest = revision/'reduction/run.json'
+    if state['status']=='failed' and not manifest.exists():
+        plan = read(revision/'incremental-plan.json')
+        frames = {f['path']:f for f in read(revision/'observing-log.json')['frames']}
+        error = state['stages']['reduce'].get('error','Reduction worker failed')
+        errors = [dict(path=row['raw'],object=frames[row['raw']]['metadata']['OBJECT'],
+                       code='worker_failed',error=error) for row in plan['process']]
+        atomic(manifest,encode(dict(execution_status='failed',errors=errors,results=[],skipped=[])))
     if selection is None:
         selection = collect(revision,generation)
     record, files = selection
@@ -107,7 +116,8 @@ def rerun(project, night, *, step, exposure=None, calibration=None, apply=None):
     def preview():
         if layout.mode != 'flat' or safe_path(layout.date_root,PENDING).exists():
             raise ValueError('A settled flat night is required')
-        current = _current(layout)
+        from .night_records import selected_night
+        current = selected_night(layout)
         return current, plan_rerun(current,step=step,exposure=exposure,calibration=calibration)
     if apply is None:
         return preview()[1]

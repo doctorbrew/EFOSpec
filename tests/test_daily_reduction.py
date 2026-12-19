@@ -148,7 +148,10 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
         return guarded
     monkeypatch.setattr(builtins,'open',guard(builtins.open))
     monkeypatch.setattr(io,'open',guard(io.open))
-    run=reduce_daily(root,tmp_path/'daily',night='2024-11-14',targets=['SyntheticSN'])
+    revision=tmp_path/'nightly/r1'
+    revision.mkdir(parents=True)
+    daily=revision/'reduction'
+    run=reduce_daily(root,daily,night='2024-11-14',targets=['SyntheticSN'])
     assert run['execution_status']=='complete', run['errors']
     assert len(run['standards'])==1 and len(run['results'])==2
     result=next(r for r in run['results'] if r['role']=='science')
@@ -169,7 +172,42 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
         assert np.all(np.isfinite(h[0].data[3,0,good]) & (h[0].data[3,0,good]>0))
     assert not run['held_out'] and not run['independent_flux_validation']
     with pytest.raises(FileExistsError):
-        reduce_daily(root,tmp_path/'daily',night='2024-11-14',targets=['SyntheticSN'])
+        reduce_daily(root,daily,night='2024-11-14',targets=['SyntheticSN'])
+
+    # Exercise both a single response application and a shared refit on these photons.
+    from efospec.night_records import collect, read
+    from efospec.rerun_plan import plan_rerun
+    from efospec.rerun_steps import selection
+    from efospec.incremental import plan_reduction
+    import json
+    from shutil import copyfile
+    copyfile(daily/'inputs.json',revision/'observing-log.json')
+    (revision/'night.json').write_text(json.dumps(dict(night=run['night'])))
+    current,files=collect(revision,'original')
+    assert current['deliverable']==[]
+    assert any(p.startswith('flux_calib/') for p in files)
+    frames=read(daily/'inputs.json')['frames']
+    inputs={p:sha256(p) for p in files.values()}
+    for mode,kwargs in [('local',dict(exposure=science.name)),('shared',dict(calibration=standard.name))]:
+        request=plan_rerun(current,step='flux',**kwargs)
+        scope=selection(request,current)
+        assert len(scope['reapply'])==(1 if mode=='local' else 2)
+        plan=plan_reduction(dict(night=run['night'],flat_selection=scope,
+                                 flux_calibration='same-night'),revision,frames)
+        path=revision/(mode+'.json')
+        path.write_text(json.dumps(plan))
+        replay=reduce_daily(root,tmp_path/mode,night=run['night'],incremental_plan=path)
+        assert replay['execution_status']=='complete',replay['errors']
+        after=next(r for r in replay['results'] if r['role']=='science')
+        assert after['sensitivity']['standard_raw']==str(standard)
+        with fits.open(result['product']) as a, fits.open(after['product']) as b:
+            for name in (0,'VALID','CALIBRATION_FLAGS'):
+                np.testing.assert_array_equal(a[name].data,b[name].data)
+            assert a[0].header['CRVAL1']==b[0].header['CRVAL1']
+        assert all(sha256(p)==digest for p,digest in inputs.items())
+    Path(result['images']).write_bytes(b'changed')
+    with pytest.raises(ValueError,match='native extraction'):
+        selection(request,current)
 
 
 def test_failed_standard_prevents_science_export_without_archive_fallback(

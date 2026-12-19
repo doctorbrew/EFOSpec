@@ -8,7 +8,7 @@
 
 **Tech stack** — Dedicated EFOSpec Python 3.11 environment, PypeIt 3.0.0, Astropy, PySide6, pytest, pytest-qt and offline Playwright. Standard-library JSON, file locking and filesystem operations suffice.
 
-**Spec** — [Approved nightly output design](nightly-output-design.md). Read it alongside the [current workflow](../guides/epoch-workflow.md). This is planned work. Current commands and paths remain in effect.
+**Spec** — [Approved nightly output design](nightly-output-design.md). Read it alongside the [current workflow](../guides/epoch-workflow.md). The [epoch workflow](../guides/epoch-workflow.md#new-night-folders) documents the implemented commands.
 
 ## Global constraints
 
@@ -47,7 +47,7 @@ Use `Path` for filesystem locations. In these signatures `Record` means a JSON-c
 
 **Interfaces** — `resolve_night(project: Path, night: str) -> NightLayout`, with fields `date_root: Path`, `mode: str`, `current: Path | None`. Produce `latest_log(layout: NightLayout) -> Path`.
 
-- [ ] Write the following tests with temporary date directories. Give the legacy fixture a real `efospec/nightly/current.json` and a date-root QC shortcut. Also test a broken symlink, an invalid date, mixed markers and a pointer escaping the date.
+- [x] Write the following tests with temporary date directories. Give the legacy fixture a real `efospec/nightly/current.json` and a date-root QC shortcut. Also test a broken symlink, an invalid date, mixed markers and a pointer escaping the date.
 
 ```python
 def test_layout_preserves_legacy(legacy):
@@ -60,10 +60,10 @@ def test_new_is_read_only(tmp_path):
     assert layout.mode == "new" and not layout.date_root.exists()
 ```
 
-- [ ] Run `python -m pytest -q tests/test_night_layout.py`. Expect a missing module.
-- [ ] Implement the resolver. A valid `QC/metadata/current.json` selects `flat`. A validated `QC/metadata/pending.json` alone identifies an unfinished flat first run. Resume that attempt or require recovery before reading. Check for legacy markers **before** traversing links. Reserve `new` for an unused date or one containing only independent `pyraf/`. Reject ambiguous mixed trees and unsafe destinations. A valid legacy selection stays legacy. Validate the date, relative report path and checksum on read.
-- [ ] Run `python -m pytest -q tests/test_{night_layout,paths,run_paths,desktop_session}.py`. Expect all tests to pass without creating any observer files.
-- [ ] Commit `Resolve flat and historical observing nights safely`.
+- [x] Run `python -m pytest -q tests/test_night_layout.py`. Expect a missing module.
+- [x] Implement the resolver. A valid `QC/metadata/current.json` selects `flat`. A validated `QC/metadata/pending.json` alone identifies an unfinished flat first run. Resume that attempt or require recovery before reading. Check for legacy markers **before** traversing links. Reserve `new` for an unused date or one containing only independent `pyraf/`. Reject ambiguous mixed trees and unsafe destinations. A valid legacy selection stays legacy. Validate the date, relative report path and checksum on read.
+- [x] Run `python -m pytest -q tests/test_{night_layout,paths,run_paths,desktop_session}.py`. Expect all tests to pass without creating any observer files.
+- [x] Commit `Resolve flat and historical observing nights safely`.
 
 ### Task 2 — Catalogue one generation and map flat filenames
 
@@ -85,11 +85,11 @@ def test_bulk_selection(revision):
     verify(record, files)
 ```
 
-- [ ] Run `python -m pytest -q tests/test_night_records.py`. Expect a missing collector.
-- [ ] Implement schema version 1. Record night, generation, parent, reduction and report UTC times, `outcomes` and `artifacts` keyed by job ID, and the `deliverable` job IDs. Each artifact group carries its role, raw name and SHA-256, setup, source ID, recipe, settings, software version, producing revision, parent keys and digests, calibration associations, status, warnings and files keyed by original name with relative paths and digests. Separate identity from display name. Keep one stable exposure sequence across reruns and late arrivals.
-- [ ] Map the five science folders and six QC categories exactly as in the spec. Reuse existing product eligibility checks. Keep incomplete, provisional and counts-only products in `QC/diagnostics/`. Qualify repeated internal filenames with exposure and setup. Resolve paths through the record, never by newest modification time. Fail on unclassified required files or broken links. Reconstruct only the worker paths required for replay from verified files, preserving original path strings in saved records.
-- [ ] Run `python -m pytest -q tests/test_{night_records,run_paths,retained_reductions}.py`. Expect both versions to resolve their own bytes after another generation is saved.
-- [ ] Commit `Record exposure dependencies and flatten nightly products`.
+- [x] Run `python -m pytest -q tests/test_night_records.py`. Expect a missing collector.
+- [x] Implement schema version 1. Record night, generation, parent, reduction and report UTC times, `outcomes` and `artifacts` keyed by job ID, and the `deliverable` job IDs. Each artifact group carries its role, raw name and SHA-256, setup, source ID, recipe, settings, software version, producing revision, parent keys and digests, calibration associations, status, warnings and files keyed by original name with relative paths and digests. Separate identity from display name. Keep one stable exposure sequence across reruns and late arrivals.
+- [x] Map the five science folders and six QC categories exactly as in the spec. Reuse existing product eligibility checks. Keep incomplete, provisional and counts-only products in `QC/diagnostics/`. Qualify repeated internal filenames with exposure and setup. Resolve paths through the record, never by newest modification time. Fail on unclassified required files or broken links. Reconstruct only the worker paths required for replay from verified files, preserving original path strings in saved records.
+- [x] Run `python -m pytest -q tests/test_{night_records,run_paths,retained_reductions}.py`. Expect both versions to resolve their own bytes after another generation is saved.
+- [x] Commit `Record exposure dependencies and flatten nightly products`.
 
 ### Task 3 — Plan selective reruns without executing them
 
@@ -109,10 +109,10 @@ def test_shared_response_scope(linked):
     assert "host/B" in shared["retain"] and "classification/A" in shared["review"]
 ```
 
-- [ ] Run `python -m pytest -q tests/test_rerun_plan.py`. Expect missing planner.
-- [ ] Walk the reverse dependency links in stable topological order. Resolve only selected raw IDs for targeted work, retaining other response versions. Follow every consumer of an explicitly replaced shared calibration. Include an automatic child only when a consumed input changes. Treat the displayed plan as the maximum scope and prune unchanged outputs during execution. Block cycles and uncertain associations. Flag manual decisions and external fits for review. A `report` request has no science jobs.
-- [ ] Run `python -m pytest -q tests/test_{rerun_plan,incremental,retained_reductions}.py`. Expect no changes in ordinary late-exposure selection, successful product reuse or reviewed recipe precedence.
-- [ ] Commit `Plan reruns from recorded exposure and calibration dependencies`.
+- [x] Run `python -m pytest -q tests/test_rerun_plan.py`. Expect missing planner.
+- [x] Walk the reverse dependency links in stable topological order. Resolve only selected raw IDs for targeted work, retaining other response versions. Follow every consumer of an explicitly replaced shared calibration. Include an automatic child only when a consumed input changes. Treat the displayed plan as the maximum scope and prune unchanged outputs during execution. Block cycles and uncertain associations. Flag manual decisions and external fits for review. A `report` request has no science jobs.
+- [x] Run `python -m pytest -q tests/test_{rerun_plan,incremental,retained_reductions}.py`. Expect no changes in ordinary late-exposure selection, successful product reuse or reviewed recipe precedence.
+- [x] Commit `Plan reruns from recorded exposure and calibration dependencies`.
 
 ### Task 4 — Execute affected steps and classify outcomes
 
@@ -130,11 +130,11 @@ def test_new_failure_blocks_delivery(previous, failed_extraction):
     assert view["artifacts"]["flux/B"] == previous["artifacts"]["flux/B"]
 ```
 
-- [ ] Run `python -m pytest -q tests/test_rerun_steps.py`. Expect missing executor.
-- [ ] Recheck parent and input digests before running. Adapt the existing `prepare`, `fit_standard_response`, `select_response` and `export_spectrum` paths. Refit a changed wavelength solution before dependent sky, extraction and standard steps. For response-only changes, separate the calibration part of `products.export_spectrum` and test replay from saved counts, variance, masks, wavelength grid and gain against a fresh export. If a necessary input is unavailable, record a blocked step. Do not silently substitute a standard, relax validation or refit unrelated traces.
-- [ ] Scope host and acquisition workers by recorded raw identities. Split saved-query reuse from explicit retrieval. Preserve independent host measurements, matching redshift evidence and unchanged warnings. Withhold affected descendants of failed steps and stale external products. Do not promote reviewed trials or run classification implicitly.
-- [ ] Run `python -m pytest -q tests/test_{rerun_steps,daily_reduction,native_end_to_end,nightly_host,acquisition_catalogues,redshift_workflow,recovery_workflow}.py`. Require unchanged spectra and masks for an identical recipe, no unexpected network calls and preserved valid spectra on host failure.
-- [ ] Commit `Execute selective reduction steps and withhold stale results`.
+- [x] Run `python -m pytest -q tests/test_rerun_steps.py`. Expect missing executor.
+- [x] Recheck parent and input digests before running. Adapt the existing `prepare`, `fit_standard_response`, `select_response` and `export_spectrum` paths. Refit a changed wavelength solution before dependent sky, extraction and standard steps. For response-only changes, separate the calibration part of `products.export_spectrum` and test replay from saved counts, variance, masks, wavelength grid and gain against a fresh export. If a necessary input is unavailable, record a blocked step. Do not silently substitute a standard, relax validation or refit unrelated traces.
+- [x] Scope host and acquisition workers by recorded raw identities. Split saved-query reuse from explicit retrieval. Preserve independent host measurements, matching redshift evidence and unchanged warnings. Withhold affected descendants of failed steps and stale external products. Do not promote reviewed trials or run classification implicitly.
+- [x] Run `python -m pytest -q tests/test_{rerun_steps,daily_reduction,native_end_to_end,nightly_host,acquisition_catalogues,redshift_workflow,recovery_workflow}.py`. Require unchanged spectra and masks for an identical recipe, no unexpected network calls and preserved valid spectra on host failure.
+- [x] Commit `Execute selective reduction steps and withhold stale results`.
 
 ### Task 5 — Render one portable log per publication
 
@@ -153,11 +153,11 @@ def test_clock_names():
     assert report_names(stamp, {visible})[0].endswith("56.123456.html")
 ```
 
-- [ ] Run `python -m pytest -q tests/test_flat_report.py`. Expect missing rendering interfaces.
-- [ ] Separate rendering from writing. Use the existing portable HTML before asset relocation. Resolve selected evidence from Task 2, embed offline downloads and remove required sibling scripts. Keep the existing legacy bundle writer. Show observing date, reduction times and UTC report time separately. Generate the collage only from saved panels. Preserve provisional source cards with warnings, plus the current selection and delivery exclusions.
-- [ ] Resolve a second collision by advancing one microsecond until both names are unused. Test two reports in the same second and historical download hashes after replacement. Extend the verifier to accept a flat date folder with no sibling assets.
-- [ ] Run `python -m pytest -q tests/test_{flat_report,epoch_report,report_assets,nightly_collage,redshift_report,spectrum_download}.py`. Require zero unexpected requests and no science worker calls on refresh.
-- [ ] Commit `Render self-contained nightly snapshots from selected results`.
+- [x] Run `python -m pytest -q tests/test_flat_report.py`. Expect missing rendering interfaces.
+- [x] Separate rendering from writing. Use the existing portable HTML before asset relocation. Resolve selected evidence from Task 2, embed offline downloads and remove required sibling scripts. Keep the existing legacy bundle writer. Show observing date, reduction times and UTC report time separately. Generate the collage only from saved panels. Preserve provisional source cards with warnings, plus the current selection and delivery exclusions.
+- [x] Resolve a second collision by advancing one microsecond until both names are unused. Test two reports in the same second and historical download hashes after replacement. Extend the verifier to accept a flat date folder with no sibling assets.
+- [x] Run `python -m pytest -q tests/test_{flat_report,epoch_report,report_assets,nightly_collage,redshift_report,spectrum_download}.py`. Require zero unexpected requests and no science worker calls on refresh.
+- [x] Commit `Render self-contained nightly snapshots from selected results`.
 
 ### Task 6 — Publish and recover a generation
 
@@ -165,7 +165,7 @@ def test_clock_names():
 
 **Interfaces** — `night_writer(layout: NightLayout) -> ContextManager[Path]` yields an isolated work directory. `publish(layout: NightLayout, record: Record, files: Files, html: bytes) -> Path` returns the visible log. `recover(layout: NightLayout) -> str` returns `clean`, `completed`, `rolled_back` or `blocked`.
 
-- [ ] Test simultaneous writers, mismatched parent, insufficient storage, interruption before and after the current pointer swap, corrupt history, and a report-only refresh. Use a temporary project and inject filesystem exceptions.
+- [x] Test simultaneous writers, mismatched parent, insufficient storage, interruption before and after the current pointer swap, corrupt history, and a report-only refresh. Use a temporary project and inject filesystem exceptions.
 
 ```python
 def test_recovery_after_interruption(interrupted_publish):
@@ -175,12 +175,12 @@ def test_recovery_after_interruption(interrupted_publish):
     assert recover(layout) == "clean"
 ```
 
-- [ ] Run `python -m pytest -q tests/test_night_publish.py`. Expect missing publisher.
-- [ ] Acquire one per-date OS lock for every writer. Stage on the same filesystem under `runs/development/`. Write an intent log with the base revision, attempt status, verified hashes, pending file changes and rollback locations before replacement. Reject destinations outside the date or through shortcuts. Keep work files until the published state is verified.
-- [ ] Store the new immutable HTML and complete file inventory under `history/<UTC>/`. Archive superseded bytes by category before replacing current copies. Resolve older inventories by digest from unchanged current files or archived versions. Append the changelog once per generation with time, action, reason, affected targets, outcome and relative snapshot link. Never hard-link mutable files to accepted history.
-- [ ] Switch files by atomic rename and replace `QC/metadata/current.json` last. Block readers during an incomplete transaction. On restart finish a verified commit or restore the previous publication. Preserve failed attempts separately and bar stale delivery until their failure state is published. Test idempotent recovery and refuse ambiguous damage. Only one visible log remains after a completed switch.
-- [ ] Run `python -m pytest -q tests/test_{night_publish,night_records,flat_report}.py`. Require identical hashes for both HTML copies and every unchanged file, working old downloads and no duplicate changelog rows.
-- [ ] Commit `Publish recoverable nightly generations with immutable history`.
+- [x] Run `python -m pytest -q tests/test_night_publish.py`. Expect missing publisher.
+- [x] Acquire one per-date OS lock for every writer. Stage on the same filesystem under `runs/development/`. Write an intent log with the base revision, attempt status, verified hashes, pending file changes and rollback locations before replacement. Reject destinations outside the date or through shortcuts. Keep work files until the published state is verified.
+- [x] Store the new immutable HTML and complete file inventory under `history/<UTC>/`. Archive superseded bytes by category before replacing current copies. Resolve older inventories by digest from unchanged current files or archived versions. Append the changelog once per generation with time, action, reason, affected targets, outcome and relative snapshot link. Never hard-link mutable files to accepted history.
+- [x] Switch files by atomic rename and replace `QC/metadata/current.json` last. Block readers during an incomplete transaction. On restart finish a verified commit or restore the previous publication. Preserve failed attempts separately and bar stale delivery until their failure state is published. Test idempotent recovery and refuse ambiguous damage. Only one visible log remains after a completed switch.
+- [x] Run `python -m pytest -q tests/test_{night_publish,night_records,flat_report}.py`. Require identical hashes for both HTML copies and every unchanged file, working old downloads and no duplicate changelog rows.
+- [x] Commit `Publish recoverable nightly generations with immutable history`.
 
 ### Task 7 — Connect one-date commands and finalise once
 
@@ -198,13 +198,13 @@ def test_preview_is_read_only(project, inventory_hashes):
     assert inventory_hashes(project) == before
 ```
 
-- [ ] Run `python -m pytest -q tests/test_flat_workflow.py`. Expect missing workflow.
-- [ ] Add `efospec rerun DATE --step extraction|wavelength|flux|host|acquisition|report`. Accept one `--exposure RAW_BASENAME` or `--calibration ID` as appropriate, neither for report. Default to a read-only preview. Explicit science reruns use `--apply DIGEST` from that preview. Recompute the digest under lock and reject a changed plan. Normal `efospec night DATE` retains incremental defaults and requires no extra interaction.
-- [ ] Resolve the layout before `progress.supervised` creates a log directory. Otherwise its existing `efospec/logs` write makes a fresh date look historical. For flat runs capture the transcript in staging, then put the final log in `QC/logs/`. Keep previews free of night writes. Test a real supervised entry point as well as direct Python calls.
+- [x] Run `python -m pytest -q tests/test_flat_workflow.py`. Expect missing workflow.
+- [x] Add `efospec rerun DATE --step extraction|wavelength|flux|host|acquisition|report`. Accept one `--exposure RAW_BASENAME` or `--calibration ID` as appropriate, neither for report. Default to a read-only preview. Explicit science reruns use `--apply DIGEST` from that preview. Recompute the digest under lock and reject a changed plan. Normal `efospec night DATE` retains incremental defaults and requires no extra interaction.
+- [x] Resolve the layout before `progress.supervised` creates a log directory. Otherwise its existing `efospec/logs` write makes a fresh date look historical. For flat runs capture the transcript in staging, then put the final log in `QC/logs/`. Keep previews free of night writes. Test a real supervised entry point as well as direct Python calls.
 - [ ] Give the outermost workflow one writer lock and one final render after transcript closure. Persist unfinished stages in `QC/metadata/pending.json` and verified working files separately from published results. Preserve `--target`, `--rerun-all`, reviewed recipes and saved coverage policy. Use the existing log, reduction and report workers with explicit workspace paths. Feed the first reduction through `collect` and later jobs through `execute_plan`. Verify and publish the candidate before releasing the workspace. Skip intermediate `_index` and post-transcript duplicate renders for flat nights only.
-- [ ] Publish settled failures and partial results once, retaining the command exit status. Keep display-only builds independent of scientific workers and live services. A missing raw file may permit viewing previously verified saved products with a warning. Never claim a fresh raw check or use an unverified input to recompute science.
-- [ ] Run `python -m pytest -q tests/test_{flat_workflow,nightly,incremental,progress,retained_reductions}.py`. Require one new log per settled run, no writes on preview and no changes to legacy CLI behavior.
-- [ ] Commit `Connect staged nightly commands and explicit rerun previews`.
+- [x] Publish settled failures and partial results once, retaining the command exit status. Keep display-only builds independent of scientific workers and live services. A missing raw file may permit viewing previously verified saved products with a warning. Never claim a fresh raw check or use an unverified input to recompute science.
+- [x] Run `python -m pytest -q tests/test_{flat_workflow,nightly,incremental,progress,retained_reductions}.py`. Require one new log per settled run, no writes on preview and no changes to legacy CLI behavior.
+- [x] Commit `Connect staged nightly commands and explicit rerun previews`.
 
 ### Task 8 — Use the same generation across tools
 
@@ -222,11 +222,11 @@ def test_compat_snapshot(flat, destination):
     assert not (flat.date_root / "index.html").exists()
 ```
 
-- [ ] Run `python -m pytest -q tests/test_night_consumers.py`. Expect missing shared reader.
-- [ ] Add a flat branch to desktop session resolution. Use the verified record to materialise a private worker view for existing path-based readers. Bind jobs and review actions to a generation. Cancellation or an unselected trial leaves the current selection unchanged. Adoption rechecks inputs and uses the same planner. Metadata edits only refresh presentation.
-- [ ] Export legacy reader inputs with their expected names and valid checksums, including the selected run and product associations needed by Spectypus. Preserve original records. Resolve returned classifications using the originating generation and exact spectrum bytes. Refresh local HTML without sidecar dependence. Enforce existing WISeREP calibrated 2D checks. Rehearse locally with a saved campaign, without external fits, sending or uploads.
+- [x] Run `python -m pytest -q tests/test_night_consumers.py`. Expect missing shared reader.
+- [x] Add a flat branch to desktop session resolution. Use the verified record to materialise a private worker view for existing path-based readers. Bind jobs and review actions to a generation. Cancellation or an unselected trial leaves the current selection unchanged. Adoption rechecks inputs and uses the same planner. Metadata edits only refresh presentation.
+- [x] Export legacy reader inputs with their expected names and valid checksums, including the selected run and product associations needed by Spectypus. Preserve original records. Resolve returned classifications using the originating generation and exact spectrum bytes. Refresh local HTML without sidecar dependence. Enforce existing WISeREP calibrated 2D checks. Rehearse locally with a saved campaign, without external fits, sending or uploads.
 - [ ] Run `python -m pytest -q tests/test_{night_consumers,desktop_session,desktop,desktop_cli,revisions,typing_metadata,slack_report,delivery_report,wiserep}.py`. Verify native selection, trial, cancel, replay and adoption on macOS Cocoa and Linux XCB before claiming support. Record any unavailable platform as unverified.
-- [ ] Commit `Bind desktop review and exports to the selected night`.
+- [x] Commit `Bind desktop review and exports to the selected night`.
 
 ### Task 9 — Rehearse and enable the new default
 
@@ -234,7 +234,7 @@ def test_compat_snapshot(flat, destination):
 
 **Interfaces** — Existing `run_epoch` and dated scripts select the workflow through Task 1. Keep the current user-facing invocation. Legacy cleanup must refuse a flat tree it does not understand.
 
-- [ ] Write the final routing check using fixture projects for the same date, one fresh and one prepopulated with legacy records. Adapt `tests/test_nightly.py`'s worker fixture to produce hash-bound products. Pin tests of historical paths to explicit legacy fixtures. Cover a PyRAF-only date, a failed first reduction and a rejected cleanup request.
+- [x] Write the final routing check using fixture projects for the same date, one fresh and one prepopulated with legacy records. Adapt `tests/test_nightly.py`'s worker fixture to produce hash-bound products. Pin tests of historical paths to explicit legacy fixtures. Cover a PyRAF-only date, a failed first reduction and a rejected cleanup request.
 
 ```python
 def test_default_rollout(fresh, historical):
@@ -242,8 +242,8 @@ def test_default_rollout(fresh, historical):
     assert run_epoch("2026-10-29", project_root=historical)["daily_log"].endswith("/efospec/index.html")
 ```
 
-- [ ] Run `python -m pytest -q tests/test_night_rollout.py`. Expect fresh dates to use the old path before the switch.
-- [ ] Switch new and marked flat dates to Task 7. Preserve historical entry points. Document flat products, QC eligibility, timestamps, failure states, preview/apply, the compatibility export and retrieval from history. Keep older commands labelled by layout.
-- [ ] Run `python -m pytest -q tests/test_{night_rollout,cleanup,nightly,flat_workflow,night_consumers}.py`, then `python -m pytest --cov=efospec --cov-report=term-missing`. Require no failures and at least 85% coverage in the configured environment. Check all changed documentation links.
-- [ ] Rehearse one explicitly named date at a time in disposable projects under `runs/development/`. Use complete verified inputs for a fresh run and a separate copy of a historical night for report refresh. Never point a rehearsal at live outputs. Verify raw hashes, affected lists, current and archived downloads, HTML count, changelog, unchanged independent outputs and desktop behavior. Compare FITS data, masks, wavelength arrays and uncertainties with the same engine and recipe. Report any missing evidence separately.
-- [ ] Commit `Enable flat outputs for fresh observing nights` only after the release checks pass. On a failed rehearsal leave default routing unchanged, retain diagnostics and fix the failing task. Never fall back to writing a legacy tree inside a marked flat night.
+- [x] Run `python -m pytest -q tests/test_night_rollout.py`. Expect fresh dates to use the old path before the switch.
+- [x] Switch new and marked flat dates to Task 7. Preserve historical entry points. Document flat products, QC eligibility, timestamps, failure states, preview/apply, the compatibility export and retrieval from history. Keep older commands labelled by layout.
+- [x] Run `python -m pytest -q tests/test_{night_rollout,cleanup,nightly,flat_workflow,night_consumers}.py`, then `python -m pytest --cov=efospec --cov-report=term-missing`. Require no failures and at least 85% coverage in the configured environment. Check all changed documentation links.
+- [x] Rehearse one explicitly named date at a time in disposable projects under `runs/development/`. Use complete verified inputs for a fresh run and a separate copy of a historical night for report refresh. Never point a rehearsal at live outputs. Verify raw hashes, affected lists, current and archived downloads, HTML count, changelog, unchanged independent outputs and desktop behavior. Compare FITS data, masks, wavelength arrays and uncertainties with the same engine and recipe. Report any missing evidence separately.
+- [x] Commit `Enable flat outputs for fresh observing nights` only after the release checks pass. On a failed rehearsal leave default routing unchanged, retain diagnostics and fix the failing task. Never fall back to writing a legacy tree inside a marked flat night.

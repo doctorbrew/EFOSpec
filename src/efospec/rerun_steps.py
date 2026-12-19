@@ -25,6 +25,10 @@ def selection(plan, current):
     """Select the original response per exposure. Never import an unrelated standard."""
     from .incremental import _check, _standard_hashes
     rows, responses, reapply = {}, {}, {}
+    for job in plan['jobs']:
+        if job.startswith('arc/'):
+            arc = current['arcs'][job]
+            _check({arc['path']:arc['sha256']})
     for key in plan['affected']:
         if key not in current['raw']:
             continue
@@ -76,7 +80,9 @@ def execute_plan(plan, current, work):
     engine = work/'runs'/night/'efospec'
     revision = engine/'nightly'/current['revision']
     if plan['step'] in ('host', 'acquisition'):
-        run_host_review(revision, requested=plan)
+        review = run_host_review(revision, requested=plan)
+        if review and review['status'] != 'complete':
+            raise ValueError('Incomplete host review. Inspect the pending attempt.')
     elif plan['step'] != 'report':
         options = selection(plan, current)
         if not options['raws']:
@@ -94,6 +100,17 @@ def execute_plan(plan, current, work):
     return view, files
 
 
+def response_for_replay(raw, scope, fitted):
+    source = scope['responses'][raw]
+    standard = source['frame']['path']
+    if standard != raw and standard in scope['raws']:
+        matches = [s for s in fitted if s['frame']['path']==standard]
+        if len(matches) != 1:
+            raise ValueError('Selected standard did not produce a replacement response')
+        return matches[0]
+    return source
+
+
 def recalibrate(frame, scope, fitted, directory, output):
     """Reuse the actual OPT/BOX counts, masks, trace and sky in the normal exporter."""
     import numpy as np
@@ -106,7 +123,7 @@ def recalibrate(frame, scope, fitted, directory, output):
 
     raw = frame['path']
     old = scope['reapply'][raw]
-    source = scope['responses'][raw]
+    source = response_for_replay(raw,scope,fitted)
     standard_raw = source['frame']['path']
     if old['raw_sha256'] != frame['sha256'] or sha256(Path(raw)) != old['raw_sha256']:
         raise ValueError('Saved spectrum belongs to another raw exposure')
@@ -119,11 +136,13 @@ def recalibrate(frame, scope, fitted, directory, output):
             limits = shifted_arc_limits(old['arc'], shift) if cal.get('coverage_policy') else None
             original['fit'] = fit_standard_response(frame, spectra, directory, wavelength_limits=limits)
             source = original
-        else:
-            source = next(s for s in fitted if s['frame']['path'] == standard_raw)
     chosen = select_response(frame, [source])
     response = dict(old['sensitivity'], **chosen['fit']['response'])
     cal.update(sensitivity=response, extinction=response['extinction'])
+    if standard_raw != raw and standard_raw in scope['raws']:
+        cal['groups'] = list(dict.fromkeys([source['counts']['calibration_directory'],cal['groups'][-1]]))
+        cal['raw_inputs'].update(source['calibration']['raw_inputs'])
+        response['standard_wavelength_status'] = source['counts']['sky_flexure']
     with np.load(old['images']) as images:
         context = PreparedExposure(frame, output, spectra[0].DETECTOR, images['data'], images['waveair'],
             int(images['spatial_origin']), int(images['raw_y_origin']), old['target']['hint_trimmed_pixel'],

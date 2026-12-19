@@ -111,16 +111,63 @@ def collect(revision, generation, *, saved=None, reselect=False):
                 job = 'extraction/'+key
                 wave = 'wavelength/'+key
                 graph[wave] = []
+                for path,digest in (row.get('calibration') or {}).get('raw_inputs',{}).items():
+                    frame_input = frames.get(path,{})
+                    if frame_input.get('role') != 'arc':
+                        continue
+                    if frame_input['sha256'] != digest or (Path(path).exists() and sha256(Path(path)) != digest):
+                        raise ValueError(f'Changed arc input: {path}')
+                    if not Path(path).exists() and not saved:
+                        raise ValueError(f'Missing arc input: {path}')
+                    identifier = 'arc/'+Path(path).name
+                    graph[identifier] = []
+                    graph[wave].append(identifier)
+                    record.setdefault('arcs',{})[identifier] = dict(path=path,sha256=digest)
                 graph[job] = [wave]
                 record['outcomes'][job] = dict(status=group, reason=row.get('error', row.get('reason')))
                 record['artifacts'][job] = dict(files={}, source=str(folder), raw=key,
                     setup=frame.get('setup'), run_sha256=sha256(folder/'run.json'),
                     warnings=row.get('warnings', []), calibration=row.get('calibration'))
+                exposure_dir = folder/'wavelength-review/exposures'/Path(raw).stem
+                if not exposure_dir.is_dir():
+                    exposure_dir = folder/'exposures'/Path(raw).stem
+                for source in exposure_dir.rglob('*'):
+                    if not source.is_file():
+                        continue
+                    dest = None
+                    if (source.name.startswith(('WaveCalib_', 'Arc_', 'wavelength-map'))
+                            or source.parent.name == 'wavelength-diagnostics' or source.name == 'sky-check.json'):
+                        dest = 'wavelength_calib'
+                    elif source.name == 'response.json':
+                        dest = 'flux_calib'
+                    elif source.name in ('cosmic-mask.npz','cosmic-mask.json','pre-extraction.npz'):
+                        dest = 'QC/pypeit'
+                    elif source.name in ('extraction.json','calibration.json','window-attempts.json','background-retry.json'):
+                        dest = 'QC/recipes'
+                    elif source.parent.name == 'Calibrations':
+                        dest = 'QC/calibrations'
+                    elif source.suffix == '.log':
+                        dest = 'QC/logs'
+                    elif source.name in ('source-reselection.json','recipe.json'):
+                        dest = 'QC/recipes'
+                    elif source.parent.name == 'plots' and source.suffix in ('.pdf','.jpg'):
+                        dest = 'QC/diagnostics'
+                    elif source.suffix == '.png':
+                        dest = 'QC/diagnostics'
+                    if dest:
+                        prefix = Path(raw).stem+'_'
+                        for part in source.relative_to(exposure_dir).parts[:-1]:
+                            if part.startswith('window-half-'):
+                                prefix += part+'_'
+                        add(dest,source,wave if dest == 'wavelength_calib' else job,prefix)
                 if group in ('errors','skipped'):
                     continue
                 result = 'flux/'+key
                 response = row.get('sensitivity') or row.get('selected_response') or {}
                 graph[result] = [job]
+                if row.get('role',frame.get('role')) == 'science':
+                    graph['classification/'+key] = [result]
+                    graph['export/'+key] = [result]
                 if response.get('standard_raw'):
                     graph[result].append('response/'+Path(response['standard_raw']).name)
                 provisional = ('provisional' in str(row.get('status','')).lower()
@@ -151,32 +198,6 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     owner = 'response/'+src.name
                     graph[owner] = ['extraction/'+src.name]
                     add('flux_calib', response['path'], owner, src.stem+'_', response.get('sha256'))
-                exposure_dir = folder/'wavelength-review/exposures'/Path(raw).stem
-                if not exposure_dir.is_dir():
-                    exposure_dir = folder/'exposures'/Path(raw).stem
-                for source in exposure_dir.rglob('*'):
-                    if not source.is_file():
-                        continue
-                    dest = None
-                    if (source.name.startswith(('WaveCalib_', 'Arc_', 'wavelength-map'))
-                            or source.parent.name == 'wavelength-diagnostics' or source.name == 'sky-check.json'):
-                        dest = 'wavelength_calib'
-                    elif source.name == 'response.json':
-                        dest = 'flux_calib'
-                    elif source.name in ('cosmic-mask.npz','cosmic-mask.json','pre-extraction.npz'):
-                        dest = 'QC/pypeit'
-                    elif source.name in ('extraction.json','calibration.json','window-attempts.json'):
-                        dest = 'QC/recipes'
-                    elif source.parent.name == 'Calibrations':
-                        dest = 'QC/calibrations'
-                    elif source.suffix == '.log':
-                        dest = 'QC/logs'
-                    elif source.name in ('source-reselection.json','recipe.json'):
-                        dest = 'QC/recipes'
-                    elif source.suffix == '.png':
-                        dest = 'QC/diagnostics'
-                    if dest:
-                        add(dest, source, wave if dest == 'wavelength_calib' else job, Path(raw).stem+'_')
     for path in (revision/'logs').glob('*.log'):
         add('QC/logs', path, 'logs')
     for path in (revision/'observing-log.csv', revision/'reviewed-sources.json',

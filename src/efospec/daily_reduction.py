@@ -285,8 +285,9 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                 stage = 'response_selection'
                 saved = scope.get('responses', {}).get(frame['path'])
                 candidates = fitted
-                if saved and not any(s['frame']['path']==saved['frame']['path'] for s in fitted):
-                    candidates = [saved]
+                if saved and saved['frame']['path'] != frame['path']:
+                    from .rerun_steps import response_for_replay
+                    candidates = [response_for_replay(frame['path'],scope,fitted)]
                 chosen = select_response(frame, candidates)
                 workflow_event('exposure_step', step='Same-night response selection')
                 counts['selected_response'] = chosen['fit']['response']

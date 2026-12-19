@@ -345,6 +345,16 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
               iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None,
               rerun_all=None, wavelength_coverage=None, gr11_coverage=None, worker=False, flat_selection=None):
     night=_date(night)
+    if not worker:
+        from .night_layout import resolve_night
+        if resolve_night(project_root,night).mode != 'legacy':
+            from .night_workflow import run_flat
+            return run_flat(project_root,night,stage=stage,options=dict(
+                plot_python=plot_python,native_calibrations=native_calibrations,targets=targets,
+                reviewed_sources=reviewed_sources,flux_calibration=flux_calibration,
+                calibration_groups=calibration_groups,iraf_comparison=iraf_comparison,
+                skip_lightcurves=skip_lightcurves,argus_repo=argus_repo,argus_python=argus_python,
+                rerun_all=rerun_all,wavelength_coverage=wavelength_coverage,gr11_coverage=gr11_coverage))
     from .spectral_coverage import coverage_settings, saved_coverage_settings
     coverage=coverage_settings(wavelength_coverage,gr11_coverage)
     if flux_calibration not in {None,'same-night','archive'}:raise ValueError('unknown flux calibration policy')
@@ -426,7 +436,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 if state.get('native_calibrations')!=selected:
                     raise ValueError('native calibration selection changed; start a new dated revision')
         steps=['log','reduce','report'] if stage=='all' else [stage]
-        state['daily_log']=str(root.parent/'index.html')
+        state['daily_log']=None if worker else str(root.parent/'index.html')
         _save(output/'night.json',state)
         _progress(night,output,f'Python {sys.executable}; targets={state.get("targets")}; calibration={state.get("flux_calibration")}')
         workflow_event('start', night=night, python=sys.executable, targets=state.get('targets'),
@@ -460,7 +470,8 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
             _save(output/'night.json',state);_index(state,output)
             _progress(night,output,f'{step}: {state["stages"][step]["status"]}; elapsed {time.monotonic()-started:.1f} s')
             workflow_event('stage_end', stage=step, result=state['stages'][step], elapsed=time.monotonic()-started)
-        _progress(night,output,f'{state["status"]}: {state["daily_log"]}')
+        if not worker:
+            _progress(night,output,f'{state["status"]}: {state["daily_log"]}')
         workflow_event('finish', status=state['status'], report=state['daily_log'])
         return state
     finally:lock.unlink()

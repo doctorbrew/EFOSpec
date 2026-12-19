@@ -18,7 +18,8 @@ The code repository's default branch is `master`.
 | `trunk/` | Preserved PESSTO engine and reference calibrations | Tracked baseline |
 | `data/DATE/` | Original observing inputs and downloaded calibrations | Ignored |
 | `data/reference-deliveries/` | Supplied public/private delivery-format examples | Ignored |
-| `runs/DATE/efospec/` | Dated reductions, revisions, spectra, plots, classifications and HTML | Ignored |
+| `runs/DATE/` | New nightly log, extraction, calibration, host and acquisition results, QC and history | Ignored |
+| `runs/DATE/efospec/` | Historical reductions, revisions, spectra, plots, classifications and HTML | Ignored |
 | `runs/DATE/pyraf/` | IRAF working copies, products and logs | Ignored |
 | `runs/development/` | Build/test staging and verification evidence | Ignored |
 | `runs/publication/` | Temporary publishing clones | Ignored |
@@ -60,6 +61,10 @@ paths. The migration receipts provide source-to-destination maps. Use current
 guides for commands; archived scripts and environments are not active tooling.
 
 ## Night folders and compatibility shortcuts
+
+New nights use the [flat layout](guides/epoch-workflow.md#new-night-folders).
+Keep `runs/development/engine-DATE/` for native replay and future report refreshes.
+The following paths describe existing historical dates.
 
 - `efospec/nightly/` contains processing revisions and `current.json`, which
   selects the revision used by the nightly log.
