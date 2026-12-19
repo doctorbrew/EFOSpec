@@ -1,0 +1,187 @@
+"""Index only selected reductions and verified evidence for a flat observer view."""
+import json
+from pathlib import Path
+import unicodedata
+
+from .inventory import sha256
+from .night_layout import FOLDERS, safe_path
+from .retained_reductions import GROUPS, raw_key, saved_groups, product_paths
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def verify(record, files):
+    if set(files) != set(record['files']):
+        raise ValueError('Inventory differs from staged products')
+    seen = set()
+    for name, path in files.items():
+        key = unicodedata.normalize('NFC', name).casefold()
+        if key in seen or str(Path(name).parent) not in FOLDERS or str(Path(name)) != name:
+            raise ValueError(f'Unsafe or conflicting product name: {name}')
+        seen.add(key)
+        if not path.is_file() or sha256(path) != record['files'][name]:
+            raise ValueError(f'Changed product: {name}')
+
+
+def resolve_artifact(root, record, key):
+    expected = record['files'][key]
+    path = safe_path(root, key)
+    if path.is_file() and sha256(path) == expected:
+        return path
+    for folder in sorted((root/'history').glob('*'), reverse=True):
+        if folder.is_dir() and not folder.is_symlink():
+            path = safe_path(folder, 'superseded/'+key)
+            if path.is_file() and sha256(path) == expected:
+                return path
+    raise ValueError(f'Missing or changed artifact: {key}')
+
+
+def collect(revision, generation):
+    from .epoch_report import EpochPage
+    root = revision.parents[1]
+    night = read(revision/'night.json')['night']
+    frames = {f['path']: f for f in read(revision/'observing-log.json')['frames']}
+    run = read(revision/'reduction/run.json')
+    page = EpochPage(root)
+    if (revision/'report-products.json').exists():
+        groups = saved_groups(page, revision, run)
+    else:
+        groups = [(revision/'reduction', run, {})]
+    files, owners = {}, {}
+    record = dict(schema=1, night=night, generation=generation, revision=revision.name,
+                  parent=None, files={}, artifacts={}, outcomes={}, deliverable=[],
+                  dependencies={}, raw={}, targets={}, warnings=[])
+    graph = record['dependencies']
+
+    def add(category, source, owner, prefix='', expected=None):
+        path = Path(source).resolve()
+        path.relative_to(root.resolve())
+        name = f'{category}/{prefix}{path.name}'
+        if name in files and (files[name] != path or owners[name] != owner):
+            raise ValueError(f'Filename collision: {name}')
+        if not path.is_file():
+            raise ValueError(f'Missing product: {path.name}')
+        digest = sha256(path)
+        if expected and digest != expected:
+            raise ValueError(f'Changed input: {path.name}')
+        owners[name], files[name] = owner, path
+        record['files'][name] = digest
+        artifact = record['artifacts'].setdefault(owner, {'files': {}})
+        artifact['files'][name] = digest
+        return name
+
+    def evidence(path, expected):
+        path = Path(path).resolve()
+        path.relative_to(root.resolve())
+        if sha256(path) != expected:
+            raise ValueError(f'Evidence changed: {path}')
+        return read(path)
+
+    seen = set()
+    for folder, selected, hashes in groups:
+        plots = {}
+        for path in (folder/'style-preview').glob('FitSpectrum_*.json'):
+            plot = read(path)
+            plots[Path(plot['product']).name] = plot
+        for group in GROUPS:
+            for row in selected.get(group, []):
+                raw = raw_key(row)
+                if not raw or raw in seen:
+                    continue
+                seen.add(raw)
+                frame = frames[raw]
+                if row.get('raw_sha256', frame['sha256']) != frame['sha256'] or sha256(Path(raw)) != frame['sha256']:
+                    raise ValueError(f'Wrong raw exposure: {raw}')
+                key = Path(raw).name
+                if key in record['raw']:
+                    raise ValueError(f'Ambiguous raw exposure: {key}')
+                record['raw'][key] = dict(path=raw, sha256=frame['sha256'])
+                record['targets'][key] = row.get('object', frame.get('metadata', {}).get('OBJECT'))
+                job = 'extraction/'+key
+                wave = 'wavelength/'+key
+                graph[wave] = []
+                graph[job] = [wave]
+                record['outcomes'][job] = dict(status=group, reason=row.get('error', row.get('reason')))
+                record['artifacts'][job] = dict(files={}, source=str(folder), raw=key,
+                    setup=frame.get('setup'), run_sha256=sha256(folder/'run.json'),
+                    warnings=row.get('warnings', []), calibration=row.get('calibration'))
+                if group in ('errors','skipped'):
+                    continue
+                result = 'flux/'+key
+                response = row.get('sensitivity') or row.get('selected_response') or {}
+                graph[result] = [job]
+                if response.get('standard_raw'):
+                    graph[result].append('response/'+Path(response['standard_raw']).name)
+                provisional = ('provisional' in str(row.get('status','')).lower()
+                               or selected.get('status') == 'PROVISIONAL'
+                               or row.get('wavelength_validated') is False
+                               or 'rescue' in folder.relative_to(root).parts)
+                bulk = group == 'results' and not provisional
+                category = 'extraction' if bulk else 'QC/diagnostics'
+                if bulk:
+                    record['deliverable'].append(result)
+                product, ascii_file = product_paths(folder, row, group)
+                for path in (product, ascii_file):
+                    if hashes and str(path) not in hashes:
+                        raise ValueError(f'Unbound product: {path}')
+                    add(category, path, result, expected=hashes.get(str(path)))
+                plot = plots.get(product.name, {})
+                for path, digest in plot.get('output_sha256', {}).items():
+                    if Path(path).suffix.lower() in ('.pdf', '.jpg'):
+                        add(category, path, result, expected=digest)
+                for name in ('native_spec1d','native_spec2d','images'):
+                    if row.get(name):
+                        add('QC/pypeit', row[name], job, expected=row.get(name+'_sha256'))
+                if response.get('path') and Path(response['path']).is_relative_to(root):
+                    src = Path(response.get('standard_raw', raw))
+                    owner = 'response/'+src.name
+                    graph[owner] = ['extraction/'+src.name]
+                    add('flux_calib', response['path'], owner, src.stem+'_', response.get('sha256'))
+                for source in (folder/'exposures'/Path(raw).stem).rglob('*'):
+                    if not source.is_file():
+                        continue
+                    dest = None
+                    if source.name.startswith(('WaveCalib_', 'Arc_', 'wavelength-map')):
+                        dest = 'wavelength_calib'
+                    elif source.parent.name == 'Calibrations':
+                        dest = 'QC/calibrations'
+                    elif source.suffix == '.log':
+                        dest = 'QC/logs'
+                    elif source.name in ('source-reselection.json','recipe.json'):
+                        dest = 'QC/recipes'
+                    elif source.suffix == '.png':
+                        dest = 'QC/diagnostics'
+                    if dest:
+                        add(dest, source, wave if dest == 'wavelength_calib' else job, Path(raw).stem+'_')
+    for path in (revision/'logs').glob('*.log'):
+        add('QC/logs', path, 'logs')
+    for path in (revision/'observing-log.csv', revision/'reviewed-sources.json',
+                 revision/'reduction/run.json', revision/'night.json', revision/'observing-log.json'):
+        if path.is_file():
+            add('QC/recipes' if path.name.startswith('reviewed') else 'QC/metadata', path, 'metadata')
+    catalogue = root/'QC/catalogue-current.json'
+    if catalogue.exists():
+        for item in read(catalogue)['fields'].values():
+            field = evidence(root/item['path'], item['sha256'])
+            raw = Path(field['raw'])
+            if sha256(raw) != field['raw_sha256']:
+                raise ValueError('Acquisition changed')
+            owner = 'acquisition/'+raw.name
+            graph[owner] = []
+            add('acquisition_NEDCrossmatch', root/item['path'], owner, raw.stem+'_')
+            for path, digest in field.get('figures_sha256', {}).items():
+                add('acquisition_NEDCrossmatch', path, owner, raw.stem+'_', digest)
+    pointer = root/'QC/redshift-current.json'
+    if pointer.exists():
+        from .redshift_report import load_redshifts
+        for item in load_redshifts(page, revision/'reduction').values():
+            raw = Path(item['raw'])
+            job = 'host/'+raw.name
+            graph[job] = ['flux/'+raw.name] if item.get('product') else []
+            add('host_search_2Dspec', item['record_path'], job, raw.stem+'_')
+            for path, digest in item.get('figures', {}).items():
+                add('host_search_2Dspec', path, job, raw.stem+'_', digest)
+    verify(record, files)
+    return record, files
