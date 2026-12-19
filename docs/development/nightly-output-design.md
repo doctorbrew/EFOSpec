@@ -1,6 +1,7 @@
 # EFOSpec nightly outputs and selective reruns
 
-**Design for review · 2026-12-19**. The [current layout](../repository-layout.md)
+**Approved design · 2026-12-19**. See the [implementation plan](2026-12-19-nightly-output-plan.md).
+The [current layout](../repository-layout.md)
 and [epoch workflow](../guides/epoch-workflow.md) remain in effect until rollout.
 
 An observer should be able to open one log, collect all current spectra with
