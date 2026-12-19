@@ -361,7 +361,10 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
     if stage not in {'all','log','reduce','report'}:raise ValueError('unknown epoch stage')
     project=Path(project_root).resolve();input_dir=project/'data'/night
     if not input_dir.is_dir():raise ValueError(f'{night}: raw directory missing: {input_dir}')
-    root=efospec_root(project, night)/'nightly';root.mkdir(parents=True,exist_ok=True)
+    from .night_layout import safe_path
+    root=safe_path(project,Path('runs')/night/'efospec/nightly')
+    safe_path(root,'current.json')
+    root.mkdir(parents=True,exist_ok=True)
     lock=root/'.running'
     try:handle=lock.open('x')
     except FileExistsError:raise ValueError(f'{night}: a nightly stage is already running; inspect {lock}') from None
@@ -465,6 +468,9 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 (output/'logs'/f'{night}-{step}-error.log').write_text(traceback.format_exc())
                 state['status']='failed';_save(output/'night.json',state);_index(state,output)
                 raise
+            if worker and step=='reduce' and state['stages'][step]['status']=='failed':
+                from .night_workflow import settle_failed
+                settle_failed(output,state)
             statuses=[v['status'] for v in state['stages'].values()]
             state['status']='failed' if 'failed' in statuses else 'partial' if 'partial' in statuses else 'complete' if all(s in state['stages'] for s in ['log','reduce','report']) else 'prepared'
             _save(output/'night.json',state);_index(state,output)

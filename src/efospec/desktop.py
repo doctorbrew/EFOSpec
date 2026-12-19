@@ -218,11 +218,12 @@ class ExtractionWindow(Q.QMainWindow):
             if self.is_running() or (self.review_editor and self.review_editor.is_running()):
                 raise ValueError('Finish or cancel the extraction before changing nights.')
             session=resolve_session(path)
-            new=Workbench(session.run,self.reference_root) if session.manifest['results'] else None
+            new = None
+            if session.manifest['results']:
+                options = {'session':session} if session.generation else {}
+                new = Workbench(session.run,self.reference_root,**options)
             if self.backend:self.backend.close()
             self.backend=new;self.session=session;self.exposure=None
-            if new and session.generation:
-                new.check_generation = session.check_generation
             self.typing_editor.open_run(session.run)
             self.path_label.setText(session.night);self.path_label.setToolTip(str(session.run))
             previous=(self.settings.value('last_product','') if self.settings and self.settings.value('last_run')==str(session.selected) else '')
@@ -291,7 +292,7 @@ class ExtractionWindow(Q.QMainWindow):
             raise ValueError('Finish or cancel extraction before changing exposure.')
         if isinstance(data,dict):
             item=next(e for e in failures(self.session.manifest) if Path(e['path']).name==raw)
-            data=dict(parent_run=str(self.session.run),raw_name=raw,object=item.get('object',raw))
+            data=dict(parent_run=str(self.session.source_run(raw)),raw_name=raw,object=item.get('object',raw))
         try:
             panel=BackgroundEditor(data,self.reference_root,parent=self.spectra_stack)
         except (OSError,ValueError,KeyError,ImportError) as exc:
@@ -338,7 +339,7 @@ class ExtractionWindow(Q.QMainWindow):
         raw=path['raw'] if isinstance(path,dict) else json.loads(Path(path).read_text())['raw_name']
         item=next((e for e in failures(self.session.manifest) if Path(e.get('path','')).name==raw), None)
         if item:
-            self.failure_details.setPlainText(failure_log(self.session.run,item));self.failure_details.show()
+            self.failure_details.setPlainText(failure_log(self.session.source_run(raw),item));self.failure_details.show()
         if isinstance(path,dict):
             self.review_notice.setText(f'{item.get("object",raw)} · {item.get("code","Review required")}')
             self.show_review_figures(raw)
@@ -361,10 +362,10 @@ class ExtractionWindow(Q.QMainWindow):
             if Path(record['raw']).name!=raw:continue
             try:
                 for name,digest in record['product_sha256'].items():
-                    path=Path(name);path.resolve().relative_to(self.session.run)
+                    path=Path(name);path.resolve().relative_to(self.session.source_run(raw))
                     if sha256(path)!=digest:raise ValueError('Review counts changed since reduction.')
                 folder=Path(record['product']).parent.parent/'plots'
-                folder.resolve().relative_to(self.session.run)
+                folder.resolve().relative_to(self.session.source_run(raw))
                 for name in ('counts','traces','profiles'):
                     path=folder/(name+'.png')
                     if not path.is_file():continue

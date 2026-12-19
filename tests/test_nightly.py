@@ -39,7 +39,8 @@ def worker(monkeypatch, *, partial=False, crash=False, plot_failure=False):
             if result:
                 product=Path(result[0]['product'])
                 product.parent.mkdir()
-                product.write_bytes(b'spectrum')
+                from test_night_records import valid_spectrum
+                valid_spectrum(product,'SN<test>')
                 product.with_suffix('.asci').write_text('1 2')
                 result[0].update(raw_sha256=sha256(Path(raw)),role='science',
                     product_sha256={str(p):sha256(p) for p in (product,product.with_suffix('.asci'))})

@@ -5,6 +5,20 @@ from efospec.inventory import sha256
 from efospec.night_records import collect, verify, resolve_artifact
 
 
+def valid_spectrum(path,name):
+    from astropy.io import fits
+    from astropy.time import Time
+    import numpy as np
+    header=fits.Header(dict(OBJECT=name,INSTRUME='EFOSC',FILETYPE=22208,WAVEMED='air',
+        SPECSYS='TOPOCENT',CTYPE1='LINEAR',CUNIT1='Angstrom',CRVAL1=4000.,
+        CRPIX1=1.,CDELT1=5.5,BUNIT='erg / (s cm2 Angstrom)',EXPTIME=60.,
+        RA=10.,DEC=-20.,GRISM='Gr13',FILTER='Free',SLIT='slit1.0',QUALITY='Rapid'))
+    header['DATE-OBS']='2026-10-29T02:00:00'
+    header['MJD-OBS']=Time(header['DATE-OBS']).mjd
+    fits.HDUList([fits.PrimaryHDU(np.ones((4,1,5)),header),
+                  fits.ImageHDU(np.ones((4,5),dtype=np.uint8),name='VALID')]).writeto(path,overwrite=True)
+
+
 @pytest.fixture
 def revision(tmp_path):
     rev = tmp_path/'nightly/r1'
@@ -15,7 +29,7 @@ def revision(tmp_path):
         raw = tmp_path/f'raw{i}.fits'
         raw.write_bytes(bytes([i]))
         product = folder/'products'/f'tSN2026aadx_20261029_Gr11_Free_slit1.5_{i}_f.fits'
-        product.write_bytes(bytes([i]))
+        valid_spectrum(product,'SN2026aadx')
         product.with_suffix('.asci').write_text(str(i))
         response = folder/f'exposures/{raw.stem}/response.fits'
         response.parent.mkdir(parents=True)
@@ -56,3 +70,21 @@ def test_conflicting_names(revision):
     path.write_text(json.dumps(r))
     with pytest.raises(ValueError):
         collect(revision, 'g1')
+
+
+def test_corrupt_fits_excluded_from_bulk(revision):
+    product=next((revision/'reduction/products').glob('*.fits'))
+    product.write_bytes(b'corrupt')
+    record,files=collect(revision,'g')
+    assert 'QC/diagnostics/'+product.name in files
+    assert 'extraction/'+product.name not in files
+
+
+def test_response_versions_for_unchanged_target(revision):
+    folder=revision/'reduction'
+    run=json.loads((folder/'run.json').read_text())
+    for i,row in enumerate(run['results']):
+        row['sensitivity']['standard_raw']=str(revision.parents[1]/'S.fits')
+    (folder/'run.json').write_text(json.dumps(run))
+    record,files=collect(revision,'g')
+    assert len({sha256(path) for name,path in files.items() if name.startswith('flux_calib/')})==2

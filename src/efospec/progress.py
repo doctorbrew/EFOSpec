@@ -150,6 +150,8 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
         from .night_layout import resolve_night
         flat = resolve_night(project, night).mode != 'legacy'
     directory=project/'runs'/night/'efospec/logs' if night and not flat else project/'runs/development/logs'
+    from .night_layout import safe_path
+    safe_path(project,directory.relative_to(project))
     directory.mkdir(parents=True,exist_ok=True)
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     path=directory/f'{night or "development"}-terminal-{stamp}-{uuid.uuid4().hex[:6]}.log'

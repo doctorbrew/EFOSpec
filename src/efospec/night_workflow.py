@@ -33,6 +33,22 @@ def _worker(project, work):
         raise ValueError('Input workspace changed')
 
 
+def settle_failed(revision,state):
+    """Record every attempted raw even when the child died before saving a row."""
+    manifest = revision/'reduction/run.json'
+    plan = read(revision/'incremental-plan.json')
+    frames = {f['path']:f for f in read(revision/'observing-log.json')['frames']}
+    error = state['stages']['reduce'].get('error','Reduction worker failed')
+    if manifest.exists():
+        backup = manifest.with_name('interrupted-run.json')
+        if not backup.exists():
+            atomic(backup,manifest)
+    errors = [dict(path=row['raw'],object=frames[row['raw']]['metadata']['OBJECT'],
+                   code='worker_failed',error=error) for row in plan['process']]
+    atomic(manifest,encode(dict(execution_status='failed',errors=errors,results=[],skipped=[],
+                                night=state['night'],input_dir=state['input_dir'])))
+
+
 def finish(layout, work, state, *, action='reduce', selection=None, affected=None):
     """Complete one settled worker invocation under the per-night writer lock."""
     revision = Path(state['output_dir'])
@@ -43,12 +59,7 @@ def finish(layout, work, state, *, action='reduce', selection=None, affected=Non
     generation = now.strftime('%Y-%m-%dT%H-%M-%S.%fZ')
     manifest = revision/'reduction/run.json'
     if state['status']=='failed' and not manifest.exists():
-        plan = read(revision/'incremental-plan.json')
-        frames = {f['path']:f for f in read(revision/'observing-log.json')['frames']}
-        error = state['stages']['reduce'].get('error','Reduction worker failed')
-        errors = [dict(path=row['raw'],object=frames[row['raw']]['metadata']['OBJECT'],
-                       code='worker_failed',error=error) for row in plan['process']]
-        atomic(manifest,encode(dict(execution_status='failed',errors=errors,results=[],skipped=[])))
+        settle_failed(revision,state)
     if selection is None:
         selection = collect(revision,generation)
     record, files = selection
@@ -57,6 +68,8 @@ def finish(layout, work, state, *, action='reduce', selection=None, affected=Non
     record.update(parent=prior.get('generation'), generation=generation, worker=str(work),
                   generated_utc=now.isoformat(), reduced_utc=reduced.isoformat(),
                   action=action, affected=affected, status=state['status'])
+    record['science_selection'] = (prior.get('science_selection',prior.get('generation'))
+        if action in ('report','host','acquisition') else generation)
     html = render_night(record, files)
     path = publish(layout,record,files,html)
     return dict(state, daily_log=str(path), generation=generation, affected=affected)
@@ -89,8 +102,8 @@ def run_flat(project,night,*,stage,options):
         _worker(project,work)
         prior = _current(layout)
         staged = read(pending) if pending.exists() else {}
-        if staged.get('stage') == 'publish':
-            raise ValueError('Pending transcript publication')
+        if staged and (staged.get('stage') not in ('log','reduce') or stage in ('all','log')):
+            raise ValueError('Unfinished attempt. Inspect the pending nightly stage first.')
         if stage in ('reduce','report') and staged.get('stage') != {'reduce':'log','report':'reduce'}[stage]:
             raise ValueError('Complete the preceding nightly stage first')
         marker = dict(night=night, stage='running', parent=prior.get('generation'))
@@ -133,5 +146,7 @@ def rerun(project, night, *, step, exposure=None, calibration=None, apply=None):
         selection = execute_plan(plan,current,work)
         revision = work/'runs'/night/'efospec/nightly'/selection[0]['revision']
         state = read(revision/'night.json')
+        if selection[0].get('optional_failures'):
+            state['status'] = 'partial'
         state['output_dir'] = str(revision)
         return finish(layout,work,state,action=step,selection=selection,affected=plan['affected'])

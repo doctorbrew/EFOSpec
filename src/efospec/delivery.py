@@ -70,6 +70,29 @@ def inspect_product(source, *, object_name=None):
     return copied, wave, flux, sigma, good, metadata
 
 
+def delivery_generation(source):
+    """Gate flat products at draft time and again before committing any package."""
+    from .night_layout import resolve_night
+    from .night_records import selected_night
+    from .paths import dated_root
+    try:
+        root = dated_root(source)
+    except ValueError:
+        return None
+    if (root/'QC').is_symlink() or not (root/'QC/metadata').exists():
+        return None
+    current = selected_night(resolve_night(root.parents[1],root.name))
+    key = str(source.relative_to(root))
+    if not any(key in current['artifacts'][job]['files'] for job in current['deliverable']):
+        raise ValueError('Spectrum is not eligible for delivery')
+    return current.get('science_selection',current['generation'])
+
+
+def check_generation(source,row):
+    if delivery_generation(source) != row.get('science_selection'):
+        raise ValueError('Reviewed science selection changed')
+
+
 def prepare(manifest, destination):
     manifest, destination = Path(manifest).resolve(), Path(destination).resolve()
     if destination.exists():
@@ -105,6 +128,7 @@ def prepare(manifest, destination):
         elif row.get('proprietary_until') or groups:
             raise ValueError('Public delivery must not carry private access settings')
         source = (manifest.parent / row['product']).resolve()
+        check_generation(source,row)
         if digest(source) != row.get('sha256'):
             raise ValueError('Reviewed product hash mismatch')
         if source in seen:
@@ -142,6 +166,8 @@ def prepare(manifest, destination):
             (folder/'metadata.json').write_text(json.dumps(record,indent=2)+'\n')
         # No combined metadata index: each access class remains independently shareable.
         (temp/'README.txt').write_text('Share public/ and private/ separately. Metadata JSON is a collaborator handoff, not a service TSV/API payload. Set archive access controls explicitly. No upload performed. Original reduction statuses remain authoritative.\n')
+        for row,source,*_ in prepared:
+            check_generation(source,row)
         os.rename(temp,destination)
     except BaseException:
         shutil.rmtree(temp)

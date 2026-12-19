@@ -36,7 +36,7 @@ def plan_rerun(current, *, step, exposure=None, calibration=None):
             jobs.append(key)
     result = dict(step=step, exposure=exposure, calibration=calibration, parent=current['generation'],
                   jobs=jobs, review=review, blocked=blocked, retain=retain,
-                  affected=sorted({key.split('/', 1)[1] for key in changed if not key.startswith('arc/')}))
+                  affected=sorted({key.split('/', 1)[1] for key in changed if not key.startswith(('arc/','sensitivity/'))}))
     payload = json.dumps([result, current], sort_keys=True, separators=(',', ':'))
     result['digest'] = sha256(payload.encode()).hexdigest()
     return result

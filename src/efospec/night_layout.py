@@ -40,6 +40,8 @@ def resolve_night(project: Path, night: str) -> NightLayout:
     if legacy.is_symlink():
         raise ValueError('Legacy root must not be a shortcut')
     if legacy.is_dir():
+        safe_path(legacy,'logs')
+        safe_path(legacy,'nightly/current.json')
         if any((root/name).exists() for name in SCIENCE) or (
                 not (root/'QC').is_symlink() and (root/'QC/metadata/current.json').exists()):
             raise ValueError('Mixed flat and legacy outputs')

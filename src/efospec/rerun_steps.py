@@ -79,10 +79,13 @@ def execute_plan(plan, current, work):
     night = current['night']
     engine = work/'runs'/night/'efospec'
     revision = engine/'nightly'/current['revision']
+    failures = dict(current.get('optional_failures',{}))
     if plan['step'] in ('host', 'acquisition'):
         review = run_host_review(revision, requested=plan)
+        job = plan['step']+'/'+plan['exposure']
+        failures.pop(job,None)
         if review and review['status'] != 'complete':
-            raise ValueError('Incomplete host review. Inspect the pending attempt.')
+            failures[job] = ' · '.join(review.get('errors',[])) or 'Optional review incomplete'
     elif plan['step'] != 'report':
         options = selection(plan, current)
         if not options['raws']:
@@ -94,6 +97,15 @@ def execute_plan(plan, current, work):
         revision = Path(state['output_dir'])
     view, files = collect(revision, revision.name, saved=current) if plan['step']=='report' else collect(revision, revision.name)
     view['review'] = plan['review']
+    view['optional_failures'] = failures
+    for job,reason in failures.items():
+        view['warnings'].append(job+' · '+reason)
+        view['outcomes'][job] = dict(status='failed', reason=reason)
+        view['dependencies'][job] = current['dependencies'].get(job,[])
+        for name in view['artifacts'].pop(job,{}).get('files',{}):
+            view['files'].pop(name)
+            view['sources'].pop(name)
+            files.pop(name)
     for job, outcome in list(view['outcomes'].items()):
         if outcome['status'] in ('errors','skipped'):
             view = merge_attempt(view, dict(job=job, status='failed', reason=outcome['reason']))

@@ -846,7 +846,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None)
             root = legacy/'efosc'
     page = EpochPage(root)
     if worker:
-        page.generation = worker['generation'] if 'generation' in worker else None
+        page.generation = worker.get('generation')
+        page.science_selection = worker.get('science_selection',page.generation)
+        page.withheld = worker.get('optional_failures',{})
     page.documentation_root = Path(project_root).resolve()
     if revision_dir is None:
         pointer = page.read(root/'nightly/current.json')
@@ -897,6 +899,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None)
     retained=retained_reductions(page,revision,run)
     redshifts=load_redshifts(page,revision/'reduction',rescue_path if rescue else None,manuals=[p for p,_ in manuals])
     redshifts=retained_redshifts(page,retained,redshifts)
+    for job in getattr(page,'withheld',{}):
+        if job.startswith('host/'):
+            redshifts.pop(job.split('/',1)[1],None)
     from .redshift_refinement import apply_refinements
     redshifts=apply_refinements(page,redshifts)
     page.redshift_records=redshifts
@@ -986,8 +991,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None)
     iraf_content=comparison_section(iraf_page,revision)
     page.warnings.extend(iraf_page.warnings)
     if iraf_content:
-        write_comparison_page(iraf_page,revision,iraf_content)
-        iraf_content='<p><a href="iraf-comparison.html">Open IRAF comparison</a></p>'
+        if not worker:
+            write_comparison_page(iraf_page,revision,iraf_content)
+            iraf_content='<p><a href="iraf-comparison.html">Open IRAF comparison</a></p>'
         titles.insert(2,('iraf-comparison','IRAF comparison'))
         content.insert(2,iraf_content)
     from .delivery_report import render_delivery

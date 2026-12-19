@@ -21,7 +21,7 @@ from astropy import units as u
 from astropy.io import fits
 from astropy.time import Time
 
-from .delivery import digest, prepare, inspect_product
+from .delivery import digest, prepare, inspect_product, delivery_generation, check_generation
 from .delivery_identity import reviewed_name, delivery_filename, apply_identity
 from .wiserep_tar import write_tar, validate_tar
 from . import wiserep_pessto
@@ -89,6 +89,7 @@ def init_manifest(night, products, output, *, profile='standard', run_mjd=None):
     rows = []
     for product in products:
         product = Path(product).resolve()
+        generation = delivery_generation(product)
         hdus, *_ = inspect_product(product)
         h = hdus[0].header
         delivery_filename(product, h, h['OBJECT'])
@@ -105,6 +106,9 @@ def init_manifest(night, products, output, *, profile='standard', run_mjd=None):
             quality=h.get('QUALITY', ''), iau_name=None, object_type_id=None,
             redshift=None, host=None, related_files=[],
         ))
+        if generation:
+            rows[-1]['science_selection']=generation
+            check_generation(product,rows[-1])
         if profile == 'pessto':
             inputs = wiserep_pessto.saved_inputs(product)
             rows[-1].update(inputs or dict(raw=None, raw_sha256=None))
@@ -422,6 +426,8 @@ def package(manifest, destination, *, archive_format='tgz', timestamp=None,
         for source, expected in source_hashes.items():
             if digest(source) != expected:
                 raise ValueError('Source changed while packaging')
+        for row in selected:
+            check_generation(Path(row['product']),row)
         os.rename(exported, destination)
     finally:
         shutil.rmtree(staging)

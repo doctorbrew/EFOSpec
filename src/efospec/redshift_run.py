@@ -154,7 +154,19 @@ def measure_night(night,output,*,project_root='.',rescue=None,raw_names=None,cac
     from .redshift_report import evidence_inside_night
     output=Path(output).resolve()
     if not evidence_inside_night(output,root):raise ValueError('redshift evidence must stay inside dated QC')
-    selected,superseded=selected_science(runs,[p for p,_ in manuals])
+    candidates = runs
+    if raw_names and (parent.parent/'report-products.json').is_file():
+        from .epoch_report import EpochPage
+        from .retained_reductions import saved_groups,attempted
+        candidates = list(runs)
+        already = {p for p,_ in runs}
+        for folder,group,hashes in saved_groups(EpochPage(root),parent.parent,run):
+            if folder in already or not any(Path(raw).name in raw_names for raw in attempted(group)):
+                continue
+            if any(sha256(Path(path)) != digest for path,digest in hashes.items()):
+                raise ValueError('Retained host-search product changed')
+            candidates.append((folder,group))
+    selected,superseded=selected_science(candidates,[p for p,_ in manuals])
     output.mkdir(parents=True,exist_ok=False)
     manifest=dict(night=night,excluded_rescue=excluded_rescue,method='independent_2d_emission_line_redshifts',status='running',results=[],errors=[],
         parent_run_sha256={str(p/'run.json'):sha256(p/'run.json') for p,_ in runs},source_sha256=snapshot_sources(output),
@@ -260,7 +272,7 @@ def measure_night(night,output,*,project_root='.',rescue=None,raw_names=None,cac
             manifest['errors'].append(dict(object=result['object'],raw=result['raw'],error=str(exc)))
             print('ERROR',result['object'],str(exc),flush=True)
         save_json(output/'redshifts.json',manifest)
-    for item in catalogue_only_sources(runs,selected):
+    for item in catalogue_only_sources(candidates,selected):
         if raw_names is not None and Path(item['raw']).name not in raw_names:
             continue
         directory=output/Path(item['raw']).stem;directory.mkdir(exist_ok=True)
@@ -276,6 +288,10 @@ def measure_night(night,output,*,project_root='.',rescue=None,raw_names=None,cac
             print(item['object'],'catalogue only; spectral search blocked:',record['spectral']['reason'],flush=True)
         except Exception as exc:
             manifest['errors'].append(dict(object=item['object'],raw=item['raw'],error=str(exc)))
+    if raw_names:
+        done = {Path(row['raw']).name for row in manifest['results']+manifest['errors']}
+        for missing in set(raw_names)-done:
+            manifest['errors'].append(dict(raw=missing,error='Requested host spectrum unavailable'))
     manifest['status']='partial' if manifest['errors'] else 'complete';save_json(output/'redshifts.json',manifest)
     return manifest
 

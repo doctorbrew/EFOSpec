@@ -37,3 +37,12 @@ def test_portable_only(epoch_page):
                 p.locator('a[download="spectrum.fits"]').first.click()
             assert downloaded.value.path().read_bytes() == product.read_bytes()
         browser.close()
+
+
+def test_inline_comparison(epoch_page,monkeypatch):
+    project,root,_=epoch_page
+    monkeypatch.setattr('efospec.iraf_report.comparison_section',lambda *args:'<p>Test comparison</p>')
+    html=render_night(dict(night='2026-10-28',files={},revision='revision-1',worker=str(project),
+                           reduced_utc='time',generated_utc='time'),{})
+    assert b'Test comparison' in html and b'href="iraf-comparison.html"' not in html
+    assert not (root/'iraf-comparison.html').exists()

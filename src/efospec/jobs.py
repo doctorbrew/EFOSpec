@@ -21,7 +21,7 @@ def vector(values):
 
 
 class Workbench:
-    def __init__(self, run, reference_root=None):
+    def __init__(self, run, reference_root=None, *, session=None):
         # PypeIt installs a SIGINT handler on first import; initialise it on the
         # main thread and preserve the workbench's normal Ctrl-C behaviour.
         previous_handler = signal.getsignal(signal.SIGINT)
@@ -29,7 +29,9 @@ class Workbench:
         signal.signal(signal.SIGINT, previous_handler)
         self.run = Path(run).resolve()
         self.reference = Path(reference_root or reference_directory()).resolve()
-        manifest = json.loads((self.run/'run.json').read_text())
+        manifest = session.manifest if session else json.loads((self.run/'run.json').read_text())
+        self.sources = {Path(row['product']).name:session.source_run(row['raw'])
+                        for row in manifest['results']} if session else {}
         self.exposures = [{'id':Path(r['product']).name,'object':r['object'],
                            'grism':r['grism'],'exptime':r['exptime_s']} for r in manifest['results']]
         if not self.exposures:
@@ -37,10 +39,10 @@ class Workbench:
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.job = self.process = self.log = None
-        self.check_generation = None
+        self.check_generation = session.check_generation if session else None
 
     def exposure(self, product, job=None):
-        run = self.run if job is None else self.job_directory(job)/'result'
+        run = self.sources.get(product,self.run) if job is None else self.job_directory(job)/'result'
         return Exposure(run,product,self.reference)
 
     def job_directory(self, identity):
@@ -76,7 +78,7 @@ class Workbench:
         return records
 
     def worker_command(self, product, recipe_file, output):
-        return [sys.executable,'-m','efospec','reextract',str(self.run),'--product',product,
+        return [sys.executable,'-m','efospec','reextract',str(self.sources.get(product,self.run)),'--product',product,
                 '--recipe',str(recipe_file),'--output',str(output),'--reference-root',str(self.reference)]
 
     def _persist(self):

@@ -36,6 +36,7 @@ def refresh(root, campaign):
         if record.get('generation') != selected['generation']:
             raise ValueError('Classification generation changed')
         page.generation = selected['generation']
+        page.science_selection = selected.get('science_selection',page.generation)
     revision = Path(record['revision']).resolve()
     revision.relative_to(root)
     pointer = json.loads((root/'nightly/current.json').read_text())

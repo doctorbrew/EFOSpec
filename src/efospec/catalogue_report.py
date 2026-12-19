@@ -85,12 +85,14 @@ def catalogue_qc(page, run, retained=()):
     if current.get('night') != page.night: raise ValueError('catalogue report night mismatch')
     science = {Path(r.get('raw',r.get('path',''))).name
                for saved in [run]+[record for _,record in retained]
-               for key in ('results','errors','skipped') for r in saved.get(key,[])}
+               for key in ('results','review_counts','errors','skipped') for r in saved.get(key,[])}
     fields = []
     for item in current['fields'].values():
         path = page.root/item['path']; path.resolve().relative_to(page.root)
         if sha256(path) != item['sha256']: raise ValueError('catalogue QC record changed')
         field = page.read(path)
+        if 'acquisition/'+Path(field['raw']).name in getattr(page,'withheld',{}):
+            continue
         if not any(Path(r['path']).name in science for r in field['science_raws']): continue
         if any(sha256(Path(r['path'])) != r['sha256'] for r in field['science_raws']):
             raise ValueError('catalogue-associated science raw changed')

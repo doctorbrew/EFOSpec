@@ -138,3 +138,30 @@ def test_failed_exposure_keeps_original_diagnostic(fresh,monkeypatch):
     assert (fresh/'runs'/NIGHT/'QC/logs/science_execution.log').read_text()=='wavelength check rejected'
     for size in ('window-half-150','window-half-200'):
         assert (fresh/'runs'/NIGHT/'wavelength_calib'/f'science_{size}_sky-check.json').read_text()==size
+
+
+def test_killed_worker_cannot_restore_an_earlier_success(fresh,monkeypatch):
+    from test_epoch_report import save
+    worker(monkeypatch)
+    nightly.run_epoch(NIGHT,project_root=fresh)
+    layout=resolve_night(fresh,NIGHT)
+    assert read(layout.current)['deliverable']
+    def killed(args,output,log):
+        save(output/'reduction/run.json',dict(execution_status='running',results=[],errors=[],skipped=[]))
+        return 2
+    monkeypatch.setattr(nightly,'_invoke',killed)
+    state=nightly.run_epoch(NIGHT,project_root=fresh,rerun_all=True)
+    assert state['status']=='failed'
+    assert not read(layout.current)['deliverable']
+    assert read(layout.current)['outcomes']['extraction/science.fits']['status']=='errors'
+
+
+def test_pending_interrupted_attempt_blocks_new_attempt(fresh,monkeypatch):
+    from test_epoch_report import save
+    marker=fresh/'runs'/NIGHT/'QC/metadata/pending.json'
+    initial=dict(night=NIGHT,stage='running',plan={'affected':['A']})
+    save(marker,initial)
+    worker(monkeypatch)
+    with pytest.raises(ValueError,match='Unfinished'):
+        nightly.run_epoch(NIGHT,project_root=fresh)
+    assert read(marker)==initial

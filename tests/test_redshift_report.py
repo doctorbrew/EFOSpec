@@ -54,6 +54,14 @@ def test_unsupported_grism_is_reported_without_a_fit_or_false_nondetection(tmp_p
     assert len(manifest['results'])==1
     page = EpochPage(root)
     records = _read_redshift_records(page,output/'redshifts.json',manifest)
+    from efospec.retained_reductions import save_report_products
+    new=root/'nightly/second/reduction'
+    new.mkdir(parents=True)
+    (new/'run.json').write_text('{"results":[]}')
+    save_report_products(page,new.parent,[(new,dict(results=[])),(parent,dict(results=[row]))])
+    (root/'nightly/current.json').write_text(json.dumps({'night':'2026-12-07','revision':'second'}))
+    updated=redshift_run.measure_night('2026-12-07',root/'QC/selected',project_root=tmp_path,raw_names=['raw.fits'])
+    assert [r['raw'] for r in updated['results']]==[str(raw)]
     record = records['raw.fits']
     assert record['spectral']['status']=='unsupported_setup'
     assert record['spectral'].get('z') is None and not record['figures']

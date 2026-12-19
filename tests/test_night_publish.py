@@ -34,7 +34,8 @@ def test_history_and_lock(sample):
     files.pop(key)
     new = pub.publish(layout, record, files, b'second')
     assert latest_log(layout) == new and not old.exists()
-    assert resolve_artifact(layout.date_root, original, key).read_bytes() == b'\1'
+    from efospec.inventory import sha256
+    assert sha256(resolve_artifact(layout.date_root, original, key)) == original['files'][key]
     assert len(list(layout.date_root.glob('NightlyLog_*.html'))) == 1
     assert (layout.date_root/original['snapshot']).read_bytes() == b'first'
     assert (layout.date_root/'history/CHANGELOG.md').read_text().count('](') == 2

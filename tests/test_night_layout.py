@@ -36,3 +36,18 @@ def test_escape(tmp_path):
     (meta/'current.json').write_text('{"night":"2026-10-29","report":"../log.html"}')
     with pytest.raises(ValueError):
         latest_log(resolve_night(tmp_path, NIGHT))
+
+
+@pytest.mark.parametrize('name',['efospec/nightly','efospec/logs','development/logs'])
+def test_nested_shortcuts(tmp_path,name):
+    from efospec.progress import supervised
+    import sys
+    outside=tmp_path/'outside'
+    outside.mkdir()
+    root=tmp_path/'runs'
+    path=(root if name.startswith('development') else root/NIGHT)/name
+    path.parent.mkdir(parents=True)
+    path.symlink_to(outside,target_is_directory=True)
+    with pytest.raises(ValueError,match='shortcut'):
+        supervised([sys.executable,'-c','pass'],[NIGHT],project_root=tmp_path)
+    assert not list(outside.iterdir())

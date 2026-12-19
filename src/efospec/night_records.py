@@ -169,16 +169,31 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     graph['classification/'+key] = [result]
                     graph['export/'+key] = [result]
                 if response.get('standard_raw'):
-                    graph[result].append('response/'+Path(response['standard_raw']).name)
+                    standard = Path(response['standard_raw']).name
+                    shared = 'response/'+standard
+                    graph[shared] = ['extraction/'+standard]
+                    digest = response.get('sha256')
+                    version = 'sensitivity/'+standard+'@'+digest if digest else shared
+                    if digest:
+                        graph[version] = [shared]
+                    graph[result].append(version)
                 provisional = ('provisional' in str(row.get('status','')).lower()
                                or selected.get('status') == 'PROVISIONAL'
                                or row.get('wavelength_validated') is False
                                or 'rescue' in folder.relative_to(root).parts)
+                product, ascii_file = product_paths(folder, row, group)
                 bulk = group == 'results' and not provisional
+                if bulk:
+                    from .delivery import inspect_product
+                    try:
+                        hdus,*_ = inspect_product(product,object_name=row.get('object'))
+                        hdus.close()
+                    except (ValueError,OSError,TypeError) as error:
+                        record['warnings'].append(f'{key}: withheld from bulk selection ({error})')
+                        bulk = False
                 category = 'extraction' if bulk else 'QC/diagnostics'
                 if bulk:
                     record['deliverable'].append(result)
-                product, ascii_file = product_paths(folder, row, group)
                 for path in (product, ascii_file):
                     if hashes and str(path) not in hashes:
                         raise ValueError(f'Unbound product: {path}')
@@ -195,9 +210,15 @@ def collect(revision, generation, *, saved=None, reselect=False):
                         add('QC/pypeit', row[name], job, expected=row.get(name+'_sha256'))
                 if response.get('path') and Path(response['path']).is_relative_to(root):
                     src = Path(response.get('standard_raw', raw))
-                    owner = 'response/'+src.name
-                    graph[owner] = ['extraction/'+src.name]
-                    add('flux_calib', response['path'], owner, src.stem+'_', response.get('sha256'))
+                    digest = response.get('sha256') or sha256(Path(response['path']))
+                    owner = 'sensitivity/'+src.name+'@'+digest
+                    prefix = src.stem+'_'+digest[:16]+'_'
+                    name = 'flux_calib/'+prefix+Path(response['path']).name
+                    if name in files and owners[name]==owner:
+                        if sha256(Path(response['path'])) != digest:
+                            raise ValueError('Changed response')
+                    else:
+                        add('flux_calib',response['path'],owner,prefix,digest)
     for path in (revision/'logs').glob('*.log'):
         add('QC/logs', path, 'logs')
     for path in (revision/'observing-log.csv', revision/'reviewed-sources.json',

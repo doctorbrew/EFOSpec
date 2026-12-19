@@ -25,6 +25,8 @@ def project(epoch_page):
     revision=root/'nightly/revision-1'
     folder=revision/'reduction'
     product=folder/'products/spectrum.fits'
+    from test_night_records import valid_spectrum
+    valid_spectrum(product,'SN <test>')
     product.with_suffix('.asci').write_text('science')
     raw=p/'data'/NIGHT/'science.fits'
     raw.parent.mkdir(parents=True)
@@ -33,7 +35,7 @@ def project(epoch_page):
     frame.update(path=str(raw),sha256=sha256(raw))
     save(revision/'observing-log.json',dict(frames=[frame]))
     manifest=read(folder/'run.json')
-    manifest['results'][0].update(raw=str(raw),product=str(product))
+    manifest['results'][0].update(raw=str(raw),product=str(product),exptime_s=60.)
     manifest.update(errors=[], input_dir=str(raw.parent))
     save(folder/'run.json',manifest)
     save(folder/'style-preview/FitSpectrum_target.json',dict(product=str(product),
