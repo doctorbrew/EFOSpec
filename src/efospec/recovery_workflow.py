@@ -104,6 +104,10 @@ def run_trials(parent, raw, recipe, output, *, degrees=(1, 2), offsets=(0,), val
                   science_validated=False, limitations=['Recommendation is conditional on the explicit source and bands.',
                     'Does not identify the transient, deblend host light, or validate absolute flux.',
                     'Background-model covariance is not included in extraction errors.'])
+    from .night_records import selected_night, worker_layout
+    layout = worker_layout(parent)
+    if layout:
+        record['generation'] = selected_night(layout)['generation']
     _write(output/'input-recipe.json', recipe)
     _write(output/'recovery.json', record)
     try:
@@ -159,6 +163,35 @@ def run_trials(parent, raw, recipe, output, *, degrees=(1, 2), offsets=(0,), val
 
 
 def select_trial(suite, trial_id):
+    from .night_records import selected_night, worker_layout
+    from .night_publish import night_writer, atomic, encode, PENDING
+    from .night_workflow import finish
+    from .rerun_plan import plan_rerun
+    request = _read(Path(suite)/'recovery.json')
+    layout = worker_layout(Path(suite))
+    if not layout:
+        return _select_trial(suite,trial_id)
+    with night_writer(layout) as work:
+        current = selected_night(layout)
+        if current['generation'] != request.get('generation'):
+            raise ValueError('Trial generation changed')
+        key = Path(request['raw']).name
+        plan = plan_rerun(current,step='extraction',exposure=key)
+        if set(plan['affected']) != {key} or plan['blocked']:
+            raise ValueError('Review shared dependencies before adoption')
+        parent = Path(request['parent_run'])
+        if parent.parent.name != current['revision']:
+            raise ValueError('Trial parent changed')
+        result = _select_trial(suite,trial_id)
+        atomic(layout.date_root/PENDING,encode(dict(night=current['night'],stage='adoption',plan=plan)))
+        from .night_records import collect
+        selection = collect(parent.parent,current['generation'],reselect=True)
+        state = _read(parent.parent/'night.json')
+        update = finish(layout,work,state,action='adopt',selection=selection,affected=[key])
+        return dict(result,daily_log=update['daily_log'],next_step='Inspect the new nightly log.')
+
+
+def _select_trial(suite, trial_id):
     """Explicitly publish one verified trial to the manual selection pointer."""
     import fcntl
     from .manual_recovery_report import selected_manual_recoveries

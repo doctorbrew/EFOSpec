@@ -221,6 +221,8 @@ class ExtractionWindow(Q.QMainWindow):
             new=Workbench(session.run,self.reference_root) if session.manifest['results'] else None
             if self.backend:self.backend.close()
             self.backend=new;self.session=session;self.exposure=None
+            if new and session.generation:
+                new.check_generation = session.check_generation
             self.typing_editor.open_run(session.run)
             self.path_label.setText(session.night);self.path_label.setToolTip(str(session.run))
             previous=(self.settings.value('last_product','') if self.settings and self.settings.value('last_run')==str(session.selected) else '')

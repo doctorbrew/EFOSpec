@@ -12,6 +12,15 @@ class DesktopSession:
     reviews: tuple
     manifest: dict
     warnings: tuple = ()
+    generation: str | None = None
+
+    def check_generation(self):
+        if self.generation:
+            from .night_layout import resolve_night
+            from .night_records import selected_night
+            layout = resolve_night(self.selected.parents[1],self.night)
+            if selected_night(layout)['generation'] != self.generation:
+                raise ValueError('Night generation changed. Reopen this date.')
 
 
 def resolve_session(path):
@@ -21,6 +30,14 @@ def resolve_session(path):
     A current-revision pointer must stay inside its nightly directory.
     """
     selected = Path(path).expanduser().resolve()
+    if (selected/'QC/metadata/current.json').is_file() and not (selected/'QC').is_symlink():
+        from .night_layout import resolve_night
+        from .night_records import selected_night
+        from .paths import efospec_root
+        from dataclasses import replace
+        current = selected_night(resolve_night(selected.parents[1],selected.name))
+        session = resolve_session(efospec_root(current['worker'],selected.name))
+        return replace(session,selected=selected,generation=current['generation'])
     packet = selected if selected.name == 'review.json' and selected.is_file() else None
     if packet:
         review = json.loads(packet.read_text())

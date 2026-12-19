@@ -37,6 +37,7 @@ class Workbench:
         self.token = secrets.token_urlsafe(32)
         self.lock = threading.RLock()
         self.job = self.process = self.log = None
+        self.check_generation = None
 
     def exposure(self, product, job=None):
         run = self.run if job is None else self.job_directory(job)/'result'
@@ -106,6 +107,8 @@ class Workbench:
             return record
 
     def start(self, product, recipe):
+        if self.check_generation:
+            self.check_generation()
         with self.lock:
             if self.job_status() and self.job['status']=='running':
                 raise ValueError('an extraction is already running')

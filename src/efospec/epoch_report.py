@@ -845,6 +845,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None)
         elif selected.is_relative_to(legacy/'efosc'):
             root = legacy/'efosc'
     page = EpochPage(root)
+    if worker:
+        page.generation = worker['generation'] if 'generation' in worker else None
     page.documentation_root = Path(project_root).resolve()
     if revision_dir is None:
         pointer = page.read(root/'nightly/current.json')

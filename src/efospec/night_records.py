@@ -38,18 +38,23 @@ def resolve_artifact(root, record, key):
     raise ValueError(f'Missing or changed artifact: {key}')
 
 
-def collect(revision, generation, *, saved=None):
+def collect(revision, generation, *, saved=None, reselect=False):
     from .epoch_report import EpochPage
     root = revision.parents[1]
     night = read(revision/'night.json')['night']
     frames = {f['path']: f for f in read(revision/'observing-log.json')['frames']}
     run = read(revision/'reduction/run.json')
     page = EpochPage(root)
-    if (revision/'report-products.json').exists():
+    if (revision/'report-products.json').exists() and not reselect:
         groups = saved_groups(page, revision, run)
     else:
         from .retained_reductions import retained_reductions
-        groups = saved_groups(page, revision, run)
+        if reselect:
+            from .manual_recovery_report import selected_manual_recoveries
+            groups = [(p, m, {}) for p,m in reversed(selected_manual_recoveries(revision/'reduction'))]
+            groups.append((revision/'reduction',run,{}))
+        else:
+            groups = saved_groups(page, revision, run)
         groups.extend((folder, selected, {}) for folder, selected in retained_reductions(page, revision, run))
     files, owners = {}, {}
     record = dict(schema=1, night=night, generation=generation, revision=revision.name,
@@ -195,7 +200,9 @@ def collect(revision, generation, *, saved=None):
     pointer = root/'QC/redshift-current.json'
     if pointer.exists():
         from .redshift_report import load_redshifts, retained_redshifts
-        saved = load_redshifts(page, revision/'reduction')
+        from .manual_recovery_report import selected_manual_recoveries
+        saved = load_redshifts(page, revision/'reduction',
+                               manuals=[p for p,_ in selected_manual_recoveries(revision/'reduction')])
         earlier = [(p, m) for p,m,_ in groups if p != revision/'reduction']
         for item in retained_redshifts(page, earlier, saved).values():
             raw = Path(item['raw'])
@@ -209,5 +216,41 @@ def collect(revision, generation, *, saved=None):
                 add('host_search_2Dspec',path,job,raw.stem+'_',digest)
             for path, digest in item.get('figures', {}).items():
                 add('host_search_2Dspec', path, job, raw.stem+'_', digest)
+    record['sources'] = {name:str(path.relative_to(root)) for name,path in files.items()}
     verify(record, files)
     return record, files
+
+
+def selected_night(layout):
+    """Only hand out a complete generation with its original reduction inputs."""
+    from .night_publish import PENDING, _validated
+    if layout.mode != 'flat' or safe_path(layout.date_root,PENDING).exists():
+        raise ValueError('Expected a settled flat night')
+    record = read(layout.current)
+    _validated(layout.date_root,record)
+    work = safe_path(layout.date_root.parent, 'development/engine-'+record['night'])
+    if Path(record['worker']) != work:
+        raise ValueError('Unexpected engine workspace')
+    root = safe_path(work, 'runs/'+record['night']+'/efospec')
+    pointer = read(safe_path(root,'nightly/current.json'))
+    if pointer != dict(night=record['night'],revision=record['revision']):
+        raise ValueError('Worker selection changed')
+    for name,value in record['sources'].items():
+        path = safe_path(root,value)
+        if sha256(path) != record['files'][name]:
+            raise ValueError(f'Changed selected file {name}')
+    if record != read(layout.current) or (layout.date_root/PENDING).exists():
+        raise ValueError('Night generation changed')
+    return record
+
+
+def worker_layout(run):
+    """Recognize private work only when its originating night exists."""
+    from .night_layout import resolve_night
+    for parent in Path(run).resolve().parents:
+        if parent.parent.name == 'development' and parent.name.startswith('engine-'):
+            project = parent.parents[2]
+            night = parent.name.removeprefix('engine-')
+            if (project/'runs'/night/'QC/metadata/current.json').is_file():
+                return resolve_night(project,night)
+    return None
