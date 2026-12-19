@@ -65,7 +65,7 @@ raise SystemExit(result.returncode)
               f"project_root={str(tmp_path)!r},epoch=True))")
     result = subprocess.run([sys.executable, '-c', parent], capture_output=True, text=True, timeout=15)
     assert result.returncode == 1, result.stderr
-    transcript = next(tmp_path.glob('runs/2026-12-08/efospec/logs/*.log')).read_text()
+    transcript = next(tmp_path.glob('runs/development/logs/*.log')).read_text()
     assert 'Building metadata for 16 files.' in transcript
     assert 'saved worker JSON' in transcript
     assert (tmp_path/'worker.log').read_text().count('Background needs review') == 2

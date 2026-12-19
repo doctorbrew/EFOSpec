@@ -831,6 +831,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None)
     """Rebuild presentation only; saved science products and recipes stay unchanged."""
     if date.fromisoformat(night).isoformat() != night:
         raise ValueError('observing date must be YYYY-MM-DD')
+    if not worker and revision_dir is None and (Path(project_root)/'runs'/night/'QC/metadata/current.json').is_file():
+        from .night_workflow import run_flat
+        return run_flat(project_root,night,stage='report',options={})
     root = efospec_root(project_root, night)
     # Only an explicitly selected historical revision may use the old layout.
     # Default commands always read/write the efospec namespace.

@@ -38,7 +38,7 @@ def resolve_artifact(root, record, key):
     raise ValueError(f'Missing or changed artifact: {key}')
 
 
-def collect(revision, generation):
+def collect(revision, generation, *, saved=None):
     from .epoch_report import EpochPage
     root = revision.parents[1]
     night = read(revision/'night.json')['night']
@@ -48,7 +48,9 @@ def collect(revision, generation):
     if (revision/'report-products.json').exists():
         groups = saved_groups(page, revision, run)
     else:
-        groups = [(revision/'reduction', run, {})]
+        from .retained_reductions import retained_reductions
+        groups = saved_groups(page, revision, run)
+        groups.extend((folder, selected, {}) for folder, selected in retained_reductions(page, revision, run))
     files, owners = {}, {}
     record = dict(schema=1, night=night, generation=generation, revision=revision.name,
                   parent=None, files={}, artifacts={}, outcomes={}, deliverable=[],
@@ -92,7 +94,9 @@ def collect(revision, generation):
                     continue
                 seen.add(raw)
                 frame = frames[raw]
-                if row.get('raw_sha256', frame['sha256']) != frame['sha256'] or sha256(Path(raw)) != frame['sha256']:
+                if saved and not Path(raw).exists() and saved['raw'].get(Path(raw).name) == dict(path=raw, sha256=frame['sha256']):
+                    record['warnings'].append(f'{Path(raw).name}: raw unavailable, showing saved products')
+                elif row.get('raw_sha256', frame['sha256']) != frame['sha256'] or sha256(Path(raw)) != frame['sha256']:
                     raise ValueError(f'Wrong raw exposure: {raw}')
                 key = Path(raw).name
                 if key in record['raw']:
@@ -149,8 +153,15 @@ def collect(revision, generation):
                     if not source.is_file():
                         continue
                     dest = None
-                    if source.name.startswith(('WaveCalib_', 'Arc_', 'wavelength-map')):
+                    if (source.name.startswith(('WaveCalib_', 'Arc_', 'wavelength-map'))
+                            or source.parent.name == 'wavelength-diagnostics' or source.name == 'sky-check.json'):
                         dest = 'wavelength_calib'
+                    elif source.name == 'response.json':
+                        dest = 'flux_calib'
+                    elif source.name in ('cosmic-mask.npz','cosmic-mask.json','pre-extraction.npz'):
+                        dest = 'QC/pypeit'
+                    elif source.name in ('extraction.json','calibration.json','window-attempts.json'):
+                        dest = 'QC/recipes'
                     elif source.parent.name == 'Calibrations':
                         dest = 'QC/calibrations'
                     elif source.suffix == '.log':
@@ -172,7 +183,9 @@ def collect(revision, generation):
         for item in read(catalogue)['fields'].values():
             field = evidence(root/item['path'], item['sha256'])
             raw = Path(field['raw'])
-            if sha256(raw) != field['raw_sha256']:
+            if saved and not raw.exists():
+                record['warnings'].append(f'{raw.name}: acquisition unavailable')
+            elif sha256(raw) != field['raw_sha256']:
                 raise ValueError('Acquisition changed')
             owner = 'acquisition/'+raw.name
             graph[owner] = []
@@ -190,6 +203,10 @@ def collect(revision, generation):
             job = 'host/'+raw.name
             graph[job] = ['flux/'+raw.name] if item.get('product') else []
             add('host_search_2Dspec', item['record_path'], job, raw.stem+'_')
+            if item.get('diagnostic_arrays'):
+                add('host_search_2Dspec', item['diagnostic_arrays'], job, raw.stem+'_', item['diagnostic_arrays_sha256'])
+            for path,digest in item.get('aperture_diagnostics', {}).items():
+                add('host_search_2Dspec',path,job,raw.stem+'_',digest)
             for path, digest in item.get('figures', {}).items():
                 add('host_search_2Dspec', path, job, raw.stem+'_', digest)
     verify(record, files)

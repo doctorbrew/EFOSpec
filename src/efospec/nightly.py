@@ -46,6 +46,7 @@ def _date(value):
 def _invoke(arguments, output, log_name):
     """Capture the complete worker output; scientific failures do not stop reporting."""
     environment=os.environ.copy()
+    environment['EFOSPEC_TRANSCRIPT_ACTIVE']='1'
     environment.update(MPLBACKEND='Agg',OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
     source=str(Path(__file__).resolve().parents[1])
     environment['PYTHONPATH']=source+os.pathsep+environment.get('PYTHONPATH','')
