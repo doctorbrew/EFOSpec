@@ -186,21 +186,21 @@ def test_hosted_refresh_fetches_snapshot_without_reloading_drafts(classified_nig
         page.route('https://night.example/**', serve)
         page.goto('https://night.example/2026-10-28/')
         page.locator('#slack-objects details').evaluate_all('nodes => nodes.forEach(n => n.open = true)')
-        page.locator('#astronote-text').fill('My edited AstroNote')
+        page.locator('#slack-intro').fill('My edited Slack intro')
         data['rows'][0]['engines']['ngsf'][0].update(text='Refreshed saved candidate', label='Refreshed saved candidate')
         button = page.get_by_role('button', name='Refresh Spectypus results', exact=True)
         button.click()
         page.wait_for_function("document.getElementById('spectypus-status').textContent.startsWith('Spectypus results refreshed')")
         assert 'Refreshed saved candidate' in page.get_by_label('NGSF match for SN <test>', exact=True).locator('option').all_text_contents()[1]
         assert 'Refreshed saved candidate' not in page.locator('#slack-text').input_value()
-        assert page.locator('#astronote-text').input_value() == 'My edited AstroNote'
+        assert page.locator('#slack-intro').input_value() == 'My edited Slack intro'
         assert len(calls) == 2 and 'spectypus-refresh.json?t=' in calls[-1]
         fail = True
         button.click()
         page.wait_for_function("document.getElementById('spectypus-status').textContent.includes('HTTP 503')")
         assert 'Refreshed saved candidate' in page.get_by_label('NGSF match for SN <test>', exact=True).locator('option').all_text_contents()[1]
         assert 'Refreshed saved candidate' not in page.locator('#slack-text').input_value()
-        assert page.locator('#astronote-text').input_value() == 'My edited AstroNote'
+        assert page.locator('#slack-intro').input_value() == 'My edited Slack intro'
         browser.close()
 
 
@@ -334,7 +334,7 @@ def test_local_completion_populates_already_open_log(classified_night, tmp_path)
         page = browser.new_page()
         page.goto((root/'index.html').as_uri())
         page.locator('#slack-objects details').evaluate_all('nodes => nodes.forEach(n => n.open = true)')
-        page.locator('#astronote-text').fill('My draft survives')
+        page.locator('#slack-intro').fill('My draft survives')
         assert 'Unclear' in page.locator('#slack-text').input_value()
         assert refresh(root, external)['status'] == 'updated'
         assert (root/'index.html').read_bytes() == initial
@@ -343,7 +343,7 @@ def test_local_completion_populates_already_open_log(classified_night, tmp_path)
         assert page.get_by_label('NGSF match for SN <test>', exact=True).input_value() == '0'
         assert 'Ia (-7d)' in page.get_by_label('NGSF match for SN <test>', exact=True).locator('option').all_text_contents()[1]
         assert 'Ia (-7d)' not in page.locator('#slack-text').input_value()
-        assert page.locator('#astronote-text').input_value() == 'My draft survives'
+        assert page.locator('#slack-intro').input_value() == 'My draft survives'
         assert sha256(product) == scientific_hash
         product.with_suffix('.asci').write_text('4000 8\n5000 9\n')
         with pytest.raises(ValueError, match='displayed spectra changed'):

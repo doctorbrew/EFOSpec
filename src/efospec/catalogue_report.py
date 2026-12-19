@@ -3,6 +3,7 @@ from pathlib import Path
 
 from .inventory import sha256
 from .naming import source_order
+from .plot_views import plot_attrs
 
 
 def source_coordinates(field):
@@ -98,6 +99,7 @@ def catalogue_qc(page, run, retained=()):
     sections = []
     for field in sorted(fields, key=lambda f:(source_order(f),f['raw'])):
         measurements=field_redshifts(page,field)
+        opening = f'<article class="exposure" {plot_attrs(field["object"], "acquisition")}>'
         content = '<h3>'+_text(field['object']+' / Potential host galaxies')+'</h3><p class="caption">'+_text(Path(field['raw']).name)+'</p>'
         content += source_coordinates(field)
         status=[]
@@ -114,7 +116,7 @@ def catalogue_qc(page, run, retained=()):
         content += _table(['Source','Query status','Sources in Search Cone (30″)','Best-match redshift'],status)
         selection=field.get('candidate_selection')
         if selection:
-            content += '<p class="caption">Showing '+str(selection['selected'])+' of '+str(selection['available'])+' NED galaxy candidates: nearest to the target, maximum 10. SDSS matching is disabled.</p>'
+            content += '<p class="caption">Showing '+str(selection['selected'])+' of '+str(selection['available'])+' nearest NED candidates · SDSS disabled.</p>'
         if field['status'] == 'failed':
             log = Path(field.get('display_parent_record',{}).get('path',page.root/current['fields'][field['raw']]['path']))
             download = page.download(log.parent/'astrometry/solve.log', 'Astrometry log')
@@ -127,7 +129,9 @@ def catalogue_qc(page, run, retained=()):
                           'This retained catalogue attempt has no galaxy overlay.</p>')
             else:
                 status = '<p class="qc-status-bad">'+_text(field['error'])+'</p>'
-            sections.append((source_order(field), '<article class="exposure">'+content+status+'<p>'+download+'</p>'+acquisition_metadata(page,field['object'],show_candidates=True)+host_line_evidence(page,measurements)+'</article>'))
+            sections.append((source_order(field), opening+content+status+'<p>'+download+'</p>'
+                             +acquisition_metadata(page,field['object'],show_candidates=True)+'</article>'
+                             +host_line_evidence(page,measurements)))
             continue
         for name, digest in field['figures_sha256'].items():
             p=Path(name);p.resolve().relative_to(page.root)
@@ -158,12 +162,11 @@ def catalogue_qc(page, run, retained=()):
         content += _table(['Marker','Catalogue','Galaxy candidate','ICRS RA, Dec (deg)','z (NED)','z (Host Emission)','Positional neighbours','NED search'],rows) if rows else '<p>No catalogue-classified galaxies returned inside this image by the available queries.</p>'
         links=[page.download(Path(p),Path(p).suffix[1:].upper()+' overlay') for p in field['figures_sha256']]
         content += '<p>'+' · '.join(links)+'</p>'
-        content += host_line_evidence(page,measurements)
-        sections.append((source_order(field), '<article class="exposure">'+content+'</article>'))
+        sections.append((source_order(field), opening+content+'</article>'+host_line_evidence(page,measurements)))
     # Keep associations without a catalogue image in this same report section.
     for obj in dict.fromkeys(r['object_id'] for r in getattr(page,'typing_annotations',{}).values()):
         remaining=acquisition_metadata(page,obj,show_candidates=True)
         if remaining:
-            sections.append((source_order({'object':obj}), '<article class="exposure"><h3>'+_text(obj+' / Potential host galaxies')
+            sections.append((source_order({'object':obj}), f'<article class="exposure" {plot_attrs(obj, "acquisition")}><h3>'+_text(obj+' / Potential host galaxies')
                 +'</h3>'+source_coordinates({})+'<p>No saved catalogue acquisition overlay for this target.</p>'+remaining+'</article>'))
     return sections

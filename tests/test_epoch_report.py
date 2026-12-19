@@ -76,6 +76,8 @@ def test_pending_response_counts_show_actual_stage_and_direct_anchor(epoch_page)
     html=page.spectra(run,manifest)+page.observations(revision,manifest)
     assert 'Counts extracted; flux calibration pending' in html
     assert 'no matching physical reference' in html and 'GG495' in html
+    from efospec.nightly_collage import selected_panels
+    assert 'no matching physical reference' in selected_panels([((0,), html)])[0]['warnings']
     assert 'Wavelength validation failed' not in html
     assert 'id="spectrum-counts-0"' in html and 'href="#spectrum-counts-0"' in html
     assert 'efospec://review?' in html and 'Open in EFOSpec GUI' in html
@@ -199,12 +201,7 @@ def test_single_file_keeps_assets_local_and_only_explicit_reference_links(epoch_
     assert 'SN &lt;test&gt;' in html and 'Target identity unverified' in html
     assert 'source_selection_required' in html and 'archive/initial-reduction' not in html
     assert 'No earlier reductions.' in html
-    references = {
-        'https://www.wis-tns.org/astronotes/astronote/' + note
-        for note in ('2026-341', '2026-342', '2026-339', '2026-313')
-    }
-    assert all(url.startswith(('data:', '#', 'efospec://review?')) or url in references
-               for url in assets.links)
+    assert all(url.startswith(('data:', '#', 'efospec://review?')) for url in assets.links)
     assert all(url.startswith('data:') for url in assets.images)
     assert all(url[1:] in assets.ids for url in assets.links if url.startswith('#'))
     assert base64.b64decode(assets.downloads[product.name].split(',',1)[1])==product.read_bytes()
@@ -442,59 +439,14 @@ def test_copied_page_works_offline_with_zoom_navigation_and_download(epoch_page,
         context.close();browser.close()
 
 
-def test_astronote_draft_copies_edits_offline_and_keeps_science_unchanged(epoch_page, tmp_path):
-    from playwright.sync_api import sync_playwright
-    project, root, product = epoch_page
-    manifest = root/'nightly/revision-1/reduction/run.json'
-    before = {path: sha256(path) for path in (product, manifest, root/'nightly/current.json')}
+def test_nightly_reports_omit_astronote_and_keep_delivery_tools(epoch_page):
+    project, root, _ = epoch_page
     build_epoch_page('2026-10-28', project)
-    standalone = tmp_path/'night.html'
-    standalone.write_bytes((root/'index-portable.html').read_bytes())
-    with sync_playwright() as pw:
-        browser = pw.chromium.launch()
-        context = browser.new_context(offline=True)
-        page = context.new_page()
-        page.goto(standalone.as_uri())
-        draft = page.get_by_label('AstroNote draft text', exact=True)
-        assert draft.count() == 1
-        initial = draft.input_value()
-        assert 'night of 2026 October 28' in initial
-        assert '{{CLASSIFICATION_COUNTS}}' not in initial
-        assert 'No reduced SN/AT transient spectra' in initial
-        assert 'SNID-SAGE' in initial and 'NGSF' in initial
-        assert initial.count('Jesper Sollerman') == 1
-        assert 'J. Sollerman' not in initial
-        assert 'SN <test>' not in initial  # Extraction does not establish a classification.
-        edited = initial.replace('{{OPTIONAL_NOTABLE_RESULT_OR_UNRESOLVED_OBJECTS}}', 'One reviewed Type II supernova.')
-        draft.fill(edited)
-        # Exercise the offline clipboard path and read what the browser actually copies.
-        page.evaluate('''() => {
-            Object.defineProperty(navigator, 'clipboard', {value: undefined, configurable: true});
-            document.addEventListener('copy', event => {
-                window.copiedDraft = document.activeElement.value.substring(
-                    document.activeElement.selectionStart, document.activeElement.selectionEnd);
-            });
-        }''')
-        page.get_by_role('button', name='Copy AstroNote', exact=True).click()
-        assert page.evaluate('window.copiedDraft') == edited
-        assert page.locator('#astronote-status').inner_text() == 'AstroNote copied.'
-        # Clipboard denial must leave editable text selected with honest manual instructions.
-        page.evaluate('''() => {
-            Object.defineProperty(navigator, 'clipboard', {value: {
-                writeText: async () => { throw new Error('Permission denied'); }
-            }, configurable: true});
-            document.execCommand = () => false;
-        }''')
-        page.get_by_role('button', name='Copy AstroNote', exact=True).click()
-        assert 'press ⌘C or Ctrl+C' in page.locator('#astronote-status').inner_text()
-        assert draft.evaluate('(el) => el.selectionEnd - el.selectionStart') == len(edited)
-        page.set_viewport_size({'width': 390, 'height': 844})
-        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-        page.reload()
-        assert draft.input_value() == initial
-        context.close()
-        browser.close()
-    assert all(sha256(path) == digest for path, digest in before.items())
+    for name in ('index.html', 'index-portable.html'):
+        html = (root/name).read_text()
+        assert 'astronote' not in html.casefold()
+        assert 'id="delivery-export"' in html and 'id="slack-handover"' in html
+        assert 'id="spectrum-download"' in html
 
 
 def test_local_background_geometry_is_not_reported_as_a_successful_reduction(epoch_page):
@@ -712,3 +664,57 @@ def test_unvalidated_response_standard_is_visible_without_an_existing_warning_li
     assert 'response standard retains unvalidated arc wavelengths' in html
     assert 'qc-status-bad' in html
     assert 'Provisional: wavelength unvalidated' not in html
+
+
+def test_plot_views_group_and_filter_offline_without_losing_links(epoch_page, monkeypatch):
+    from playwright.sync_api import sync_playwright
+    from efospec import redshift_report
+    project, root, product = epoch_page
+    revision = root/'nightly/revision-1'
+    packet = revision/'QC/ambiguous'
+    save(packet/'review.json', dict(object='Ambiguous', raw_name='ambiguous.fits', candidates=[]))
+    for label in ('profiles', 'acquisition-1'):
+        Image.new('RGB', (40, 20), 'white').save(packet/f'FitQC_test_{label}.jpg')
+    image = product.parent.parent/'style-preview/FitTrace_target.jpg'
+    record = dict(object='SN <test>', raw='science.fits', record_path=str(revision/'night.json'),
+                  figures={str(image): sha256(image)}, ned=dict(status='ok', candidate=None),
+                  spectral=dict(status='no_host_lines'))
+    monkeypatch.setattr(redshift_report, 'load_redshifts', lambda *a, **kw: {'science.fits': record})
+    build_epoch_page(root.parent.name, project)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(offline=True)
+        page.goto((root/'index-portable.html').as_uri())
+        overview = page.get_by_role('tab', name='Reduction Overview')
+        assert overview.get_attribute('aria-selected') == 'true'
+        target = page.locator('.source-group').filter(has_text='SN <test>')
+        assert target.locator('#spectrum-0').count() == 1
+        assert target.locator('#redshift-science').count() == 1
+        assert not target.locator('[data-view=acquisition]').count()
+        overview.press('ArrowRight')
+        assert page.get_by_role('tab', name='Extraction').get_attribute('aria-selected') == 'true'
+        assert target.locator('img:visible').count() == 3
+        assert not page.locator('#observations').is_visible()
+        page.get_by_role('tab', name='Acquisition').click()
+        assert page.locator('.source-name:visible').all_text_contents() == ['Ambiguous']
+        assert page.locator('.source-group img:visible').count() == 1
+        page.get_by_role('tab', name='QC', exact=True).click()
+        assert target.locator('img:visible').count() == 2
+        assert page.get_by_text('Spatial Profile and Trace Identification', exact=True).is_visible()
+        page.set_viewport_size(dict(width=390, height=844))
+        page.get_by_role('tab', name='2D host search').click()
+        assert page.locator('.source-name:visible').all_text_contents() == ['SN <test>']
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.locator('#redshift-science .enlarge').click()
+        page.keyboard.press('Escape')
+        assert not page.locator('dialog').is_visible()
+        page.evaluate("location.hash='spectrum-0'")
+        page.wait_for_selector('#spectrum-0')
+        assert overview.get_attribute('aria-selected') == 'true'
+        assert page.locator('#spectrum-0 .qc-status-bad').is_visible()
+        plain = browser.new_page(java_script_enabled=False, offline=True)
+        plain.goto((root/'index.html').as_uri())
+        assert plain.locator('#observations').is_visible()
+        assert plain.locator('#redshift-science').is_visible()
+        assert not plain.locator('.view-bar').is_visible()
+        browser.close()

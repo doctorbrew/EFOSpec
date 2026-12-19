@@ -83,16 +83,11 @@ def render_selection(page, groups):
                 redshift_schema=REDSHIFT_SCHEMA)
     payload = json.dumps(data).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     script = (Path(__file__).parent / 'web/fit-selection.js').read_text()
-    status = ('Saved choices at report generation. Load saved choices if another page has updated them.' if saved else
-              'No saved selection yet. All displayed science objects are initially selected.')
+    status = 'Saved selection loaded.' if saved else 'All science targets selected by default.'
     return ('''<details class="fit-selection" id="spectypus-fitting"><summary>Spectypus fitting choices</summary>
-<p>Check objects to fit on the next Spectypus run. Uncheck private or unwanted objects, then save.
-Choices apply to every spectrum of the exact object name in this observing night and survive new reductions.
-After the first save, new object names remain unchecked until selected.</p>
-<p>Enter <strong>Redshift z</strong> to choose the value for fitting, then save. All source and measurement
-details are optional. Your chosen z overrides other supplied redshifts and carries across reductions of this night.
-Blank z uses existing metadata, or free-z when none is known. Run Spectypus with <code>--mode auto</code>
-for fixed-z where a value is supplied. Saving never starts fits.</p>
+<ul class="caption"><li>Selections apply to all spectra of each target for this night.</li>
+<li>Set z to override the default in <code>--mode auto</code>. Leave blank to use existing metadata or fit z.</li>
+<li>Saving applies to the next run.</li></ul>
 <div class="table-wrap"><table><thead><tr><th>Object</th><th>Fit</th><th>Redshift z</th><th>Source / notes (optional)</th><th>Skip reason</th></tr></thead><tbody>'''
             + ''.join(rows) + '''</tbody></table></div>
 <p><label>Your name (optional) <input type="text" data-fit-reviewer aria-label="Redshift reviewer" placeholder="Optional"></label></p>
@@ -100,10 +95,7 @@ for fixed-z where a value is supplied. Saving never starts fits.</p>
 <button type="button" data-fit-load>Load saved choices</button>
 <input type="file" data-fit-file accept=".json,application/json" hidden></p>
 <p data-fit-status role="status" aria-live="polite">''' + escape(status) + '''</p>
-<p class="caption">Choose the nightly EFOSpec folder when saving. If folder saving is unavailable,
-replace <code>spectypus-selection.json</code> in <code>''' + escape(str(page.root)) + '''</code>
-with the downloaded file before running Spectypus. A download alone does not apply the choices.
-These controls do not remove spectra from this reduction report or change sharing permissions.</p>
+<ul class="caption"><li>Save <code>spectypus-selection.json</code> in the nightly EFOSpec folder.</li></ul>
 <noscript>JavaScript is required to edit and save fitting choices.</noscript></details>
 <style>.fit-selection{margin:18px 0;padding:14px;border:1px solid var(--line);border-radius:8px}
 .fit-selection summary{cursor:pointer;color:var(--forest)}.fit-selection input[type=checkbox]{width:20px;height:20px}

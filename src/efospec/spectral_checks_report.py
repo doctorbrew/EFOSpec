@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 from html import escape
 from .inventory import sha256
+from .plot_views import plot_attrs
 
 
 def spectral_check_cards(page, run, retained=()):
@@ -42,7 +43,7 @@ def spectral_check_cards(page, run, retained=()):
             value=(f"{band['delta_angstrom']:+.3f} +/- {band['sigma_angstrom']:.3f} Angstrom (formal)"
                    if 'delta_angstrom' in band else band.get('reason',band['status']))
             rows.append('<li>'+escape(band['band']+': '+value)+'</li>')
-        cards.append('<article class="exposure"><h3>'+escape(result['object'])+' / Telluric wavelength check</h3>'
+        cards.append(f'<article class="exposure" {plot_attrs(result["object"], "qc")}><h3>'+escape(result['object'])+' / Telluric wavelength check</h3>'
             '<p class="qc-status-bad">'+escape(result['status'].replace('_',' '))+'</p>'
             '<p>No wavelength correction applied. Atmospheric-template and resolution systematics are not included in formal errors.</p>'
             '<ul>'+''.join(rows)+'</ul><p>'+page.download(path,'Diagnostic JSON')+' · '
@@ -66,8 +67,9 @@ def cosmic_check_cards(page, run, retained=()):
             path=mask.with_suffix('.json')
             if json.loads(path.read_text())!=record:
                 raise ValueError('cosmic-ray evidence changed')
-            cards.append('<article class="exposure"><h3>'+escape(row['object'])+' / Cosmic-ray mask</h3>'
-                '<p>'+str(record['flagged_pixels'])+' / '+str(record['total_pixels'])+' pixels flagged before source finding.</p>'
-                '<p class="qc-status-bad">Mask propagation recorded; scientific acceptance of cosmic-ray identification remains under review.</p>'
-                '<p>'+page.download(path,'Mask provenance JSON')+' · '+page.download(mask,'Mask and processed detector arrays')+'</p></article>')
+            cards.append(f'<details class="qc-unvalidated" {plot_attrs(row["object"], "qc")}>'
+                '<summary>'+escape(row['object'])+' / Cosmic-ray mask · '+escape(Path(record['raw']).name)
+                +' · '+str(record['flagged_pixels'])+' / '+str(record['total_pixels'])+' flagged · under review</summary>'
+                '<p>Flagged before source finding. Cosmic-ray identification awaits scientific acceptance.</p>'
+                '<p>'+page.download(path,'Mask details (JSON)')+' · '+page.download(mask,'Mask and detector arrays')+'</p></details>')
     return ''.join(cards)

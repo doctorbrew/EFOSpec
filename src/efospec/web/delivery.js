@@ -219,7 +219,7 @@
       } catch (_) { storageAvailable = false; }
     }
     nameStatus.textContent = storageAvailable
-      ? 'Name choices and review notes are saved in this browser for this observing night.'
+      ? 'Names and notes saved in this browser.'
       : 'Browser storage is unavailable. Name choices last only until this page is closed or reloaded.';
   }
   updateNames();

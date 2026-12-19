@@ -34,13 +34,11 @@ def background_evidence(run):
             len(fit['invalid_rows']) if 'invalid_rows' in fit else '—',_number(fit.get('reduced_chi2')),geometry])
     content='<h3>Backgrounds used in this reduction</h3>'
     if rows:
-        content += ('<p>Saved extraction records include the background fit, spatial degree, retained samples and masked rows. '
-                    'Separate manual polynomial experiments are optional.</p>'
-                    +_table(['Target','Grism','Product','Fit status','Spatial degree','Band width (px/side)',
-                             'Minimum accepted samples/side','Masked rows','Reduced χ²','Geometry comparison'],rows))
-        content += ('<p class="caption">“Default retained” means the fit could not compare alternative geometries using a clean withheld ring. '
-                    'Background subtraction was still performed where the fit is recorded. Convergence alone does not establish host removal '
-                    'or target identity; fixed-sky extraction does not propagate background-model covariance.</p>')
+        content += _table(['Target','Grism','Product','Fit status','Spatial degree','Band width (px/side)',
+                             'Minimum accepted samples/side','Masked rows','Reduced χ²','Geometry comparison'],rows)
+        content += ('<ul class="caption"><li>Default bands retained when the comparison region was unusable.</li>'
+                    '<li>A converged fit does not confirm host removal or target identity.</li>'
+                    '<li>Fixed-sky errors exclude background-model covariance.</li></ul>')
     else:
         content += '<p>No extracted products with background evidence are recorded in this revision.</p>'
     failures=[e for e in run.get('errors',[]) if e.get('code')=='background_support_required']
@@ -64,7 +62,7 @@ def calibration_overview(run):
     science=[r for r in run.get('results',[]) if r.get('role')=='science']
     content='<h3>Same-night standard responses</h3>'
     content += (f'<p>{len(responses)} response functions recorded from {len(standards)} standard extractions; '
-                f'{len(science)} science flux products delivered. Response files and their exposure associations are listed below.</p>')
+                f'{len(science)} science flux products.</p>')
     # Report successful operations separately from the limits recorded by the reducer.
     if science:
         steps=[]

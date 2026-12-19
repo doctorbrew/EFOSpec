@@ -13,6 +13,7 @@ from .paths import efospec_root
 from .inventory import sha256
 from .naming import source_order
 from .report import CSS
+from .plot_views import plot_attrs, view_bar, asset
 from .review_handoff import failure_reason, recovery_advice, review_url, review_command
 
 
@@ -80,7 +81,7 @@ class EpochPage:
         sizing = f' style="aspect-ratio:{aspect_ratio:g}"' if aspect_ratio is not None else ''
         return (f'<figure class="{css_class}"><figcaption>{_text(title)}</figcaption>'
                 f'<button class="{button_class}"{sizing} type="button" aria-label="Enlarge {_text(title)}">'
-                f'<img loading="lazy" src="{url}" alt="{_text(title)}"></button>'
+                f'<img loading="lazy" width="{preview.width}" height="{preview.height}" src="{url}" alt="{_text(title)}"></button>'
                 + self.download(path, "Save figure").replace(
                     '<a ', '<a class="save-figure" data-inline-download ', 1) + "</figure>")
 
@@ -112,10 +113,10 @@ class EpochPage:
         current=('<p class="qc-status-bad"><strong>Latest retry:</strong> '+_text(update['summary'])+'</p>'
                  if update else '')
         return (current+'<p class="qc-status-bad">'+('Original attempt — ' if update else '')+_text(item.get('code', 'Reduction failed'))
-                +': '+_text(failure_reason(item))+'</p><p>'+_text(recovery_advice(item))+'</p>'
+                +': '+_text(failure_reason(item))+'</p>'
                 +'<p>'+ ' · '.join(filter(None, [launch, log]))+'</p>'
-                +('<details class="review-help"><summary>Desktop launch help</summary><p class="launch-status" role="status"></p><p>Requires EFOSpec on this computer '
-                   'and access to the original run. If this viewer blocks desktop apps, open the report in Safari or run this command in Terminal:</p><pre>'
+                +('<details class="review-help"><summary>Review steps</summary><p class="launch-status" role="status"></p>'
+                   '<ul><li>'+_text(recovery_advice(item))+'</li><li>Run on the reduction computer</li></ul><pre>'
                    +_text(review_command(run_dir, raw))+'</pre></details>' if raw else ''))
 
     def exposure_time(self, result, frames):
@@ -224,7 +225,7 @@ class EpochPage:
             notice = ('<p class="qc-status-bad">'+_text('; '.join(issues))+
                       '. See Reduction Log.</p>') if issues else ''
             section_order.append(source_order(result))
-            sections.append(f'<article class="exposure" id="{_text(id_prefix)}-{i}"><h3>{_text(title)}</h3>'
+            sections.append(f'<article class="exposure" {plot_attrs(result.get("object", "Unknown"), "extraction")} id="{_text(id_prefix)}-{i}"><h3>{_text(title)}</h3>'
                 f'<p class="caption">{downloads}</p>'
                 +notice+log+telluric_notice+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
@@ -238,10 +239,14 @@ class EpochPage:
             links=' · '.join([self.download(Path(result['product']),'Counts FITS'),self.download(Path(result['ascii']),'Counts ASCII')])
             section_order.append(source_order(result))
             pending=result.get('pending_checks', ['Wavelength validation failed; unshifted arc wavelengths, no flux calibration.'])
+            if run.get('method') == 'native_raw_calibration_manual_recovery':
+                pending = ['Manual background refit · wavelength unresolved · no flux or telluric calibration', *pending]
             from .review_handoff import failures, counts_delivery_status
             handoff=next((item for item in failures(run) if item.get('path')==result['raw']), None)
-            sections.append(f'<article class="exposure" id="{_text(id_prefix)}-counts-{i}"><h3>'+_text(title)+'</h3>'
-                '<p class="qc-status-bad">'+_text(counts_delivery_status(result,run))+'. '+_text(' '.join(pending))+'</p>'
+            sections.append(f'<article class="exposure" {plot_attrs(result.get("object", "Unknown"), "extraction")} id="{_text(id_prefix)}-counts-{i}"><h3>'+_text(title)+'</h3>'
+                '<p class="qc-status-bad">'+_text(counts_delivery_status(result,run))+'.</p>'
+                + ('<details class="qc-unvalidated"><summary>Pending checks</summary><ul>'
+                   + ''.join('<li class="qc-status-bad">'+_text(check)+'</li>' for check in pending)+'</ul></details>' if pending else '')
                 +(self.failure_notice(run_dir,handoff) if handoff else '')
                 +'<p>'+links+'</p><div class="plots">'+''.join(self.figure(plots/(kind+'.png'),title+' / '+kind)
                     for kind in ('counts','traces','profiles'))+'</div>'+self.lightcurve(result.get('object',''))+'</article>')
@@ -255,7 +260,7 @@ class EpochPage:
                                                 setup.get('filter'), setup.get('slit')]))
                 title += self.exposure_time(item, frames)
                 section_order.append(source_order(item))
-                sections.append(f'<article class="exposure" id="{_text(id_prefix)}-{group}-{i}">'
+                sections.append(f'<article class="exposure" {plot_attrs(item.get("object", "Unknown"), "extraction")} id="{_text(id_prefix)}-{group}-{i}">'
                     f'<h3>{_text(title)}</h3>'+self.failure_notice(run_dir, item)
                     +self.failure_cards(run_dir,item,title)+self.lightcurve(item.get('object',''))
                     +'<p class="caption">'+_text(Path(item.get('path', '')).name)+'</p></article>')
@@ -338,9 +343,9 @@ class EpochPage:
                 _text(setup.get('slit', '')), _text(seconds),
                 outcomes.get(raw, 'No saved reduction'),*cells])
         note = {
-            'not_run':'Host-emission measurements are a separate post-reduction step; no saved run is available for this observing night.',
-            'partial_current':'Saved 2D host-emission diagnostics are retained for unchanged reductions after verifying their inputs and figures. Newly selected recoveries need a new line search; their earlier measurements are not reused.',
-            'previous_revision':'Saved host-emission measurements belong to an earlier reduction revision and have not been reused. Current NED values may still be available from the saved catalogue associations.'
+            'not_run':'Host search not run.',
+            'partial_current':'Host results cover unchanged exposures only. Recovered spectra need a new line search.',
+            'previous_revision':'Host measurements from the earlier reduction are excluded.'
         }.get(getattr(self,'redshift_status',None), '')
         return (_table(['Target', 'UTC start', 'Role', 'Setup', 'Slit', 'Seconds', 'Result', 'z (NED)', 'z (Host Emission)'], rows)
                 + ('<p class="caption">'+_text(note)+'</p>' if note else ''))
@@ -381,11 +386,11 @@ class EpochPage:
                         content+='<p>'+self.download(Path(item['diagnostics']['review_file']),'Sky-line measurements')+'</p>'
                 for item in run.get('review_counts_errors',[]):
                     content+='<p class="qc-status-bad">'+_text(item['object']+' review extraction: '+item['error'])+'</p>'
-                content += '<p>'+self.download(run_dir/'run.json','Daily response and extraction record')+'</p>'
+                content += '<p>'+self.download(run_dir/'run.json','Response and extraction details')+'</p>'
             content+=self.wavelength_checks(run_dir)
             readiness=run_dir/'setup-checks.json'
             if readiness.exists():
-                content+='<p>'+self.download(readiness,'Raw calibration readiness by exposure')+'</p>'
+                content+='<p>'+self.download(readiness,'Calibration checks')+'</p>'
         return content
 
     def wavelength_checks(self, run_dir):
@@ -407,7 +412,7 @@ class EpochPage:
             content+='<details'+css+'><summary>'+_text(title)+' — '+_text(status)+'</summary>'
             content+='<p>'+_text(reason)+'. '+_text(description)+'</p>'
             content+=self.figure(path.parent/'wavelength.png',title+' / wavelength checks')
-            content+='<p>'+self.download(path,'Fit measurements and provenance')+'</p></details>'
+            content+='<p>'+self.download(path,'Fit measurements')+'</p></details>'
         return content
 
     def qc(self, revision, run, retained=()):
@@ -423,18 +428,17 @@ class EpochPage:
         host_status = self.read(revision/'host-review.json')
         host_notice = ''
         if host_status.get('status') in {'partial', 'failed'}:
-            host_notice = '<p class="qc-status-bad">Potential host and redshift analysis incomplete. '
-            host_notice += _text('; '.join(host_status.get('errors', []))) + '</p>'
+            host_notice = '<details class="qc-unvalidated"><summary>Host and redshift analysis incomplete</summary><p>'
+            host_notice += _text(' · '.join(host_status.get('errors', [])).replace(str(self.root)+'/', '')) + '</p></details>'
         sections, backgrounds = [], []
         for raw, (folder, review) in sorted(packets.items(), key=lambda item: source_order(item[1][1])):
             if raw not in current:
                 continue
             title = review.get('object', raw)
             historical = Path(review.get('parent_run', '')).resolve() != (revision/'reduction').resolve()
-            provenance = ('Retained historical candidate geometry; IDs do not refer to the current reduction. '
-                          if historical else 'Candidate geometry from this reduction. ')
+            geometry = 'Historical candidate IDs · earlier reduction' if historical else 'Current candidate IDs'
             original = self.root/'QC'/Path(raw).stem
-            cards = []
+            cards, acquisitions = [], []
             for suffix, label in [('science', '2D Spectrum'), ('traces', 'Sky-subtracted 2D spectrum'),
                                   ('profiles', 'Spatial Profile and Trace Identification'),
                                   ('acquisition-1', 'Acquisition 1'), ('acquisition-2', 'Acquisition 2')]:
@@ -447,41 +451,32 @@ class EpochPage:
                     matches=[image]
                 if matches:
                     ratio = 5/3 if suffix in ('science','traces') else None
-                    cards.append(self.figure(matches[0], title+' / '+label,
+                    group = acquisitions if suffix.startswith('acquisition-') else cards
+                    group.append(self.figure(matches[0], title+' / '+label,
                                              full_width=suffix=='profiles', aspect_ratio=ratio))
             candidates = ', '.join(f'C{c.get("number", i+1)}: x={c.get("anchor_raw_x", c.get("raw_spatial_pixel", 0)):.2f}'
                                    for i, c in enumerate(review.get('candidates', [])))
             profile_info = self.read(folder/'profile-display.json')
             summed = profile_info.get('profile_statistic', '').startswith('sum ')
-            profile_description = (
-                'The spatial profiles sum background-subtracted electrons over the stated y rows at each fixed x. '
-                'Background subtraction uses a saved fit; the zero level is not imposed on the curves. '
-                if summed else
-                'A fitted background is unavailable for these profiles; they show median electrons including sky across the stated y rows at each fixed x. ')
-            if profile_info.get('background_source'):
-                profile_description += 'The profiles use a retained two-sided PypeIt fit; the 2D panels above retain the parent reduction state. '
-            if profile_info.get('profile_background_x_limits'):
-                profile_description += 'Curves are shown only within the supported background interval; candidate markers can lie outside it. '
-            current_layout=profile_info.get('layout')=='three wavelength panels; before subtraction only'
-            if current_layout:
-                profile_description=('Three equal air-wavelength intervals show summed data before subtraction, '
-                    'with the saved sky model overlaid where available. No new background is fitted. '
-                    'Candidate labels retain the saved review IDs and do not establish target identity. ')
-            sections.append((source_order(review), f'<article class="exposure"><h3>{_text(title)}</h3>'
-                f'<p class="caption">{_text(raw)} · Identity {_text(review.get("identity", "unverified").lower())}</p>'
-                f'<p class="caption">{_text(provenance)}</p>'
-                f'<p>{_text(candidates)} <span class="caption">(raw detector pixels)</span></p>'
-                '<p class="caption">Raw detector: full frame and extraction window. Candidate traces: saved source paths. '
-                'Sky residual: background-subtracted window, shown without and with those paths. '
-                'Where no sky fit exists, the plots are labeled as counts including sky. '
-                + profile_description
-                +('' if current_layout else 'Q2 and Q3 are the second and third quarters of the extraction window along y; '
-                'the legend gives inclusive raw-pixel ranges. Line-style markers locate candidates at the middle row.')+'</p>'
-                f'<div class="qc-plots">{"".join(cards)}</div>'
-                + ('<p class="caption">Candidate line styles: solid, dashed, dash-dot, dotted. '
-                   'Candidate IDs remain fixed. '
-                   + self.download(folder/'profile-display.json', 'Profile display details')+'</p>'
-                   if (folder/'profile-display.json').is_file() else '')+'</article>'))
+            notes = []
+            if candidates:
+                notes.append('Raw detector pixels · '+candidates)
+            if profile_info.get('layout') == 'three wavelength panels; before subtraction only':
+                notes.append('Three equal air-wavelength intervals. Sums before subtraction with saved sky model where available.')
+            else:
+                notes.append('Summed electrons after sky subtraction.' if summed else
+                             'Median electrons including sky. No fitted background.')
+                if profile_info.get('background_source'):
+                    notes.append('Earlier two-sided PypeIt fit for profiles only.')
+                if profile_info.get('profile_background_x_limits'):
+                    notes.append('Profiles stop at the fitted limits. Markers may lie outside them.')
+                notes.append('Q2 and Q3 span the middle two quarters along y. See legend for raw rows.')
+            sections.append((source_order(review), f'<article class="exposure" {plot_attrs(title, "qc")}><h3>{_text(title)}</h3>'
+                f'<p class="caption">{_text(raw)} · {geometry} · Identity {_text(review.get("identity", "unverified").lower())}</p>'
+                '<details><summary>Trace and profile details</summary><ul>'
+                + ''.join('<li>'+_text(note)+'</li>' for note in notes) + '</ul>'
+                + self.download(folder/'profile-display.json', 'Profile settings') + '</details>'
+                + f'<div class="qc-plots">{"".join(cards)}</div></article>'))
             # An explicit current review supersedes old candidate drawings.
             # Keep historical evidence accessible without presenting its rejected
             # markers as the current source geometry.
@@ -491,7 +486,7 @@ class EpochPage:
                 selected=load_failure_profile(revision/'reduction',error['path'])
                 if selected and selected[1].get('selection'):
                     selected_folder,display=selected
-                    current_profile=(f'<article class="exposure"><h3>{_text(title)}</h3>'
+                    current_profile=(f'<article class="exposure" {plot_attrs(title, "qc")}><h3>{_text(title)}</h3>'
                         '<p class="caption">Current reviewed aperture geometry.</p>'
                         '<div class="qc-plots">'+self.figure(selected_folder/'profiles.png',
                             title+' / Reviewed spatial profile',full_width=True)+'</div>'
@@ -499,6 +494,11 @@ class EpochPage:
                     order,older=sections[-1]
                     sections[-1]=(order,current_profile+'<details><summary>Earlier candidate diagnostics (superseded)</summary>'
                                   +older+'</details>')
+            if acquisitions:
+                sections.append((source_order(review),
+                    f'<article class="exposure" {plot_attrs(title, "acquisition")}><h3>{_text(title)} / Acquisition</h3>'
+                    f'<p class="caption">{_text(raw)} · {geometry}</p>'
+                    f'<div class="qc-plots">{"".join(acquisitions)}</div></article>'))
             # Discover saved polynomial experiments; never invent a global C3 recipe.
             rows, background_cards, experiments = [], [], {}
             for path in sorted(set(original.glob('*/background.json')) | set(folder.glob('*/background.json'))):
@@ -519,7 +519,7 @@ class EpochPage:
             if rows:
                 for image in original.glob('FitQC_*background-order.jpg'):
                     background_cards.insert(0, self.figure(image, title+' / Polynomial order comparison'))
-                backgrounds.append(f'<article class="exposure"><h3>{_text(title)}</h3>'
+                backgrounds.append(f'<article class="exposure" {plot_attrs(title, "qc")}><h3>{_text(title)}</h3>'
                     '<p class="note">Provisional source selection for this exposure only. Background-subtracted counts; no flux calibration or verified host separation.</p>'
                     + _table(['Candidate', 'Raw x', 'Degree', 'Background x bands', 'Valid spectrum'], rows)
                     + '<div class="qc-plots">'+''.join(background_cards)+'</div></article>')
@@ -556,14 +556,12 @@ class EpochPage:
                 if image.is_file() and sha256(image)==digest:
                     cards.append(self.figure(image,name+' / '+filename.removesuffix('.jpg').split('_')[-1]))
                 else:self.warnings.append(name+': trace review figure changed')
-            sections.append('<article class="exposure"><h3>'+_text(name)+' / Trace geometry review</h3>'
-                '<p class="note">Historical C-labels are retained here. Their paths were checked against '
-                'the current bias/flat-corrected pixels in six independent spectral sections. '
-                'At least three sections need local contrast S/N ≥3. A passing check is not target identification. '
-                'The historical trial FWHM of 4 pixels is used for this comparison.</p>'
+            sections.append(f'<article class="exposure" {plot_attrs(name, "qc")}><h3>'+_text(name)+' / Trace geometry review</h3>'
+                '<ul class="caption"><li>Historical IDs and 4 px FWHM.</li>'
+                '<li>Local contrast S/N ≥3 in at least three of six spectral sections.</li>'
+                '<li>Identity and slit centring unverified.</li></ul>'
                 +_table(['Historical candidate','Raw x','Positive sections','Evidence'],rows)
-                +'<p class="caption">The saved historical curves are shown unchanged: solid C1, dashed C2, '
-                'dash-dot C3, with thicker lines. These diagnostics do not establish on-slit centring.</p>'
+                +'<p class="caption">C1 solid · C2 dashed · C3 dash-dot</p>'
                 +'<div class="qc-plots">'+''.join(cards)+'</div></article>')
             error=next((e for e in self.read(manifest).get('errors',[]) if e.get('object')==name),None)
             if error:
@@ -626,7 +624,7 @@ class EpochPage:
                 note=('Geometry checks only; test widths are spatial pixels. No new extraction or default change.'
                       if record.get('mode')=='geometry_preflight' else
                       'PypeIt extraction trials; source identities remain unverified. See trial record for failures.')
-                sections.append(f'<article class="exposure"><h3>{_text(name)} · Bounded background</h3>'
+                sections.append(f'<article class="exposure" {plot_attrs(name, "qc")}><h3>{_text(name)} · Bounded background</h3>'
                     f'<p class="note">{note} Neighbour exclusions use the saved candidates and requested source guard.</p>'
                     +_table(['Candidate','Raw x','Pixels per side','Bands at middle row','Geometry'],rows)
                     +(_table(['Candidate','Degree','Extraction','Valid flux bins','Minimum accepted / side'],extractions) if extractions else '')
@@ -662,7 +660,7 @@ class EpochPage:
         if validations:
             v = self.read(validations[-1]);counts = Counter(x.get('status', 'unknown') for x in v.get('results', []))
             note = '<p class="caption">Latest retained native diagnostic: '+_text(', '.join(f'{n} {k.replace("_", " ")}' for k, n in counts.items()))
-            note += f'; {len(v.get("errors", []))} failed checks. These retained diagnostics are separate from this revision’s calibration provenance.</p>'
+            note += f'; {len(v.get("errors", []))} failed checks in the earlier run.</p>'
         historical = (_table(['Grism', 'Filter', 'Slit', 'Recorded status', 'Held-out RMS (px)'], rows)+note
                       if rows else '<p>No retained native calibration groups.</p>')
         if not revision:
@@ -700,9 +698,8 @@ class EpochPage:
         current += (_table(['Standard','UTC start','Setup','Status','Download'],responses)
                     if responses else '<p>No contemporary response was built; see failed exposures.</p>')
         current += _table(['Spectrum','Reference standard','Observed standard exposure'], associations)
-        current += ('<p>'+str(len(run.get('held_out',[])))+' held-out exposure transfers recorded; '
-                    +str(len(run.get('held_out_errors',[])))+' transfer checks failed. '
-                    'These test internal repeatability, not an independent absolute scale.</p>')
+        current += ('<p>'+str(len(run.get('held_out',[])))+' held-out exposure transfers · '
+                    +str(len(run.get('held_out_errors',[])))+' failed</p>')
         transfers=[]
         for check in run.get('held_out',[]):
             setup=check['setup'];ratio=check.get('median_ratio')
@@ -712,7 +709,7 @@ class EpochPage:
                 _text(Path(check['training_raw']).name),_text(Path(check['raw']).name),
                 'Unavailable' if ratio is None else f'{ratio:.3f}',_text(bands)])
         if transfers:
-            current+='<h3>Independent-exposure response checks</h3><p>Recovered flux divided by the physical standard reference; unity is closure. Slit losses and transparency can change these ratios.</p>'
+            current+='<h3>Independent-exposure response checks</h3><p>Recovered / reference flux · internal repeatability only</p>'
             current+=_table(['Setup','Response exposure','Test exposure','Median ratio','Continuum bands'],transfers)
         return current+historical
 
@@ -733,8 +730,7 @@ class EpochPage:
 
     def archive_folders_and_logs(self, revision):
         current = revision.relative_to(self.root)
-        content = '<ul><li>Latest reduction: <code>'+_text(str(current))+'</code></li>'
-        content += '<li>Products, calibration dependencies and selected QC retained.</li></ul>'
+        content = '<p>Latest reduction · <code>'+_text(str(current))+'</code></p>'
         downloads = [self.download(p, p.name) for p in sorted((revision/'logs').glob('*.log'))]
         content += '<details><summary>Download logs</summary>'
         content += ('<ul>'+''.join('<li>'+d+'</li>' for d in downloads if d)+'</ul>'
@@ -906,9 +902,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
             geometry.append([_text(item['object']),*gaps,item['background_minimum_side_samples']])
         if geometry:
             retained_background=background
-            background='<h3>Current provisional backgrounds</h3><p>Nearby finite bands follow the source trace, with guards for source wings and trace movement. '
-            background+='Distances below run from the final fitted aperture edge to the nearest sampled pixel centre, in detector pixels. '
-            background+='The local background can include extended galaxy light; this is not validated host deblending. These fits retain two-sided support without aperture overlap.</p>'
+            background='<h3>Provisional backgrounds</h3><ul class="caption">'
+            background+='<li>Gap from aperture edge to nearest sampled pixel centre.</li>'
+            background+='<li>Two-sided bands may include extended host light. Host separation unvalidated.</li></ul>'
             background+=_table(['Target','Left gap (pixels)','Right gap (pixels)','Minimum retained pixels per side'],geometry)
             background+='<p>'+page.download(rescue_path/'verification.json','Provisional product and background audit')+'</p>'
             background+='<h3>Other retained background diagnostics</h3>'+retained_background
@@ -921,7 +917,7 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     calibration_content=page.calibrations(revision)
     native=revision/'native-validation'
     if (native/'validation.json').exists():
-        calibration_content+='<h3>Contemporary raw-calibration checks</h3><p>These checks use the selected native masters. They do not change the archive-calibrated spectra above.</p>'
+        calibration_content+='<h3>Contemporary raw-calibration checks</h3><p>Native masters · archive-calibrated spectra unchanged.</p>'
         calibration_content+=page.download(native/'validation.json','Native validation record')
         calibration_content+=page.wavelength_checks(native)
     recovered={x['raw'] for _,m in manuals for x in m.get('results',[])}
@@ -940,7 +936,6 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
                 id_prefix=f'backup-{j}-spectrum',entries=True)
             continue
         if manual_run.get('review_counts'):
-            spectra+='<h3>New manual count extraction — retained for review</h3><p>Background refitted on native pixels. Wavelength acceptance remains unresolved; no calibrated flux or telluric correction is claimed.</p>'
             spectra+=page.spectra(manual_path,dict(manual_run,results=[]),id_prefix=f'manual-{j}-spectrum')
         spectrum_entries+=page.spectra(manual_path,dict(manual_run,review_counts=[]),
             id_prefix=f'manual-{j}-spectrum',entries=True)
@@ -967,7 +962,6 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
                            for x in run.get('review_counts_errors',[])))
         if not unresolved:
             issues='<details><summary>Original nightly failures and diagnostic evidence</summary>'+issues+'</details>'
-        issues='<p>Selected recovery products and their calibration warnings are listed in Spectra and the observing log.</p>'+issues
     for saved_path,saved_run in retained:
         if saved_run.get('errors') or saved_run.get('skipped'):
             issues+='<h3>Unchanged earlier issues</h3>'+page.problems(saved_run,saved_path)
@@ -979,11 +973,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     page.warnings.extend(iraf_page.warnings)
     if iraf_content:
         write_comparison_page(iraf_page,revision,iraf_content)
-        iraf_content='<p><a href="iraf-comparison.html">Open separate IRAF comparison report</a>. The nightly spectra above show PypeIt only.</p>'
+        iraf_content='<p><a href="iraf-comparison.html">Open IRAF comparison</a></p>'
         titles.insert(2,('iraf-comparison','IRAF comparison'))
         content.insert(2,iraf_content)
     from .delivery_report import render_delivery
-    from .astronote_report import render_astronote
     from .slack_report import render_slack
     sharing_groups = [*reversed(manuals), *([(rescue_path, rescue)] if rescue else []),
                       (revision/'reduction', run), *retained]
@@ -991,7 +984,6 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     content[0] += render_selection(page, sharing_groups)
     titles.append(('delivery', 'Science Products (for TNS uploads)'))
     content.append(render_delivery(page, revision, run, [*retained,*manuals])
-                   + render_astronote(night, page.read(revision/'observing-log.json').get('frames', []), sharing_groups)
                    + render_slack(page, revision, sharing_groups, output_dir=destination.parent))
     from .spectrum_download import render_spectrum_download
     download_content = render_spectrum_download(page, revision, sharing_groups, ''.join(content))
@@ -1004,17 +996,19 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     stats = reduction_summary(summary_run, manuals, rescue)
     warning = '<p class="note">'+_text('; '.join(page.warnings))+'</p>' if page.warnings else ''
     scope = ('<p class="caption">Processed in this revision: '+_text(', '.join(state['targets']))
-             +'. Unchanged earlier spectra remain in this log with their saved plots and downloads.</p>') if state.get('targets') else ''
+             +'. Unchanged earlier spectra remain in this log.</p>') if state.get('targets') else ''
     if revision_dir is not None:
         scope += '<p class="caption">Review of processing revision '+_text(revision.name)+'. The selected nightly reduction is unchanged.</p>'
     html = f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Nightly LOG - NTT/EFOSC2 (ePESSTO+) · {night} · EFOSpec</title><style>{CSS}{EPOCH_CSS}{HOST_CSS}</style></head><body><main>
+<title>Nightly LOG - NTT/EFOSC2 (ePESSTO+) · {night} · EFOSpec</title><style>{CSS}{EPOCH_CSS}{HOST_CSS}{asset('css')}</style></head><body><main>
 <header class="masthead"><span class="brand">Nightly LOG - NTT/EFOSC2 (ePESSTO+)</span><span class="eyebrow">EFOSC2 · {night}</span></header>
 <div class="intro"><div><span class="eyebrow">Observing night</span><h1>{night}</h1></div><p>{stats}</p></div>
+{view_bar()}
+<div id="night-content">
 {scope}
 <nav class="tabs" aria-label="Report sections">{''.join(f'<a href="#{a}">{t}</a>' for a,t in titles)}</nav>
-{warning}{sections}<footer>EFOSpec · {night} · Saved figures and measurements</footer></main>
-<dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog><script>{SCRIPT}</script></body></html>'''
+{warning}{sections}</div><footer>EFOSpec · {night}</footer></main>
+<dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog><script>{SCRIPT}</script><script>{asset('js')}</script></body></html>'''
     from .report_assets import write_report_bundle
     bundle=write_report_bundle(destination,html)
     save_report_products(page,revision,[*reversed(manuals),*([(rescue_path,rescue)] if rescue else []),
@@ -1071,7 +1065,7 @@ def build_filtered_page(run_dir):
             +'</div></article>')
         bg = result['background']
         backgrounds.append([title, str(bg['spatial_degree']), str(bg['minimum_side_samples']),
-                            f'{bg["reduced_chi2"]:.3f}', page.download(directory/'extraction.json','Fit and provenance')])
+                            f'{bg["reduced_chi2"]:.3f}', page.download(directory/'extraction.json','Fit details')])
         wave = result['wavelength']
         detail = (page.download(Path(flux['response']['path']), 'Experimental response FITS')
                   if 'response' in flux else _text(flux.get('error', 'No physical flux reference')))

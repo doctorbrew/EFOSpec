@@ -130,9 +130,7 @@ def write_report_bundle(destination, html):
     portable=destination.with_name(destination.stem+'-portable.html')
     note=(f'<p class="caption" data-report-assets="local">'
           f'<a href="{portable.name}">'
-          'Self-contained report</a>. '
-          'Figures and Save figure downloads are included in this page. For other file downloads, open the report '
-          'in Chrome or Safari with its report-assets folder alongside.</p>')
+          'Self-contained report</a> · Keep <code>report-assets/</code> beside this page for file downloads.</p>')
     compact=compact.replace('</footer>',note+'</footer>',1) if '</footer>' in compact else compact.replace('</body>',note+'</body>',1)
     # T3 binds out-of-workspace previews to a file's device/inode. Replacing
     # index.html invalidates cached URLs, even when the HTML itself is valid.

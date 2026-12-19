@@ -216,15 +216,15 @@ def panel(page, target):
             if sha256(file)!=digest: raise ValueError('photometry asset checksum mismatch')
         links=' · '.join(page.download(folder/name,label) for name,label in
             [('raw.json','Broker response'),('photometry.csv','ZTF/Rubin flux CSV'),
-             ('tns-photometry.json','TNS photometry'),('lightcurve.json','Provenance'),
+             ('tns-photometry.json','TNS photometry'),('lightcurve.json','Photometry details'),
              ('FitLightcurve.pdf','PDF')] if (folder/name).is_file())
-        notes=' '.join(data['warnings'])
+        notes = ''.join('<li>'+escape(w)+'</li>' for w in dict.fromkeys(data['warnings']))
         image=page.figure(folder/'FitLightcurve.jpg',target+' / Light curve') if (folder/'FitLightcurve.jpg').exists() else ''
         return ('<details class="lightcurve"><summary>Light curve — '+escape(data['status'])+'</summary>'
             '<p class="caption">ARGUS / BOOM-Babamul · Retrieved '+escape(data['generated_utc'])+'</p>'
-            '<p class="qc-status-bad">'+escape(notes)+'</p>'+image+'<p>'+links+'</p></details>')
+            + ('<ul class="qc-status-bad">'+notes+'</ul>' if notes else '') + image+'<p>'+links+'</p></details>')
     except (OSError,ValueError,KeyError,TypeError):
-        return '<p class="qc-status-bad">Light curve unavailable: saved provenance or assets failed verification.</p>'
+        return '<p class="qc-status-bad">Light curve unavailable — saved files failed verification.</p>'
 
 
 def add_arguments(parser):

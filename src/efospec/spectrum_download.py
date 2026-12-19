@@ -181,30 +181,24 @@ def render_spectrum_download(page, revision, groups, sections):
     payload = collect_downloads(page, revision, groups, sections)
     rows = []
     for i, target in enumerate(payload['targets']):
-        warnings = ' '.join(target['warnings'])
+        count = target['spectra']
+        label = 'spectrum' if count == 1 else 'spectra'
         rows.append(f'<label class="spectrum-download-choice"><input class="spectrum-download-target" type="checkbox" value="{i}"> '
-                    f'{escape(target["name"])} — {target["spectra"]} spectrum/spectra'
-                    f'</label><p class="qc-status-bad">{escape(warnings)}</p>' if warnings else
-                    f'<label class="spectrum-download-choice"><input class="spectrum-download-target" type="checkbox" value="{i}"> '
-                    f'{escape(target["name"])} — {target["spectra"]} spectrum/spectra</label>')
-        rows.append('<p class="spectrum-host-note caption">'+str(target['host_plot_count'])+
-                    ' available host/context JPGs.'+(' No saved host plots are available.' if not target['host_plot_count'] else '')+'</p>')
+                    f'{escape(target["name"])} · {count} {label}</label>')
+        if target['warnings']:
+            rows.append('<details class="qc-unvalidated"><summary>Calibration and identity warnings</summary><ul>'
+                        + ''.join('<li>'+escape(w)+'</li>' for w in target['warnings']) + '</ul></details>')
+        rows.append('<span class="spectrum-host-note caption">Host and acquisition plots · '
+                    +str(target['host_plot_count'])+'</span>')
         if target['host_warnings']:
             rows.append('<p class="spectrum-host-note qc-status-bad">'+escape(' '.join(target['host_warnings']))+'</p>')
     config = json.dumps(payload).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
     script = (Path(__file__).parent/'web/spectrum_download.js').read_text()
-    return ('<div id="spectrum-download"><p>Select one or several targets to download their saved products. '
-            'Each target contains FITS, ASCII and spectrum JPGs, with only '
-            '<code>_extraction</code> and <code>_hostemission</code> subfolders for available diagnostics. '
-            'Multiple targets are grouped into separate target folders in one ZIP.</p>'
-            '<p class="caption">Plots are JPG only. No PDFs, JSON, manifests or text notes are included. '
-            'Saved masks, units, source names and scientific status are unchanged. '
-            'Review the warnings in this log before sharing. Nothing is uploaded or sent.</p>'
+    return ('<div id="spectrum-download">'
             '<p><label><input id="spectrum-download-host" type="checkbox" checked> '
             'Include host-emission and redshift plots</label></p>'
-            '<p class="caption">Includes available 2D host-line diagnostics, line-profile/redshift fits, '
-            'spatial checks and acquisition context in <code>_hostemission/</code>. Earlier-reduction '
-            'diagnostics are labelled in their filenames and below; no analysis is rerun.</p>'
+            '<ul class="caption"><li>FITS, ASCII and JPG files grouped by target.</li>'
+            '<li>Optional host plots include acquisition images and labelled earlier checks.</li></ul>'
             '<div style="display:grid;gap:8px">'+(''.join(rows) or '<p>No saved science spectra available.</p>')+
             '</div><p><button type="button" id="spectrum-download-build">Download selected ZIP</button></p>'
             '<p id="spectrum-download-status" role="status" aria-live="polite">No targets selected.</p>'

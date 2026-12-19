@@ -179,6 +179,20 @@ python scripts/reduce_epoch.py 2026-12-08 --rerun-all
 
 Open **`runs/2026-10-28/efospec/index.html`**.
 
+**Reduction Overview** opens with the observing log and groups saved plots by
+target. Use **Jump to target** or follow an exposure or redshift link in the log.
+The top bar filters the same cards across the night.
+
+- **Extraction** shows each spectrum or count product with its trace and spatial profile.
+- **2D host search** shows the independent line search and saved follow-up checks.
+- **Acquisition** shows the field images. Expand the details for coordinates and catalogues.
+- **QC** shows traces, profiles, masks and available source checks.
+- **Light curves** shows one saved plot per target when available.
+
+Return to **Reduction Overview** for the issues, calibrations, archive and export
+tools. Warnings stay beside the relevant products. Expand **Reduction Log** for
+the full notes. Without JavaScript the original sections remain readable.
+
 Use this main nightly HTML for status and issues. Do not generate separate
 diagnostic HTML pages unless explicitly requested. Show diagnostic plots directly
 in the conversation for aperture/background review; retain their data and
@@ -308,37 +322,6 @@ bottom of the nightly log, after **Reduction Archive**.
   page. **Reset delivery defaults** restores the original names. Public/private
   selections and the review checkbox are not restored automatically.
 
-### Copy a TNS AstroNote draft
-
-The **Science Products** section includes an editable **TNS AstroNote draft**.
-Each rebuilt report fills in its observing-night date and the supplied Stockholm/IIA
-observing team followed by the retained ePESSTO+ author list. Reorder the leading
-authors as needed, replace the marked fields, and click **Copy AstroNote**. If
-clipboard access is blocked, the text is selected for manual copying with ⌘C or
-Ctrl+C. Copy edits before closing or reloading; they are not saved to disk.
-
-- The abstract automatically counts unique reduced SN/AT designations from the current
-  selection, including retained/manual products. Repeated exposures and AT/SN aliases
-  count once; failed, count-only, missing and superseded products do not add targets.
-  These are reduced-sample totals, not a spectral-subtype classification breakdown.
-- Recorded science grisms, filters, slit widths and binning are filled in; attempted
-  setups without a selected reduced spectrum are labelled. Standard-only setups are omitted.
-- Survey/broker credits and the SNID, SNID-SAGE, GELATO, Superfit and NGSF clauses
-  are reference options from the collaboration template, with explicit pruning markers.
-  Keep only providers and methods used for the reported classifications.
-- Data availability remains a marked review field. The standard PESSTO/WISeREP/TNS
-  sentence is supplied in the drafting notes for use after public access is verified.
-  Related Objects and scientific classes still
-  require review; extraction does not establish a class.
-- Expand **Drafting notes and reference clauses** for citations and guidance on
-  author order, redshifts, phases and uncertain results. The table text is a local
-  drafting aid, not a verified TNS import schema.
-- Works offline in both report variants. Copying neither changes science products
-  nor publishes to TNS. Existing reports gain the draft on a report-only rebuild:
-  `python -m efospec.epoch_report YYYY-MM-DD` in the EFOSpec environment.
-- The author baseline and template are maintained in
-  `src/efospec/astronote_report.py`; separate template/roster files are unnecessary.
-
 ### Copy a Slack handover and match images
 
 The **Science Products → Slack handover** panel prepares `ePESSTO+ DATE Summary!`
@@ -390,7 +373,7 @@ the entered text. Template details and reduction notes are not appended.
   Detached copies can use **Import saved refresh file** with `spectypus-refresh.json`.
   A different night, changed spectra or changed selected reduction is rejected;
   rebuild the nightly log when the reduction itself changes.
-- Refresh preserves AstroNote text, Type, z, Phase, Survey, target inclusion and available match
+- Refresh preserves the Slack introduction, Type, z, Phase, Survey, target inclusion and available match
   selections. A newly available single configuration defaults to its first saved
   result; multiple configurations still require a choice. Removed selections clear.
 - Automatic synchronization is **local only** and never runs fits, regenerates

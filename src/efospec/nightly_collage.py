@@ -30,7 +30,7 @@ class SpectrumPanel(HTMLParser):
         attrs = dict(attrs)
         if tag == 'h3':
             self.in_heading = True
-        if tag == 'p' and 'qc-status-bad' in attrs.get('class', '').split():
+        if tag in ('p', 'li') and 'qc-status-bad' in attrs.get('class', '').split():
             self.in_warning = True
         if tag == 'figure':
             self.figure_count += 1
@@ -42,7 +42,7 @@ class SpectrumPanel(HTMLParser):
 
     def handle_endtag(self, tag):
         if tag == 'h3': self.in_heading = False
-        if tag == 'p': self.in_warning = False
+        if tag in ('p', 'li'): self.in_warning = False
         if tag == 'figure': self.in_figure = False
 
     def handle_data(self, value):
@@ -152,8 +152,6 @@ def render_daily_collage(page, revision, entries, *, plot_python=None):
     downloads = ' · '.join([page.download(pdf, 'Collage PDF'), page.download(jpg, 'Collage JPG (300 dpi)')])
     return ('<details class="daily-collage"><summary>All spectra from '+escape(page.night)
             +' — one collage</summary><p>'+downloads+'</p>'
-            '<p class="caption">Composed from saved spectrum images with their original scales. '
-            'Missing spectra and calibration warnings remain explicit; this is a raster composite.</p>'
             +page.figure(jpg, 'Daily spectrum collage / '+page.night, full_width=True)+'</details>')
 
 

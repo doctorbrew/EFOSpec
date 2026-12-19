@@ -81,16 +81,14 @@ def near_trace_card(page, source):
                f"Aperture/background trials span topocentric z = {review['z_trial_range'][0]:.5f}–"
                f"{review['z_trial_range'][1]:.5f}; this range is a sensitivity check, not a confidence interval.</p>")
     result += _table(['Line', 'Observed vacuum λ (Å)', 'Fit S/N', 'Observed FWHM (Å)', 'Use'], rows)
-    result += ('<p class="caption">Local pixel-integrated Gaussian fits in count-level apertures. '
-               'Spatial background: bounded two-sided PypeIt fit, 30 pixels per side, spatial degree 1. '
-               'Errors exclude calibration, slit illumination and full background/resampling covariance. '
-               'Widths are observed, not deconvolved. Weak model components are not detections. '
-               'The dashed black line marks the SN trace; red shows line excess and blue the scaled continuum. '
-               'The pre-processed 2D panels show local-continuum-subtracted data. '
-               'Each 2D panel has its own display stretch; compare morphology, not colours between panels.</p>')
+    result += ('<details><summary>Line fit and display</summary><ul>'
+               '<li>Pixel-integrated Gaussian fits in counts. Two-sided PypeIt sky, 30 pixels per side, degree 1.</li>'
+               '<li>Observed widths. Errors exclude calibration, slit illumination and full resampling and sky covariance.</li>'
+               '<li>Weak components are unconfirmed. Compare shape across independently scaled, continuum-subtracted panels.</li>'
+               '<li>Dashed black marks the SN trace, red the excess and blue the scaled continuum.</li></ul></details>')
     figure = next(Path(p) for p in saved_figures if p.endswith('.jpg'))
     result += page.figure(figure, title, full_width=True)
-    links = [page.download(path, 'Near-trace measurements and provenance'),
+    links = [page.download(path, 'Near-trace measurements'),
              page.download(Path(review['spectrum']), 'Diagnostic count spectrum')]
     links += [page.download(Path(p), 'Near-trace figure PDF') for p in saved_figures if p.endswith('.pdf')]
     return result+'<p>'+' · '.join(links)+'</p></article>'

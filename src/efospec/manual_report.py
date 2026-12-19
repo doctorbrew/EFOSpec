@@ -36,6 +36,4 @@ def reduction_manuals(page, revision, project):
                 stream.write(payload)
         rows.append('<li>'+page.download(destination, label)+'</li>')
     return ('<h3 id="reduction-manuals">Reduction manuals</h3>'
-            '<p>Download the HTML manual to open it offline, or use the individual PDFs. '
-            'These are the manual versions bundled when this report was generated.</p>'
             '<ul>'+''.join(rows)+'</ul>')

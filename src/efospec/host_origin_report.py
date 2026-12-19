@@ -48,7 +48,9 @@ def origin_section(page, record):
         return ''
     content = '<div class="host-origin"><h4>Narrow-line spatial origin check</h4>'
     content += '<p class="qc-status-bad">'+escape(MESSAGES.get(review['status'], review['reason']))+'</p>'
-    content += '<p>Native detector profiles before and after the saved sky subtraction, with varied line and bracketing continuum windows. Scaled continuum is a shape reference, not a measured PSF. Physical origin remains unconfirmed; accepted spectra and redshifts are unchanged.</p>'
+    if review['lines']:
+        content += ('<ul class="caption"><li>Detector profiles before and after sky subtraction.</li>'
+                    '<li>Scaled continuum is a shape reference only. Physical origin remains unconfirmed.</li></ul>')
     if review.get('wavelength_validated') is False:
         content += '<p class="qc-status-bad">Wavelength calibration is unvalidated; line identities and windows remain provisional.</p>'
     if review['lines']:
@@ -58,7 +60,7 @@ def origin_section(page, record):
             offset = 'Not measured' if value is None else f'{value:+.1f}'
             content += '<tr><td>'+escape(line['group'])+'</td><td>'+escape(line['status'])+'</td><td>'+offset+'</td></tr>'
         content += '</tbody></table>'
-    links = [page.download(Path(review['record_path']), 'Spatial assessment and provenance')]
+    links = [page.download(Path(review['record_path']), 'Spatial measurements')]
     links += [page.download(Path(p), 'Spatial figure PDF') for p in review['figures'] if p.endswith('.pdf')]
     content += '<p>'+' · '.join(links)+'</p>'
     for p in review['figures']:

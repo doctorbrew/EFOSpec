@@ -25,7 +25,6 @@ copying them into each guide; retain dated evidence separately from instructions
 | View or download all nightly spectra in one collage | [Daily spectrum collage](guides/epoch-workflow.md#daily-spectrum-collage) |
 | Package public/private spectra for WISeREP | [Delivery guide](guides/wiserep-delivery.md) |
 | Share a clean spectrum ZIP from the nightly log or a prepared folder | [Collaborator sharing](guides/spectrum-downloads.md) |
-| Copy and edit the nightly ePESSTO+ TNS AstroNote draft | [Nightly report draft](guides/epoch-workflow.md#copy-a-tns-astronote-draft) |
 | Copy the Slack handover and selected SNID/NGSF plots | [Nightly sharing](guides/epoch-workflow.md#copy-a-slack-handover-and-match-images) |
 | Edit source/aperture/background in the desktop app | [Desktop guide](guides/desktop.md) |
 | Automatic nightly light curves and explicit ARGUS retrieval | [Light curves](guides/lightcurves.md) |

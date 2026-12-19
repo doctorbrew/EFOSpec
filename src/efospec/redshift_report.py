@@ -2,6 +2,7 @@
 from html import escape
 from pathlib import Path
 import math
+from .plot_views import plot_attrs
 from .inventory import sha256
 from .field_catalogues import redshift_label
 from .paths import file_hashes_match
@@ -159,14 +160,11 @@ def extraction_caption(record):
             valid=np.asarray(a['valid'],bool)&np.isfinite(a['counts'])
             partial=int(np.sum(valid&(pixels.sum(axis=1)<geometry.sum(axis=1))))
             total=int(valid.sum())
-    note=(f'<p class="caption">Independent host-search diagnostic: ±{radius:g} spatial pixels, '
-          'row-wise spatial-median sky, counts and vacuum wavelengths. The main Spectrum card '
-          'uses the delivered extraction, PypeIt sky subtraction, flux calibration and air wavelengths. '
-          'These are different extractions of the same exposure; the host-search curve is not the delivered spectrum.</p>')
+    note=(f'<ul class="caption"><li>Host search · ±{radius:g} px · spatial-median sky per row · counts · vacuum Å.</li>'
+          '<li>Independent extraction, not the delivered spectrum.</li></ul>')
     if partial:
-        note+=(f'<p class="qc-status-bad">Archived host search includes {partial} of {total} samples with incomplete apertures. '
-               'Partial sums can create artificial dips, in addition to sky residuals. This saved diagnostic and its '
-               'measurements are preserved; new searches reject incomplete apertures. Percentile display limits do not repair these residuals.</p>')
+        note+=(f'<p class="qc-status-bad">{partial} of {total} samples with incomplete apertures. '
+               'Partial sums can create artificial dips.</p>')
     return note
 
 
@@ -185,24 +183,30 @@ def redshift_section(page, records, *, include_intro=True):
         from .report_display import display_figures
         saved_figures=display_figures(page, 'redshift', record['record_path'], record['figures'])
         figures=[Path(p) for p in saved_figures if p.endswith('.jpg')]
-        links=[page.download(Path(record['record_path']),'Measurements and provenance')]
+        links=[page.download(Path(record['record_path']),'Measurements')]
         links.extend(page.download(Path(p),'Figure PDF') for p in saved_figures if p.endswith('.pdf'))
         links.extend(page.download(Path(p),'Line-profile diagnostics') for p in saved_figures if p.endswith('redshift-profiles.json'))
         links.extend(page.download(Path(p),'Aperture counts: '+Path(p).stem) for p in record.get('aperture_diagnostics',{}))
-        content+=f'<article class="exposure" id="{escape(anchor)}"><h3>{escape(title)}</h3>'
+        content+=f'<div {plot_attrs(record["object"], "host")} data-raw="{escape(Path(record["raw"]).name)}">'
+        from .host_review_report import review_section
+        review = review_section(page,record)
+        content+=f'<article class="exposure" id="{escape(anchor)}">'
+        if review:
+            content+='<div class="host-pair"><div class="host-primary">'
+        content+=f'<h3>{escape(title)}</h3>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
         if figures:
             content+=extraction_caption(record)
         search=spectral.get('aperture_search',{})
         if len(search.get('trials',[]))>1:
-            content+='<p class="caption">The wide ±20-pixel search was unresolved; a fixed ±10-pixel trace-centred search uses the same masks and significance gates. Emission need not be spatially separated from the transient. This does not establish a host association.</p>'
+            content+='<p class="caption">Unresolved at ±20 px. Retried at ±10 px with the same masks and thresholds. Host association unconfirmed.</p>'
         if spectral['status'] in {'reduction_unavailable','unsupported_setup'}:
             content+='<p class="qc-status-bad">Spectral search blocked: '+escape(spectral['reason'])+'.</p>'
         candidate=record['ned'].get('candidate')
         if candidate and candidate['metadata'].get('z') is not None and spectral.get('z_heliocentric') is not None:
             difference=abs(float(candidate['metadata']['z'])-spectral['z_heliocentric'])
             if difference>.005:
-                content+='<p class="qc-status-bad">The catalogue and spectral estimates differ. Check the catalogue measurement method and source association before assigning a host redshift.</p>'
+                content+='<p class="qc-status-bad">NED and spectral redshifts disagree. Check the host association.</p>'
         if spectral.get('method')=='halpha_nii_complex' and spectral.get('z') is not None:
             sol=spectral['solutions'][0];fit=sol['groups'][0]
             content+='<p class="qc-status-bad">Provisional Hα+[N II] complex redshift: one blended complex, not three independent line groups. '
@@ -223,13 +227,13 @@ def redshift_section(page, records, *, include_intro=True):
         content+='<p>'+ ' · '.join(links)+'</p>'
         if spectral['status']!='unsupported_setup':
             content+=page.figure(figures[0] if figures else None,title,full_width=True)
-        from .host_review_report import review_section
-        content+=review_section(page,record)
+        if review:
+            content+='</div>'+review+'</div>'
         from .host_origin_report import origin_section
         content+=origin_section(page,record)
         content+='</article>'
         from .near_trace_report import near_trace_card
         content+=near_trace_card(page,record)
         from .trace_comparison_report import trace_comparison_cards
-        content+=trace_comparison_cards(page,source=record)
+        content+=trace_comparison_cards(page,source=record)+'</div>'
     return content

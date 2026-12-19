@@ -41,7 +41,7 @@ def comparison_section(page, revision):
     text+='Agreement is not independent validation; IRAF wavelength medium/frame may be unspecified.</p>'
     text+='<p>Matching identifies the raw exposure, not necessarily the same source. '
     text+='Compare the saved aperture records and detector geometry before interpreting flux differences.</p>'
-    text+='<p>'+page.download(manifest,'Comparison provenance (JSON)')+'</p>'
+    text+='<p>'+page.download(manifest,'Comparison details (JSON)')+'</p>'
     for error in record['scan_errors']:
         text+='<p class="qc-status-bad">'+_text(error['path']+': '+error['error'])+'</p>'
     if not record['candidates']:

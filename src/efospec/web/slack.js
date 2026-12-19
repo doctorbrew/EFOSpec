@@ -198,7 +198,7 @@
       const list = element('ul', '', details);
       for (const warning of data.warnings) element('li', warning, list);
     }
-    refreshStatus.textContent = `Spectypus results refreshed (${data.generated_at}). Drafts and handover edits preserved; unavailable selections cleared.`;
+    refreshStatus.textContent = `Spectypus results refreshed (${data.generated_at}). Handover edits preserved.`;
   }
   document.getElementById('spectypus-refresh').addEventListener('click', async function () {
     if (location.protocol === 'file:') {
