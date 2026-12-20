@@ -137,7 +137,8 @@ def collect(revision, generation, *, saved=None, reselect=False):
                         continue
                     dest = None
                     if (source.name.startswith(('WaveCalib_', 'Arc_', 'wavelength-map'))
-                            or source.parent.name == 'wavelength-diagnostics' or source.name == 'sky-check.json'):
+                            or source.parent.name == 'wavelength-diagnostics' or source.name == 'sky-check.json'
+                            or (source.parent.name == 'red-sky' and source.name in ('check.json','curves.npz'))):
                         dest = 'wavelength_calib'
                     elif source.name == 'response.json':
                         dest = 'flux_calib'
@@ -158,7 +159,7 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     if dest:
                         prefix = Path(raw).stem+'_'
                         for part in source.relative_to(exposure_dir).parts[:-1]:
-                            if part.startswith('window-half-') or part in ('automatic-background-retry', 'trace-padding-retry'):
+                            if part.startswith('window-half-') or part in ('automatic-background-retry', 'trace-padding-retry', 'red-sky'):
                                 prefix += part+'_'
                         add(dest,source,wave if dest == 'wavelength_calib' else job,prefix)
                 if group in ('errors','skipped'):

@@ -95,8 +95,24 @@ each agree with that shift within 3 Å. The two disjoint estimates must agree
 with one another within 3 Å as well. If a check fails, keep the arc grid.
 The standalone red diagnostic still measures offsets without applying them.
 
-A passing shift applies once to the air wavelength map. The original arc map
-and separate red estimates remain available. These checks use the same sky
-pixels and do not establish absolute accuracy. Gr16 stays counts-only pending
-independent validation. See [O₂ review trials](../guides/pipeline-diagnostics.md#nightly-wavelength-review)
-for the later object-only measurement.
+If a disjoint band cannot supply its own resolution, retry that band with
+the matched native arc FWHM and record the original failure. A weak peak or
+a discrepant offset cannot trigger this retry.
+
+Apply the passing shift once. Before exporting provisional Gr16/OG530 flux,
+check **both the target and the same-night standard** as follows.
+
+- Reserve 9100–9750 Å in air, beyond the 9000 Å vacuum limit of the fit.
+  On the shifted grid, measure each spatial side separately after masking
+  the source and bad pixels. Require at least 20 surviving columns per
+  sample and at least 90% coverage.
+- Use the matched arc width and the full-sky peak quality thresholds.
+  Require a residual within ±1.5 Å on each side. Never apply this residual.
+- Keep counts when either side fails, the standard lacks a passing check,
+  or there is no supported response. The standalone `reduce-red` command
+  still produces diagnostic counts only.
+
+These checks use other sky features in the same exposure. They cannot
+measure object centering in the slit, red fringing, slit losses or absolute
+flux accuracy. [O₂ trials](../guides/pipeline-diagnostics.md#nightly-wavelength-review)
+remain separate from the primary spectrum.

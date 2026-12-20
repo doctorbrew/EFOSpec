@@ -63,9 +63,9 @@ two-sided background gate remain unchanged.
   and background bands are measured per exposure, not selected by this setup list.
 - Extract and retain counts before selecting a response. Optical flux uses only
   a successful response with the identical setup and passing science wavelength
-  checks. Gr16 counts and standard-response diagnostics remain available while
-  independent red-wavelength validation is pending. A passing
-  [red sky fit](sky-correlation-qc.md#nightly-gr16-review-counts) shifts review counts only.
+  checks. Gr16 provisional flux requires the [red sky checks](sky-correlation-qc.md#nightly-gr16-review-counts)
+  on both the exposure and its same-night, identical-setup standard. If either
+  check fails, retain counts and report the reason.
 - Optical standards attempt the independent sky check; failed checks retain
   arc-only wavelengths and their measured failure reasons. Their wavelength status, observed
   raw exposure/hash, physical reference, response/hash and extinction/hash follow
@@ -90,8 +90,8 @@ two-sided background gate remain unchanged.
   show “Counts extracted; flux calibration pending” with the actual remaining check.
 - Gr16 saves the whole-band correlation and two disjoint-band measurements
   (6500–7450 and 7650–8500 air Å). Offset disagreement above 3 Å is explicit.
-  Agreement alone does not establish line identity, significance or absolute
-  wavelength accuracy, and never authorizes a correction.
+  A separate 9100–9750 Å check tests the residual on each side of the source.
+  Agreement provides no absolute wavelength or flux certification.
 - Automatic extraction retains locally supported initial neighbours even when
   the provisional sky search cannot see them. Untestable flanks retain a guard.
   Final bands use calibrated pixels and never polynomial sky extrapolation as

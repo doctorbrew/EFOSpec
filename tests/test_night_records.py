@@ -112,6 +112,20 @@ def test_oxygen_trial_stays_out_of_delivery_even_when_parent_is_eligible(revisio
         collect(revision, 'next')
 
 
+def test_red_sky_diagnostics_follow_exposure_and_retry(revision):
+    folder = revision/'reduction/exposures/raw1'
+    for attempt in ('', 'trace-padding-retry'):
+        evidence = folder/attempt/'red-sky'
+        evidence.mkdir(parents=True)
+        (evidence/'check.json').write_text('{}')
+        (evidence/'curves.npz').write_bytes(b'curves')
+    record, files = collect(revision, 'g1')
+    verify(record, files)
+    for prefix in ('raw1_', 'raw1_trace-padding-retry_'):
+        for name in ('check.json', 'curves.npz'):
+            assert 'wavelength_calib/'+prefix+'red-sky_'+name in files
+
+
 def test_background_retries_keep_separate_diagnostics(revision):
     folder = revision/'reduction/exposures/raw1'
     for name in ('', 'automatic-background-retry', 'trace-padding-retry'):

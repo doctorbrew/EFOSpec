@@ -120,3 +120,47 @@ def test_covered_sky_rejects_unsubstantiated_global_correction(defect):
     if defect=='full_alias':after['ranges'][0]['quality']['edge_peak']=True
     if defect=='full_noise':before['ranges'][0]['quality']['peak_correlation']=.2
     assert covered_validation_warnings(before,after) is None
+
+
+def gr16_sky():
+    before, after = covered_records()
+    for stage in (before, after):
+        stage['ranges'][0]['range_vacuum_angstrom'] = [6020., 9000.]
+    sides = [dict(deepcopy(after['ranges'][0]), side=name, shift_angstrom=0.,
+                  range_air_angstrom=[9101., 9748.]) for name in ('left','right')]
+    band = dict(status='measured', shift_angstrom=-4.)
+    return dict(validation_passed=True, validation_policy='full-spectrum', quality_policy='full-sky-v3',
+                status='validated_sky', shift_angstrom=-4., applied_shift_angstrom=-4.,
+                full_sky=before, corrected_full_sky=after, correlation=band,
+                band_consistency=dict(status='consistent', bands=[band.copy(),band.copy()]),
+                red_holdout=dict(range_air_angstrom=[9100.,9750.], sides=sides))
+
+
+@pytest.mark.parametrize('defect', ['missing','duplicate','weak','residual','overlap','unapplied','bands','short'])
+def test_gr16_flux_requires_two_withheld_sides_and_original_shift(defect):
+    from efospec.native_sky import red_flux_eligible
+    sky = gr16_sky()
+    assert red_flux_eligible(sky)
+    sides = sky['red_holdout']['sides']
+    if defect == 'missing': sides.pop()
+    if defect == 'duplicate': sides[1]['side'] = 'left'
+    if defect == 'weak': sides[0]['quality']['peak_correlation'] = .49
+    if defect == 'residual': sides[1].update(approximate_shift_angstrom=1.51, shift_angstrom=1.51)
+    if defect == 'overlap': sky['full_sky']['ranges'][0]['range_vacuum_angstrom'][1] = 9400.
+    if defect == 'unapplied': sky['applied_shift_angstrom'] = None
+    if defect == 'bands': sky['band_consistency']['bands'][1]['shift_angstrom'] = 1.
+    if defect == 'short': sides[0]['range_air_angstrom'] = [9200.,9400.]
+    assert not red_flux_eligible(sky)
+
+
+def test_red_response_selection_skips_closer_unchecked_standard(tmp_path):
+    from efospec.daily_reduction import select_response
+    from test_daily_reduction import entry, frame
+    target, near, far = frame(), entry(tmp_path, 61342.19), entry(tmp_path, 61342.1)
+    for f in (target, near['frame'], far['frame']):
+        f['setup'].update(grism='Gr16', filter='OG530')
+    far['counts'] = dict(sky_flexure=gr16_sky())
+    assert select_response(target, [near, far]) is far
+    with pytest.raises(ValueError, match='no successful'):
+        select_response(target, [near])
+    assert select_response(target, [near], allow_pending_red=True) is near

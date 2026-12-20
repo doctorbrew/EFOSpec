@@ -133,7 +133,7 @@ def rescue_daily(parent, output, *, night, counts_runs=(), targets=None, boxcar_
             if (frame['role']!='science' and not standard_allowed) or not supported(frame) or frame['night']!=night.replace('-',''):
                 raise ValueError('unsupported science exposure for provisional rescue')
             validate_counts(record,frame)
-            standard=select_response(frame,old['standards'])
+            standard=select_response(frame,old['standards'],allow_pending_red=include_pending_red)
             bundle=load_calibrations(record['calibration_directory'])
             validate_associations(frame,bundle['record']['associations'])
             if bundle['record']['setup']!=frame['setup']:raise ValueError('science master setup mismatch')

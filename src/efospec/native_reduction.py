@@ -153,9 +153,10 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
          'held_out_6363_pass':False,'lines':[]}
     if red_counts_only:
         from .reduction_checks import check_red_sky
+        arc_width = (qa.get('measured_fwhm_pixel') or 0.) * float(np.median(np.diff(waveair[:, waveair.shape[1]//2])))
         diagnostic = check_red_sky(data, waveair, directory/'red-sky',
             {'raw':frame['path'], 'raw_sha256':frame['sha256'], 'setup':frame['setup'],
-             'data_unit':'electron', 'raw_pixel_origin_yx':[ylo,xlo]})
+             'data_unit':'electron', 'raw_pixel_origin_yx':[ylo,xlo], 'arc_fwhm_angstrom':arc_width})
         sky.update(policy='raw_arc_only; red-sky correlation is diagnostic, no correction applied',
                    status='unvalidated', applied_shift_angstrom=None,
                    review_file=str(directory/'red-sky/check.json'), correlation=diagnostic['correlation'],
@@ -167,7 +168,7 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
                 good &= arguments['sky_input_mask']
                 obj = arguments['manual'][0]
                 good &= abs(np.arange(xhi-xlo)[None, :]-obj['spat']) > max(obj['radius']+.5, 1.5*obj['fwhm'])
-            shift, sky = red_counts_flexure(data, waveair, good, sky)
+            shift, sky = red_counts_flexure(data, waveair, good, sky, arc_fwhm_angstrom=arc_width)
             sky['measurement_raw_bounds_yx'] = [ylo, yhi, xlo, xhi]
             waveair += shift
     elif arc_only_review:

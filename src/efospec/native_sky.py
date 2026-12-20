@@ -34,7 +34,7 @@ def exposure_flexure(data, waveair, *, required, **options):
 
 def wavelength_accepted(record):
     """Recheck the evidence for the explicitly recorded wavelength policy."""
-    if record.get('counts_only') and not _red_agreement(record, record.get('shift_angstrom', np.nan)):
+    if (record.get('counts_only') or 'red_holdout' in record) and not _red_agreement(record, record.get('shift_angstrom', np.nan)):
         return False
     if record.get('validation_policy')=='full-spectrum':
         from .sky_comparison import quality_passed,validation_warnings,covered_validation_warnings
@@ -126,7 +126,7 @@ def _measure_three_lines(data,waveair, *, slit_width_pixels=None, good_pixels=No
     # Use every spatial sample and reject source/CR contamination before
     # averaging. Subsampling one column in three discarded measurable sky S/N.
     from astropy.stats import sigma_clip
-    clipped=sigma_clip(samples,sigma=3.,maxiters=5,axis=0,cenfunc='median',stdfunc='mad_std')
+    clipped=sigma_clip(np.asarray(samples),sigma=3.,maxiters=5,axis=0,cenfunc='median',stdfunc='mad_std')
     sky=np.asarray(np.ma.mean(clipped,axis=0).filled(np.nan))
     sky[np.ma.count(clipped,axis=0)<20]=np.nan
     def gaussian(w,a,center,sigma,b,slope):
@@ -207,8 +207,70 @@ def _red_agreement(record, shift):
             and abs(bands[0]['shift_angstrom'] - bands[1]['shift_angstrom']) <= 3.)
 
 
-def red_counts_flexure(data, waveair, good, diagnostic):
-    """Require the covered sky fit and both disjoint red checks for Gr16 review counts."""
+RED_HOLDOUT = (9100., 9750.)  # Air Angstroms, beyond the 9000 A vacuum fit limit.
+
+
+def _red_holdout(data, corrected, good, width):
+    """Measure residuals on withheld wavelengths on each side of the source."""
+    from astropy.stats import sigma_clip
+    from pypeit import PypeItError
+    from .reduction_checks import correlate_sky
+    mid = data.shape[1]//2
+    wave = corrected[:, mid]
+    lo, hi = RED_HOLDOUT
+    if (not np.isfinite(wave).all() or not np.all(np.diff(wave) > 0)
+            or wave[0] > lo or wave[-1] < hi):
+        return dict(error='Incomplete red holdout coverage')
+    rows = (wave >= lo) & (wave <= hi)
+    sides = []
+    for side, columns in [('left', range(mid)), ('right', range(mid+1, data.shape[1]))]:
+        samples = [np.interp(wave[rows], corrected[:, i],
+                             np.where(good[:, i], data[:, i], np.nan), left=np.nan, right=np.nan)
+                   for i in columns if good[:, i].any()]
+        if len(samples) < 20:
+            return dict(error='Insufficient independent sky columns', side=side)
+        clipped = sigma_clip(np.asarray(samples), axis=0, cenfunc='median', stdfunc='mad_std')
+        sky = clipped.mean(axis=0).filled(np.nan)
+        sky[clipped.count(axis=0) < 20] = np.nan
+        try:
+            check, _ = correlate_sky(wave[rows], sky, wavelength_range=RED_HOLDOUT,
+                                     fwhm_angstrom=width)
+        except (ValueError, RuntimeError, OSError, PypeItError) as exc:
+            return dict(error=str(exc), side=side)
+        check.update(side=side, coverage_fraction=float(np.isfinite(sky).mean()),
+                     approximate_shift_angstrom=check['shift_angstrom'])
+        sides.append(check)
+    return dict(range_air_angstrom=list(RED_HOLDOUT), sides=sides)
+
+
+def red_flux_eligible(sky):
+    """Recheck the original shift and both withheld residuals before flux export."""
+    from .sky_comparison import range_quality_passed
+    holdout = sky.get('red_holdout', {})
+    sides = holdout.get('sides', [])
+    if (sky.get('validation_policy') != 'full-spectrum' or sky.get('quality_policy') != 'full-sky-v3'
+            or sky.get('status') != 'validated_sky' or not wavelength_accepted(sky)
+            or sky.get('applied_shift_angstrom') != sky.get('shift_angstrom')
+            or holdout.get('range_air_angstrom') != list(RED_HOLDOUT)
+            or [s.get('side') for s in sides] != ['left', 'right']):
+        return False
+    for stage in ('full_sky', 'corrected_full_sky'):
+        bounds = sky[stage]['ranges'][0].get('range_vacuum_angstrom', [])
+        if len(bounds) != 2 or not bounds[0] < bounds[1] <= 9000.:
+            return False
+    for side in sides:
+        limits = side.get('range_air_angstrom', [])
+        if (len(limits) != 2 or not RED_HOLDOUT[0] <= limits[0] < limits[1] <= RED_HOLDOUT[1]
+                or limits[1]-limits[0] < .9 * (RED_HOLDOUT[1]-RED_HOLDOUT[0])
+                or not range_quality_passed(side)
+                or side.get('shift_angstrom') != side['approximate_shift_angstrom']
+                or abs(side['shift_angstrom']) > 1.5):
+            return False
+    return True
+
+
+def red_counts_flexure(data, waveair, good, diagnostic, *, arc_fwhm_angstrom=None):
+    """Apply a corroborated Gr16 shift once, then test unused sky for provisional flux."""
     try:
         shift, fit = exposure_flexure(data, waveair, required=True, good_pixels=good,
                                        validation_policy='full-spectrum')
@@ -217,5 +279,9 @@ def red_counts_flexure(data, waveair, good, diagnostic):
     if not wavelength_accepted(fit) or not _red_agreement(diagnostic, shift):
         return 0., dict(diagnostic, validation_error='Red sky estimates do not corroborate the full fit',
                         attempted_sky=fit)
-    return shift, dict(fit, review_file=diagnostic['review_file'], correlation=diagnostic['correlation'],
-                       band_consistency=diagnostic['band_consistency'], counts_only=True)
+    record = dict(fit, review_file=diagnostic['review_file'], correlation=diagnostic['correlation'],
+                  band_consistency=diagnostic['band_consistency'], counts_only=True)
+    if arc_fwhm_angstrom is not None and np.isfinite(arc_fwhm_angstrom) and arc_fwhm_angstrom > 0:
+        record['red_holdout'] = _red_holdout(data, waveair+shift, good, arc_fwhm_angstrom)
+        record['counts_only'] = not red_flux_eligible(record)
+    return shift, record

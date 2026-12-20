@@ -67,16 +67,32 @@ def build_response(frame, spectrum, output, standard=None, *, wavelength_limits=
     if good.sum()<100:
         raise ValueError('too few valid standard pixels for a response')
     reference_wave=np.asarray(standard['wave'],dtype=float)
-    if (np.min(spectrum.OPT_WAVE[good])<np.min(reference_wave)
-            or np.max(spectrum.OPT_WAVE[good])>np.max(reference_wave)):
+    if (reference_wave.ndim != 1 or reference_wave.size < 2 or not np.isfinite(reference_wave).all()
+            or not np.all(np.diff(reference_wave) > 0)):
+        raise ValueError('invalid standard reference wavelength grid')
+    wave=np.asarray(spectrum.OPT_WAVE,float)
+    covered=(wave>=reference_wave[0]) & (wave<=reference_wave[-1])
+    outside=int(np.sum(good & ~covered))
+    setup=frame.get('setup', {})
+    if outside and (setup.get('grism'),setup.get('filter')) != ('Gr16','OG530'):
         raise ValueError('physical flux reference does not cover the extracted standard wavelengths')
+    good &= covered
+    if good.sum()<100:
+        raise ValueError('too few valid standard pixels within the physical reference')
     # NTT coordinates and PypeIt-bundled La Silla extinction, recorded explicitly.
     longitude,latitude=-70.7336,-29.2584
     extinct='lasillaextinct.dat'
     extinction=Path(dataPaths.extinction.get_file_path(extinct))
-    wave=np.asarray(spectrum.OPT_WAVE,float)
-    zp,valid,fit_details,measured_zp,accepted=fit_response_curve(wave,spectrum.OPT_COUNTS,
-        spectrum.OPT_COUNTS_IVAR,good,h,standard)
+    # Fit only the physical intersection, keeping the detector grid in the response file.
+    window=covered if outside else slice(None)
+    zp=np.full(wave.shape,np.nan)
+    measured_zp=np.full_like(zp,np.nan)
+    valid=np.zeros(wave.shape,bool)
+    accepted=np.zeros_like(valid)
+    zp[window],valid[window],fit_details,measured_zp[window],accepted[window]=fit_response_curve(
+        wave[window],spectrum.OPT_COUNTS[window],spectrum.OPT_COUNTS_IVAR[window],good[window],h,standard)
+    fit_details.update(reference_vacuum_angstrom=[float(reference_wave[0]),float(reference_wave[-1])],
+                       outside_reference_samples=outside)
     valid &= np.isfinite(zp) & (zp>5)&(zp<30)
     if valid.sum()<100:
         raise ValueError('PypeIt response has insufficient valid coverage')
