@@ -8,7 +8,7 @@ from pathlib import Path
 import sys
 import time
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src'))
 from efospec.report_assets import DATA_URL,EXTENSIONS
 from efospec.inventory import sha256
 

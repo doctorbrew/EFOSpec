@@ -8,7 +8,7 @@ import sys
 import numpy as np
 from astropy.io import fits
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'src'))
 from efospec.daily_reduction import matches
 from efospec.inventory import inspect_file, sha256
 from efospec.native_calibration import save_json

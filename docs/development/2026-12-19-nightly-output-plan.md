@@ -138,7 +138,7 @@ def test_new_failure_blocks_delivery(previous, failed_extraction):
 
 ### Task 5 — Render one portable log per publication
 
-**Files** — Modify `epoch_report.py`, `report_assets.py`, `redshift_report.py`, `catalogue_report.py`, `spectrum_download.py` and `scripts/verify_report_bundle.py`. Add `tests/test_flat_report.py`.
+**Files** — Modify `epoch_report.py`, `report_assets.py`, `redshift_report.py`, `catalogue_report.py`, `spectrum_download.py` and `scripts/validation/verify_report_bundle.py`. Add `tests/test_flat_report.py`.
 
 **Interfaces** — `render_night(record: Record, files: Files) -> bytes` in `epoch_report.py`. `report_names(utc: datetime, taken: set[str]) -> tuple[str, str]` in `report_assets.py` returns the visible and history basenames.
 
@@ -230,7 +230,7 @@ def test_compat_snapshot(flat, destination):
 
 ### Task 9 — Rehearse and enable the new default
 
-**Files** — Modify `nightly.py`, `paths.py`, `cleanup.py`, `tests/test_nightly.py`, `tests/test_cleanup.py`, `README.md`, `EFOSPEC.md`, `docs/repository-layout.md`, `docs/guides/epoch-workflow.md` and `docs/PROJECT_INDEX.md`. Add `tests/test_night_rollout.py`.
+**Files** — Modify `nightly.py`, `paths.py`, `cleanup.py`, `tests/test_nightly.py`, `tests/test_cleanup.py`, `README.md`, `docs/guides/commands.md`, `docs/repository-layout.md`, `docs/guides/epoch-workflow.md` and `docs/PROJECT_INDEX.md`. Add `tests/test_night_rollout.py`.
 
 **Interfaces** — Existing `run_epoch` and dated scripts select the workflow through Task 1. Keep the current user-facing invocation. Legacy cleanup must refuse a flat tree it does not understand.
 

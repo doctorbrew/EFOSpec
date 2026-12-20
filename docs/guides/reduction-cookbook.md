@@ -133,7 +133,7 @@ python -m efospec rescue-daily \
   --output runs/2026-11-25/efospec/rescue/AT2026afvu-flux-NEW \
   --skip-report
 
-python scripts/verify_rescue_reduction.py \
+python scripts/validation/verify_rescue_reduction.py \
   runs/2026-11-25/efospec/rescue/AT2026afvu-flux-NEW
 
 python scripts/preview_spectrum_style.py \

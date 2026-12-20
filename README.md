@@ -1,4 +1,4 @@
-<img src="docs/brand/efospec-ntt-spectrum.png" alt="EFOSpec: stylized NTT enclosure above a spectral trace" width="420">
+<img src="docs/assets/efospec-ntt-spectrum.png" alt="EFOSpec: stylized NTT enclosure above a spectral trace" width="420">
 
 # EFOSpec — EFOSC2 spectroscopy with PypeIt
 
@@ -13,13 +13,13 @@ image and spatial profile, then download the FITS or ASCII files.
 
 [Reduction manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html) · [Desktop guide](docs/guides/desktop.md) · [All documentation](docs/PROJECT_INDEX.md)
 
-![Nightly log showing the Feige110 spectrum, the 2D image before and after sky subtraction, and the spatial profile](docs/brand/nightly-log.png)
+![Nightly log showing the Feige110 spectrum, the 2D image before and after sky subtraction, and the spatial profile](docs/assets/nightly-log.png)
 
 ## Reduce your first night
 
 ### 1. Install EFOSpec
 
-You’ll need Git, Conda and [LaTeX with the plotting packages](EFOSPEC.md#environment-and-report-options).
+You’ll need Git, Conda and [LaTeX with the plotting packages](docs/guides/commands.md#environment-and-report-options).
 Run the commands below from the same terminal.
 
 ```sh

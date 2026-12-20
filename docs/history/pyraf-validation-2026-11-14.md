@@ -139,9 +139,9 @@ style helper, constraints and this report are the reproducible implementation.
 ```sh
 cd /Users/avinash/Work/Reduction/pessto
 .venv-pyraf/bin/python -m pip install -c constraints-pyraf.txt SciencePlots pypalettes
-.venv-pyraf/bin/python scripts/validate_iraf_editor.py \
+.venv-pyraf/bin/python scripts/validation/validate_iraf_editor.py \
   --output runs/pyraf-debug/NEW-editor
-.venv-pyraf/bin/python scripts/validate_science.py \
+.venv-pyraf/bin/python scripts/validation/validate_science.py \
   --standards runs/pyraf-debug/standards1d-02 \
   --science runs/pyraf-debug/multisetup1d-06 \
   --output runs/pyraf-debug/NEW-science

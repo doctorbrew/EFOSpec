@@ -1,6 +1,6 @@
 # Reduction machinery
 
-![Legacy IRAF and experimental native reduction](../figures/reduction-machinery.svg)
+![Legacy IRAF and experimental native reduction](../assets/reduction-machinery.svg)
 
 | Stage | Legacy IRAF | Archive bridge (`reduce-rapid`) | Raw-only (`reduce-native`) |
 | --- | --- | --- | --- |

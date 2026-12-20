@@ -16,7 +16,7 @@ import sys
 import numpy as np
 from astropy.io import fits
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(REPO/'src'), str(REPO)]
 from efospec.host_spatial import line_profile
 from efospec.nearby_light import extract_aperture

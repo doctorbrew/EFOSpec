@@ -46,7 +46,7 @@ Paths below are relative to the parent `pessto/` workspace.
 - PypeIt's raw reader opens all 18 frames with the expected 1030×1030 geometry and detector metadata.
 - These 2024 inputs are catalogued; the new raw-only end-to-end demonstration uses October 2026 data.
 - This retrieval covers one configuration; Gr11 and other slit/filter combinations still need their inputs.
-- [Input identifiers, download URLs, and SHA-256](../calibration-inputs/2024-11-14-gr13.csv).
+- [Input identifiers, download URLs, and SHA-256](2024-11-14-gr13.csv).
 - [ESO raw association request](https://archive.eso.org/datalink/links?ID=ivo%3A%2F%2Feso.org%2FID%3FEFOSC.2024-11-15T07%3A37%3A44.091&eso_download=calSelector_raw2raw).
 - [ESO retrieval documentation](https://www.eso.org/cms/application_support/calselectorInfo.html).
 

@@ -19,7 +19,7 @@ four additional **provisional** 28 October spectra. Two background failures are
 resolved; the science wavelength checks still fail. The accepted nightly
 reduction and its acceptance gates remain unchanged.
 
-Calibration review: [12 November standard wavelength and flux audit](../diagnostics/calibration-validation-20261112.md)
+Calibration review: [12 November standard wavelength and flux audit](../history/calibration-validation-20261112.md)
 replaces the blanket standard arc-only policy with measured optical sky checks.
 It documents why the tested filtered-response splices were not adopted.
 The subsequent [telluric implementation and transfer tests](telluric-correction.md)
@@ -368,7 +368,7 @@ Use the `efospec` conda environment and a working LaTeX installation for plots.
 
 ```sh
 python scripts/reduce_epoch.py 2026-10-28
-python scripts/verify_daily_reduction.py \
+python scripts/validation/verify_daily_reduction.py \
   runs/2026-10-28/nightly/20261108T180751Z-003407/reduction
 # Render the selected revision again without recomputing spectra:
 python scripts/03_report_epoch.py 2026-10-28

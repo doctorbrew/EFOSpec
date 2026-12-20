@@ -7,7 +7,8 @@ This index routes readers to the existing owners of each topic.
 | `guides/` | Current observing, desktop, review and delivery workflows |
 | `science/` | Calibration, extraction policies and scientific limitations |
 | `development/` | Contribution, testing and the retained browser prototype |
-| `history/` | Dated investigations and validation evidence; not current instructions |
+| `history/` | Dated investigations and validation evidence |
+| `assets/` | README images and pipeline diagram |
 | `legacy/` | Original PESSTO/IRAF installation and compatibility |
 | `manual/` | Authored standalone reduction manual and its assets |
 | `references/` | External reference material |
@@ -19,7 +20,8 @@ copying them into each guide; retain dated evidence separately from instructions
 | Task | Start here |
 | --- | --- |
 | Install and reduce an observing date | [README](../README.md) |
-| Find CLI options | [Command reference](../EFOSPEC.md) |
+| Migrate from PESSTO | [Observer migration](guides/adoption.md) |
+| Find CLI options | [Command reference](guides/commands.md) |
 | Find the current log, repeat one step or retrieve an earlier version | [New night folders](guides/epoch-workflow.md#new-night-folders) |
 | Download, reduce, publish and locate nightly outputs | [Epoch workflow](guides/epoch-workflow.md) |
 | Finish a spectrum, apply provisional flux and keep earlier spectra in the nightly HTML | [Reduction cookbook](guides/reduction-cookbook.md) |
@@ -42,7 +44,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Assess what is scientifically validated | [Validation](history/validation-2026-10.md), [PypeIt 3 migration](history/pypeit3-migration-2026-11-10.md) |
 | Work on the package and run checks | [Contributor guide](development/contributing.md), [CI](development/ci.md) |
 | Understand tracked/local folders and compatibility shortcuts | [Repository layout](repository-layout.md) |
-| Plan flat night folders and selective reruns | [Approved design](development/nightly-output-design.md) · [Implementation plan](development/2026-12-19-nightly-output-plan.md) |
+| Understand the design of flat night folders and selective reruns | [Approved design](development/nightly-output-design.md) · [Implementation plan](development/2026-12-19-nightly-output-plan.md) |
 | Maintain legacy IRAF installation | [Legacy guide](legacy/legacy-installation.md) |
 | Diagnose the reported 29 October legacy arc/SPEC_RES crash | [2 December investigation](history/legacy-arc-identification-2026-12-02.md) |
 | Recover failed arc matching and inspect identification plots | [Wavelength recovery](guides/wavelength-recovery.md) |

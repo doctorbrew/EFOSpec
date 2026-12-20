@@ -63,7 +63,7 @@ efospec reduce-native data/YYYY-MM-DD \
 ## Validate a delivery
 
 ```sh
-python scripts/validate_native_delivery.py data/YYYY-MM-DD \
+python scripts/validation/validate_native_delivery.py data/YYYY-MM-DD \
   --science SCIENCE.fits --standard STANDARD.fits \
   --science-position 548 --standard-position 548 \
   --output runs/YYYY-MM-DD/efospec/validation/native-check

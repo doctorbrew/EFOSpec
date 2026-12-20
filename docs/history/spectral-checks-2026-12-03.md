@@ -73,7 +73,7 @@ the approximately propagated noise interval for their difference includes zero.
 Moving both apertures by two pixels changes the fitted difference substantially.
 This does not establish a broader transient component. The assumed catalogue
 redshift is 0.027576; line/host identification and the full B-spline background
-covariance remain unvalidated. `scripts/inspect_alet_halpha.py` reproduces this
+covariance remain unvalidated. `scripts/case_studies/inspect_alet_halpha.py` reproduces this
 explicit one-target diagnostic without changing accepted products.
 
 ### Automatic 2D-triggered comparison

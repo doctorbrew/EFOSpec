@@ -7,7 +7,7 @@ import numpy as np
 
 
 def test_missing_5007_blocks_doublet_but_preserves_balmer_diagnostics():
-    path=Path(__file__).resolve().parents[1]/'scripts/review_at2026aifq_host.py'
+    path=Path(__file__).resolve().parents[1]/'scripts/case_studies/review_at2026aifq_host.py'
     spec=importlib.util.spec_from_file_location('host_aperture_driver',path)
     driver=importlib.util.module_from_spec(spec);spec.loader.exec_module(driver)
     adapter=SimpleNamespace(CONFIG={'OIII':{'lines':['OIII4959','OIII5007']},'Hb':{'lines':['Hb']}},

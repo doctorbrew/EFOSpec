@@ -16,7 +16,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import Patch
 from PIL import Image
 
-REPO=Path(__file__).resolve().parents[1]
+REPO=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(REPO))
 from plot_style import set_plotparams, styled_legend, savefig_light, HIROSHIGE_R
 

@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 
 import numpy as np
 from astropy.io import fits
@@ -60,7 +61,7 @@ def main():
     standards, science, out = (p.resolve() for p in (args.standards, args.science, args.output))
     out.mkdir(parents=True, exist_ok=False)
     (out/'cache').mkdir()
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     ref = root/'trunk/src/ntt/standard/MAB/ml745a.dat'
     sources = sorted(set(standards.glob('*.fits')) | set(science.glob('*.fits')) | set(science.glob('database/ap*')) | {ref,root/'trunk/src/ntt/standard/extinction/lasilla2.txt'})
     before = {str(p): sha(p) for p in sources}
@@ -73,6 +74,7 @@ def main():
     import matplotlib
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
+    sys.path.insert(0, str(root))
     from plot_style import set_plotparams, styled_legend, savefig_light, HIROSHIGE
 
     report = dict(scientific_acceptance=False,inputs=before, flux_transfer=[], sky_lines=[], apertures=[], product_checks=[])
