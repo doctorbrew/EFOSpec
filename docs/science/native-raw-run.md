@@ -53,6 +53,11 @@ efospec reduce-native data/YYYY-MM-DD \
 - Standard exposures may lack measurable sky lines; their arc-only wavelength status is explicit.
 - Products remain experimental, without ESO Phase 3 certification.
 - Both native wavelength routes now enforce the shared endpoint, line-coverage and held-out residual gates. Their identification searches remain distinct.
+- If the initial Gr11/Free arc fit fails, the raw-only search can retry once
+  without references closer than one line width to another line in ESO Table 17.
+  The width is the arc FWHM in pixels times the nominal dispersion. Both fits use
+  the same validation limits. Ambiguous identifications stop the search.
+  See `wavelength-diagnostics/identification.json` for both attempts.
 - Cached paired-run calibrations are hash-checked and revalidated against current wavelength gates.
 
 ## Validate a delivery

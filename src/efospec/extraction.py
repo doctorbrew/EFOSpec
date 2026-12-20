@@ -98,7 +98,7 @@ def validated_candidate_packet(selection, found, evidence):
 @native_qa_context()
 def extract_spectra(data, waveair, detector, *, exposure_time, read_noise,
                     output, basename, target_position=None, manual=None, sky_input_mask=None, processed=None,
-                    sky_model=None, sky_trace=None, bounded_background=False):
+                    sky_model=None, sky_trace=None, bounded_background=False, trace_padding=0):
     """Jointly model neighbouring objects and return requested spectra and images.
 
     Data and read noise are electrons. Coordinates, manual FWHM and boxcar
@@ -332,7 +332,7 @@ def extract_spectra(data, waveair, detector, *, exposure_time, read_noise,
             try:
                 sky_input_mask,selected_background,auto_selection=select_background(
                     data,np.where(sci.select_flag(invert=True),sci.ivar,0.),tilts,sky_trace,
-                    radius=background_radius,fwhm=fwhm,neighbours=neighbours,
+                    radius=background_radius+trace_padding,fwhm=fwhm,neighbours=neighbours,
                     allowed_mask=sci.select_flag(invert=True),max_gap_pixels=60,sigma_clip=4.,output=output)
             except BackgroundSupportError as exc:
                 exc.diagnostics['preliminary_detection_background']=seed['summary']
@@ -345,7 +345,7 @@ def extract_spectra(data, waveair, detector, *, exposure_time, read_noise,
             detection_support=(x>=left[:,None])&(x<=right[:,None])
             detection_ivar=np.where(detection_support,sci.ivar,0.)
             sky_model={'degree':auto_selection['selected_spatial_degree'],'sigma_clip':4.}
-            auto_info={'requested_width_spatial_pixels':30,'minimum_width_spatial_pixels':15,
+            auto_info={'trace_padding_pixels':trace_padding,'requested_width_spatial_pixels':30,'minimum_width_spatial_pixels':15,
                        'actual_width_spatial_pixels':auto_selection['selected_width_spatial_pixels'],
                        'selection':'nearest_clean_two_sided_bands',
                        'automatic_background_selection':auto_selection,

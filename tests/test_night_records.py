@@ -110,3 +110,48 @@ def test_oxygen_trial_stays_out_of_delivery_even_when_parent_is_eligible(revisio
     trial.write_bytes(b'changed')
     with pytest.raises(ValueError, match='Changed O2'):
         collect(revision, 'next')
+
+
+def test_background_retries_keep_separate_diagnostics(revision):
+    folder = revision/'reduction/exposures/raw1'
+    for name in ('', 'automatic-background-retry', 'trace-padding-retry'):
+        (folder/name).mkdir(exist_ok=True)
+        (folder/name/'sky-check.json').write_text(json.dumps(name))
+    (folder/'automatic-recovery.json').write_text('{}')
+    record, files = collect(revision, 'g1')
+    verify(record, files)
+    assert 'QC/recipes/raw1_automatic-recovery.json' in files
+    assert {p for p in files if p.endswith('sky-check.json')} == {
+        'wavelength_calib/raw1_sky-check.json',
+        'wavelength_calib/raw1_automatic-background-retry_sky-check.json',
+        'wavelength_calib/raw1_trace-padding-retry_sky-check.json'}
+
+
+def test_partial_rerun_retains_same_named_plot_from_another_slit(revision):
+    folder = revision/'reduction'
+    run = json.loads((folder/'run.json').read_text())
+    new, old = run['results']
+    earlier = revision.parent/'r0/reduction'
+    (earlier/'products').mkdir(parents=True)
+    product = Path(old['product'])
+    for path in (product, product.with_suffix('.asci')):
+        path.rename(earlier/'products'/path.name)
+    old['product'] = str(earlier/'products'/product.name)
+    groups = []
+    for source, row, content in [(folder, new, b'new'), (earlier, old, b'old')]:
+        plots = source/'style-preview'
+        plots.mkdir(parents=True)
+        plot = plots/'FitSpectrum_target_Gr11_air.pdf'
+        plot.write_bytes(content)
+        plot.with_suffix('.json').write_text(json.dumps(dict(
+            product=row['product'], output_sha256={str(plot):sha256(plot)})))
+        manifest = source/'run.json'
+        manifest.write_text(json.dumps(dict(results=[row])))
+        groups.append(dict(folder=str(source.relative_to(revision.parents[1])),
+                           manifest_sha256=sha256(manifest), results=[row['raw']]))
+    (revision/'report-products.json').write_text(json.dumps(dict(
+        parent_sha256=sha256(folder/'run.json'), groups=groups)))
+    record, files = collect(revision, 'g2')
+    verify(record, files)
+    assert files['extraction/FitSpectrum_target_Gr11_air.pdf'].read_bytes() == b'old'
+    assert files['extraction/raw1_FitSpectrum_target_Gr11_air.pdf'].read_bytes() == b'new'

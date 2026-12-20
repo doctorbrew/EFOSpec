@@ -35,3 +35,18 @@ def test_solver_failure_and_reviewed_geometry_do_not_resize(tmp_path, monkeypatc
     assert calls==[100]
     # Failure evidence remains serializable; no self-referential diagnostics.
     assert json.loads(json.dumps(caught.value.diagnostics))['window_attempts'][0]['status']=='failed'
+
+
+@pytest.mark.parametrize('drift,review,expected', [(.85,None,[0,1]),(1.1,None,[0]),(.7,{},[0])])
+def test_trace_drift_only_retries_once_for_small_automatic_changes(tmp_path, monkeypatch, drift, review, expected):
+    calls = []
+    def prepare(frame, associations, destination, position, cached, **options):
+        calls.append(options['trace_padding'])
+        assert options['spatial_half_width'] == 100
+        assert destination == (tmp_path if len(calls) == 1 else tmp_path/'trace-padding-retry')
+        raise BackgroundSupportError('trace crossed band', maximum_trace_change_pixels=drift)
+    monkeypatch.setattr(native_reduction, '_prepare_window', prepare)
+    with pytest.raises(BackgroundSupportError, match='trace crossed band') as caught:
+        native_reduction.prepare({}, {}, tmp_path, 548., adaptive_window=True, reviewed_source=review)
+    assert calls == expected
+    assert [a['trace_padding_pixels'] for a in caught.value.diagnostics['window_attempts']] == expected

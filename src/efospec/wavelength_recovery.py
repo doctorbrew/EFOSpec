@@ -9,7 +9,7 @@ class WavelengthAmbiguityError(ValueError):
 
 
 def identify_with_recovery(spectrum, grism, output, *, primary=None, template=None, **kwargs):
-    """Try the selected method, then physical consensus once if it fails.
+    """Try physical consensus and, for unfiltered Gr11, isolated references on failure.
 
     Template input is a verified (fit, spectrum) pair. Invalid templates and
     ambiguous identifications stop immediately. Every accepted fit passes the
@@ -46,6 +46,10 @@ def identify_with_recovery(spectrum, grism, output, *, primary=None, template=No
             methods = []
         methods.append(('bounded_physical_line_consensus',
                         lambda: fit_raw_arc_spectrum(spectrum, grism, **kwargs)))
+        if (grism == 'Gr11' and kwargs.get('filter_name', 'Free') == 'Free'
+                and template is None and 'fwhm' in kwargs):
+            methods.append(('isolated_physical_line_consensus',
+                            lambda: fit_raw_arc_spectrum(spectrum, grism, isolated_only=True, **kwargs)))
         for index, (method, execute) in enumerate(methods):
             attempt = dict(method=method, status='failed')
             record['attempts'].append(attempt)

@@ -87,6 +87,7 @@ def collect(revision, generation, *, saved=None, reselect=False):
         return read(path)
 
     seen = set()
+    figures = []
     for folder, selected, hashes in groups:
         plots = {}
         for path in (folder/'style-preview').glob('FitSpectrum_*.json'):
@@ -142,7 +143,7 @@ def collect(revision, generation, *, saved=None, reselect=False):
                         dest = 'flux_calib'
                     elif source.name in ('cosmic-mask.npz','cosmic-mask.json','pre-extraction.npz'):
                         dest = 'QC/pypeit'
-                    elif source.name in ('extraction.json','calibration.json','window-attempts.json','background-retry.json'):
+                    elif source.name in ('extraction.json','calibration.json','window-attempts.json','background-retry.json','automatic-recovery.json'):
                         dest = 'QC/recipes'
                     elif source.parent.name == 'Calibrations':
                         dest = 'QC/calibrations'
@@ -157,7 +158,7 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     if dest:
                         prefix = Path(raw).stem+'_'
                         for part in source.relative_to(exposure_dir).parts[:-1]:
-                            if part.startswith('window-half-'):
+                            if part.startswith('window-half-') or part in ('automatic-background-retry', 'trace-padding-retry'):
                                 prefix += part+'_'
                         add(dest,source,wave if dest == 'wavelength_calib' else job,prefix)
                 if group in ('errors','skipped'):
@@ -209,7 +210,8 @@ def collect(revision, generation, *, saved=None, reselect=False):
                 plot = plots.get(product.name, {})
                 for path, digest in plot.get('output_sha256', {}).items():
                     if Path(path).suffix.lower() in ('.pdf', '.jpg'):
-                        add('extraction' if group == 'results' else category, path, result, expected=digest)
+                        figures.append(('extraction' if group == 'results' else category,
+                                        Path(path), result, digest, Path(raw).stem))
                 for name in ('native_spec1d','native_spec2d','images'):
                     if row.get(name):
                         add('QC/pypeit', row[name], job, expected=row.get(name+'_sha256'))
@@ -224,6 +226,12 @@ def collect(revision, generation, *, saved=None, reselect=False):
                             raise ValueError('Changed response')
                     else:
                         add('flux_calib',response['path'],owner,prefix,digest)
+    # A partial rerun may give a second slit the same plot basename as a
+    # retained exposure. Reserve older names first and qualify only new clashes.
+    for category, path, owner, digest, stem in reversed(figures):
+        existing = owners.get(f'{category}/{path.name}')
+        prefix = stem+'_' if existing is not None and existing != owner else ''
+        add(category, path, owner, prefix, digest)
     for path in (revision/'logs').glob('*.log'):
         add('QC/logs', path, 'logs')
     for path in (revision/'observing-log.csv', revision/'reviewed-sources.json',

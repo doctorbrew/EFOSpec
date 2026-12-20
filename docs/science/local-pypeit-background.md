@@ -27,7 +27,15 @@ New automatic recipes use `bounded`; anchored recipes use `pypeit_local`.
   trial and records the requested degree and PypeIt exit code.
 - At least five accepted pixels on each side after rejection. Unsupported rows
   are masked; losing more than 10% stops extraction. A fitted source trace
-  crossing the selected background also stops extraction.
+  crossing the selected background also stops that attempt.
+- If an automatic trace moves by at most one pixel and loses two-sided support,
+  retry once with one extra pixel of clearance around the aperture. Keep the
+  extraction radius fixed and check both bands against the fitted trace again.
+  The original failure and retry are recorded in `window-attempts.json`.
+- After a background or source-selection failure, a nightly worker can also
+  read earlier operator selections from the dated project beside its raw data.
+  Only a single matching geometry with verified raw, setup, recipe and product
+  checksums can be replayed. Explicitly reviewed extractions are never adjusted.
 - Saved NPZ files retain the input and accepted masks, side counts, valid rows
   and spatial degree. Product QA records convergence, settings and limitations.
 - Fixed-sky PypeIt uncertainties do not propagate fitted background covariance.

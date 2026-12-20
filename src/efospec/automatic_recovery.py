@@ -101,8 +101,19 @@ def find_reviewed_recovery(frame, output, night):
         and p.parent.name == night and p.parent.parent.name == 'runs'), None)
     if root is None:
         return None
+    roots = {root}
+    # A flat worker mirrors the project's data directory. Earlier operator
+    # selections stay in the original dated history beside those raw inputs.
+    worker = root.parents[2]
+    if worker.name == f'engine-{night}' and worker.parent.name == 'development' and worker.parent.parent.name == 'runs':
+        data = (worker/'data'/night).resolve()
+        history = data.parent.parent/'runs'/night/'efospec'
+        if (data.name == night and data.parent.name == 'data'
+                and Path(frame['path']).resolve().parent == data
+                and history.is_dir() and history.resolve() == history):
+            roots.add(history)
     matches = {}
-    for pointer in sorted((root/'nightly').glob('*/QC/manual-recovery-selection.json')):
+    for pointer in sorted(p for tree in roots for p in (tree/'nightly').glob('*/QC/manual-recovery-selection.json')):
         parent = pointer.parent.parent/'reduction'
         document = json.loads(pointer.read_text())
         # Avoid letting an unrelated historical selection block this raw.

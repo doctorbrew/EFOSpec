@@ -21,8 +21,41 @@ def merge_attempt(current, attempt):
     return view
 
 
+def _first_response(current, frame):
+    """A failed extraction has no previous flux association to replay."""
+    from .daily_reduction import matches, select_response
+    from .incremental import _check, _standard_hashes
+    if frame['role'] != 'science':
+        return None
+    standards = []
+    for job in current['dependencies']:
+        if not job.startswith('response/'):
+            continue
+        key = job.split('/', 1)[1]
+        extraction = 'extraction/'+key
+        if current['outcomes'].get(extraction, {}).get('status') != 'results':
+            continue
+        source = current['artifacts'][extraction]
+        if source['setup'] != frame['setup']:
+            continue
+        manifest = Path(source['source'])/'run.json'
+        _check({str(manifest): source['run_sha256']})
+        raw = current['raw'][key]
+        for standard in read(manifest).get('standards', []):
+            candidate = standard['frame']
+            if candidate['path'] == raw['path'] and matches(frame, candidate):
+                if candidate['sha256'] != raw['sha256']:
+                    raise ValueError('Selected standard raw changed')
+                standards.append(standard)
+    if not standards:
+        return None
+    chosen = select_response(frame, standards)
+    _check(_standard_hashes(chosen))
+    return chosen
+
+
 def selection(plan, current):
-    """Select the original response per exposure. Never import an unrelated standard."""
+    """Replay the original response, or select a verified first match after failure."""
     from .incremental import _check, _standard_hashes
     rows, responses, reapply = {}, {}, {}
     for job in plan['jobs']:
@@ -41,6 +74,11 @@ def selection(plan, current):
         rows[raw] = entry
         result = next((r for r in run['results'] if r['raw']==raw), None)
         if not result:
+            if current['outcomes']['extraction/'+key]['status'] in ('errors', 'failed'):
+                from .inventory import inspect_file
+                chosen = _first_response(current, inspect_file(Path(raw)))
+                if chosen is not None:
+                    responses[raw] = chosen
             continue
         standard = result.get('sensitivity', {}).get('standard_raw')
         if standard:

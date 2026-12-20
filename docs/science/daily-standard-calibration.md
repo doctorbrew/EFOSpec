@@ -53,6 +53,9 @@ two-sided background gate remain unchanged.
 - Matching requires the same noon-to-noon observing night, grism, filter, slit,
   binning and readout. Select the nearest successful standard exposure in MJD;
   ties fail. Standard selection is independent of the science `--target` filter.
+- An individual rerun keeps its original response. If extraction failed before
+  a science exposure had a response, the retry uses the same nearest-standard
+  rule with the current night's verified successful standards.
 - No archived sensitivity fallback. Both standard and science use native raw
   processing; no native response is applied to the old unflattened bridge counts.
 - Nightly native routes: Gr11/Gr13 Free or GG495, and Gr16/OG530, with validated
