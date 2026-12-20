@@ -36,6 +36,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Understand raw masters and same-night flux responses | [Raw calibration](science/native-raw-run.md), [daily standards](science/daily-standard-calibration.md) |
 | Review response extrapolation and wider spectral coverage | [Coverage policy and command](science/spectral-coverage.md), [Detector coverage and Gr11 evidence](history/gr11-blue-coverage-2026-12-09.md), [4 December evidence](history/spectral-coverage-2026-12-04.md) |
 | Check detector gain and the 3 December standard disagreement | [Count units and replay](science/detector-gain.md), [standard audit](history/standard-calibration-audit-2026-12-04.md) |
+| Investigate the Gr11 and Gr16 flux difference | [7 December comparison](history/gr11-gr16-flux-2026-12-07.md) |
 | Understand background geometry and its limitations | [Bounded backgrounds](science/local-pypeit-background.md) |
 | Understand acquisition markers, WCS and catalogue evidence | [Acquisition catalogues](science/acquisition-catalogues.md) |
 | Assess what is scientifically validated | [Validation](history/validation-2026-10.md), [PypeIt 3 migration](history/pypeit3-migration-2026-11-10.md) |
