@@ -25,6 +25,10 @@ def sky_template():
             float(fwhm), 'PypeIt/paranal_sky.fits')
 
 
+class SkyResolutionError(ValueError):
+    """The selected sky interval alone cannot constrain its line width."""
+
+
 def _bspline_correlation(observed, reference, template_fwhm, fwhm_pixels, max_pixels):
     """Retain the existing diagnostic's B-spline continuum with PypeIt 3 APIs.
 
@@ -34,7 +38,7 @@ def _bspline_correlation(observed, reference, template_fwhm, fwhm_pixels, max_pi
     from pypeit.core import flexure, fitting
     smooth=flexure.get_fwhm_gauss_smooth(reference,observed,template_fwhm,
                                        spec_fwhm_pix=fwhm_pixels)
-    if smooth is None:raise ValueError('cannot match sky resolution')
+    if smooth is None:raise SkyResolutionError('cannot match sky resolution')
     reference=reference.gauss_smooth(smooth) if smooth>0 else reference
     reference=reference.rebin(observed.wave)
     observed=observed.rebin(observed.wave)
@@ -126,6 +130,8 @@ reporting an additive offset. Preserve the distinction between these models.
         'correlation_wavevac':measured['sky_spec'].wave,
         'correlation_sky':measured['sky_spec'].flux,
         'correlation_template':measured['arx_spec'].flux}
+    from .sky_comparison import correlation_quality
+    record['quality'] = correlation_quality(measured)
     return record,arrays
 
 
@@ -188,7 +194,14 @@ def check_red_sky(data, waveair, directory, metadata):
     bands = []
     for i, limits in enumerate(((6500., 7450.), (7650., 8500.))):
         try:
-            band, extra = correlate_sky(wave, sky, wavelength_range=limits)
+            try:
+                band, extra = correlate_sky(wave, sky, wavelength_range=limits)
+            except SkyResolutionError as exc:
+                width = metadata.get('arc_fwhm_angstrom')
+                if width is None or not np.isfinite(width) or width <= 0:
+                    raise
+                band, extra = correlate_sky(wave, sky, wavelength_range=limits, fwhm_angstrom=width)
+                band.update(resolution_source='matched_native_arc', sky_width_failure=str(exc))
             arrays.update({f'band_{i}_{key}': value for key, value in extra.items()})
         except Exception as exc:
             band = dict(status='unavailable', applied=False, error=str(exc))

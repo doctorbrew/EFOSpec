@@ -19,6 +19,17 @@ OBSERVATIONAL_KEYS = {
 def saved_inputs(product):
     """Find the exact saved reduction result; do not select a different revision."""
     product = Path(product).resolve()
+    if product.parent.name == 'extraction' and (product.parent.parent/'QC/metadata/current.json').exists():
+        from .night_layout import resolve_night
+        from .night_records import selected_night
+        root = product.parent.parent
+        current = selected_night(resolve_night(root.parents[1],root.name))
+        name = str(product.relative_to(root))
+        jobs = [key for key in current['deliverable'] if name in current['artifacts'][key]['files']]
+        if len(jobs)!=1:
+            raise ValueError('Missing eligible spectrum association')
+        source = current['raw'][jobs[0].split('/',1)[1]]
+        return dict(raw=source['path'],raw_sha256=source['sha256'])
     manifest = product.parent.parent / 'run.json'
     if not manifest.is_file():
         return {}

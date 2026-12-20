@@ -122,3 +122,39 @@ def test_counts_cli_forwards_default_and_explicit_coverage(monkeypatch,command,f
     if value:args+=['--wavelength-coverage',value]
     assert main(args)==0
     assert calls[0]['wavelength_coverage']==(value or 'detector')
+
+
+def test_partial_standard_reference_only_supports_measured_gr16_overlap(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from astropy.io import fits
+    from efospec import native_flux
+    wave = np.arange(9000., 10300., 4.)
+    mask = np.ones(wave.size, bool)
+    mask[100] = False
+    spec = SimpleNamespace(OPT_WAVE=wave, OPT_MASK=mask, OPT_COUNTS=np.ones_like(wave),
+                           OPT_COUNTS_IVAR=np.ones_like(wave), DETECTOR={'gain':[1.]})
+    frame = dict(path='standard.fits',sha256='raw',setup=dict(grism='Gr16',filter='OG530'),
+                 metadata={'MJD-OBS':61342.,'EXPTIME':30.,'ESO TEL AIRM START':1.2})
+    standard = dict(wave=np.arange(9100.,10001.),name='reference',std_source='test',cal_file='test')
+    def fit(w, counts, ivar, good, metadata, reference):
+        assert (w[0],w[-1]) == (9100.,10000.)
+        return np.full(w.shape,20.),good,{},np.full(w.shape,20.),good
+    monkeypatch.setattr(native_flux, 'fit_response_curve', fit)
+    path = tmp_path/'response.fits'
+    response = native_flux.build_response(frame,spec,path,standard)
+    outside = (wave<9100.) | (wave>10000.)
+    assert response['fit_details']['outside_reference_samples'] == outside.sum()
+    with fits.open(path) as hdus:
+        table = hdus['RESPONSE'].data
+        np.testing.assert_array_equal(table['WAVE'], wave)
+        for key in ('VALID','FIT_ACCEPTED'):
+            np.testing.assert_array_equal(table[key], ~outside & mask)
+        assert np.isnan(table['ZEROPOINT'][outside]).all()
+    assert mask[outside].all()
+    frame['setup'].update(grism='Gr13',filter='Free')
+    with pytest.raises(ValueError, match='does not cover'):
+        native_flux.build_response(frame,spec,path,standard)
+    frame['setup'].update(grism='Gr16',filter='OG530')
+    standard['wave'] = np.arange(10000.,10050.)
+    with pytest.raises(ValueError, match='too few'):
+        native_flux.build_response(frame,spec,path,standard)

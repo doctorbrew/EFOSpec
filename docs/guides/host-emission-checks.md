@@ -219,8 +219,8 @@ previous products. Its target-specific entry point requires the existing host
 analysis adapter:
 
 ```sh
-python scripts/review_at2026aifq_host.py 2026-12-07 --previous /absolute/path/to/AT2026aifq/analysis --mc 1000
-python scripts/render_at2026aifq_host_review.py /absolute/path/to/new/AT2026aifq/revision
+python scripts/case_studies/review_at2026aifq_host.py 2026-12-07 --previous /absolute/path/to/AT2026aifq/analysis --mc 1000
+python scripts/case_studies/render_at2026aifq_host_review.py /absolute/path/to/new/AT2026aifq/revision
 ```
 
 Use the dedicated EFOSpec environment. The first command prints a fresh dated

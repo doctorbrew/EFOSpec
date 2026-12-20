@@ -7,7 +7,7 @@ Current runtime: PypeIt 3.0.0; the original 1.14 environment and source snapshot
 - EFOSC2 optical spectroscopy only.
 - **EFOSpec:** EFOSC2 spectroscopy with PypeIt.
 - Distribution, Python module, command, and Conda environment: `efospec`.
-- Repository: [sPaMFouR/EFOSpec](https://github.com/sPaMFouR/EFOSpec).
+- Repository: [doctorbrew/EFOSpec](https://github.com/doctorbrew/EFOSpec).
 - EFOSpec is the software name; ePESSTO remains the collaboration name.
 - The PySide6 desktop extraction app shares the EFOSpec name.
 - `efospec gui` launches the native Qt app; `efospec browser-prototype` retains the earlier editor.
@@ -22,7 +22,7 @@ conda activate efospec
 python -m efospec --help
 ```
 
-- Python 3.11; dependencies come from `pyproject.toml` with the `rapid,plots` extras.
+- Python 3.11; dependencies come from `pyproject.toml` with the `rapid,plots,desktop` extras.
 - `constraints.txt` pins the tested numeric stack and PypeIt 3.0.0.
 - `constraints-ci.txt` includes the same pins for existing CI commands.
 - Conda uses conda-forge; the old AstroConda channel is not inherited.
@@ -52,7 +52,7 @@ python -m efospec --help
 - **97 tests passed:** includes old/new commands, module aliases, saved instrument identity, and plotting-variable precedence.
 - New SN2023xxj reduction: all four spectral arrays, masks, and scientific headers match the pre-rename runtime exactly.
 - Report: `runs/efospec-rename-SN2023xxj/index.html`; four PDF/JPG diagnostic pairs.
-- Existing Fieldnotes pages use EFOSpec branding; their science products remain unchanged.
+- Existing nightly pages use EFOSpec branding; their science products remain unchanged.
 - Evidence: `runs/efospec-rename-verification.json` (local, ignored by Git).
 
 ## Migration for existing PESSTO users
@@ -60,7 +60,7 @@ python -m efospec --help
 1. Keep the working `pessto` environment for reproducing legacy results.
 2. Create the new environment from `environment.yml`; do not upgrade the old environment in place.
 3. Use the same raw-night directory, ESO credentials, and target names.
-4. Write new reductions into a fresh run directory; inspect its Fieldnotes report.
+4. Run one night at a time and inspect the new nightly log.
 5. Compare target identity, wavelength/flux calibration, aperture/background, and uncertainty.
 6. Switch routine observing only after the native calibration and delivery checks pass.
 
@@ -68,42 +68,26 @@ python -m efospec --help
 | --- | --- |
 | Activate the legacy `pessto` environment | `conda activate efospec` |
 | Retrieve a raw night manually | `python -m efospec download YYYY-MM-DD` |
-| Run the rapid legacy command | `python -m efospec reduce-rapid NIGHT --output runs/RUN` |
-| Inspect plots separately | Open `runs/RUN/index.html` |
+| Reduce a night | `efospec night YYYY-MM-DD` |
+| Inspect plots separately | Open `runs/YYYY-MM-DD/NightlyLog_*.html` |
 | Check calibration availability | `python -m efospec native-readiness NIGHT CALIBRATIONS` |
 
 - `reduce-rapid` remains the explicit archive-calibration experiment.
-- The clean environment needs no IRAF runtime, but the current reducer still reads IRAF-derived calibration references.
-- Native raw-arc wavelength fitting and observed-standard sensitivity generation remain required before production migration.
+- The [native workflow](epoch-workflow.md) builds calibrations from raw inputs.
+  Review the [scientific limitations](../science/daily-standard-calibration.md) before delivery.
 - Old `PESSTOFASTSPEC` commands are not silently redirected: their arguments and scientific behaviour differ.
 - Preserve legacy FITS/ASCII names, units, and wavelength conventions when adopting a new brand.
 
 ## Upgrade an existing installation
 
-```sh
-# In your existing checkout:
-git remote set-url origin https://github.com/sPaMFouR/EFOSpec.git
-git pull --ff-only
-conda env create -f environment.yml
-conda activate efospec
-efospec --help
-```
+Use the [installation guide](../../README.md#1-install-efospec) in the EFOSpec
+checkout. Keep the legacy PESSTO environment available for replay. Check
+`git remote -v` before updating an existing fork.
 
-- Existing installations should use the new environment; leave the legacy `pessto` environment intact.
-- If reusing the provisional environment, deactivate it, then run `conda rename -n slitcraft efospec`.
-- After renaming it, activate `efospec` and run `python -m pip uninstall epessto-plus`.
-- Remove stale generated metadata with `rm -rf src/epessto_plus.egg-info` from the repository root.
-- Install with `python -m pip install -c constraints.txt -e '.[rapid,plots]'`.
 - `epessto-plus` and `python -m epessto_plus` remain compatibility entry points.
 - Old `epessto_plus` imports forward to the same `efospec` modules; reduction logic is not duplicated.
 - Prefer `EFOSPEC_PLOT_PYTHON`; the old `EPESSTO_PLOT_PYTHON` variable remains a fallback.
 - Selection order: `--plot-python`, new variable, old variable, current interpreter.
 - Product names, calibration paths, and the saved `PYP_SPEC` identifier remain stable.
-- Local checkouts are siblings: `/Users/avinash/Work/Reduction/EFOSpec` and `/Users/avinash/Work/Reduction/pessto`.
-- The former nested checkout and `epessto+` symlink have been removed.
-- Existing raw data stay in `../pessto/2024-11-14`; new downloads use EFOSpec's `data/` folder.
-- Moved runs resolve their own product/native files; missing local files are reported instead of using another copy.
-- Historical manifests and source snapshots retain their original names and hashes.
-- After moving a checkout, reinstall with the pinned editable-install command above; recreate development virtual environments.
-- Relocation verified: **100 tests passed**, SN2023xxj plots regenerated, and hashes unchanged for 258 saved run files and 15 raw inputs.
-- Local relocation evidence: `runs/relocation-verification.json`.
+- Keep raw frames under `data/YYYY-MM-DD/`. See the [repository layout](../repository-layout.md)
+  before moving any saved data or reductions.

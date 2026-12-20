@@ -7,7 +7,8 @@ This index routes readers to the existing owners of each topic.
 | `guides/` | Current observing, desktop, review and delivery workflows |
 | `science/` | Calibration, extraction policies and scientific limitations |
 | `development/` | Contribution, testing and the retained browser prototype |
-| `history/` | Dated investigations and validation evidence; not current instructions |
+| `history/` | Dated investigations and validation evidence |
+| `assets/` | README images and pipeline diagram |
 | `legacy/` | Original PESSTO/IRAF installation and compatibility |
 | `manual/` | Authored standalone reduction manual and its assets |
 | `references/` | External reference material |
@@ -19,7 +20,9 @@ copying them into each guide; retain dated evidence separately from instructions
 | Task | Start here |
 | --- | --- |
 | Install and reduce an observing date | [README](../README.md) |
-| Find CLI options | [Command reference](../EFOSPEC.md) |
+| Migrate from PESSTO | [Observer migration](guides/adoption.md) |
+| Find CLI options | [Command reference](guides/commands.md) |
+| Find the current log, repeat one step or retrieve an earlier version | [New night folders](guides/epoch-workflow.md#new-night-folders) |
 | Download, reduce, publish and locate nightly outputs | [Epoch workflow](guides/epoch-workflow.md) |
 | Finish a spectrum, apply provisional flux and keep earlier spectra in the nightly HTML | [Reduction cookbook](guides/reduction-cookbook.md) |
 | View or download all nightly spectra in one collage | [Daily spectrum collage](guides/epoch-workflow.md#daily-spectrum-collage) |
@@ -35,11 +38,13 @@ copying them into each guide; retain dated evidence separately from instructions
 | Understand raw masters and same-night flux responses | [Raw calibration](science/native-raw-run.md), [daily standards](science/daily-standard-calibration.md) |
 | Review response extrapolation and wider spectral coverage | [Coverage policy and command](science/spectral-coverage.md), [Detector coverage and Gr11 evidence](history/gr11-blue-coverage-2026-12-09.md), [4 December evidence](history/spectral-coverage-2026-12-04.md) |
 | Check detector gain and the 3 December standard disagreement | [Count units and replay](science/detector-gain.md), [standard audit](history/standard-calibration-audit-2026-12-04.md) |
+| Investigate the Gr11 and Gr16 flux difference | [7 December comparison](history/gr11-gr16-flux-2026-12-07.md) |
 | Understand background geometry and its limitations | [Bounded backgrounds](science/local-pypeit-background.md) |
 | Understand acquisition markers, WCS and catalogue evidence | [Acquisition catalogues](science/acquisition-catalogues.md) |
 | Assess what is scientifically validated | [Validation](history/validation-2026-10.md), [PypeIt 3 migration](history/pypeit3-migration-2026-11-10.md) |
 | Work on the package and run checks | [Contributor guide](development/contributing.md), [CI](development/ci.md) |
 | Understand tracked/local folders and compatibility shortcuts | [Repository layout](repository-layout.md) |
+| Understand the design of flat night folders and selective reruns | [Approved design](development/nightly-output-design.md) · [Implementation plan](development/2026-12-19-nightly-output-plan.md) |
 | Maintain legacy IRAF installation | [Legacy guide](legacy/legacy-installation.md) |
 | Diagnose the reported 29 October legacy arc/SPEC_RES crash | [2 December investigation](history/legacy-arc-identification-2026-12-02.md) |
 | Recover failed arc matching and inspect identification plots | [Wavelength recovery](guides/wavelength-recovery.md) |
@@ -50,7 +55,7 @@ The active package lives in `src/efospec/`. `trunk/` is an independent preserved
 legacy engine and a reference-data dependency, not a second active implementation.
 Scientific limitations belong in their existing validation documents; this index does not redefine them.
 
-- [Pipeline progress and spectral diagnostics](guides/pipeline-diagnostics.md): saved terminal output, final-spectrum telluric checks and pre-trace cosmic masks.
+- [Pipeline progress and spectral diagnostics](guides/pipeline-diagnostics.md): saved terminal output, sky shifts, O₂ wavelength trials and pre-trace cosmic masks.
 - [4 December integration evidence](history/pipeline-diagnostics-2026-12-04.md): completed tasks and remaining scientific validation limits.
 
 - [Separate PyRAF development branch](guides/pyraf-pipeline.md) and [14 November validation record](history/pyraf-validation-2026-11-14.md): proposed legacy modernization, pending a decision to integrate into the preserved baseline.

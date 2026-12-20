@@ -75,8 +75,12 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
     hint, hint_info = context.hint, context.hint_info
     arc_qa, shift, sky_qa = context.arc_qa, context.shift, context.sky_qa
     inst = EFOSpecEFOSC2Spectrograph()
-    result, sky_selection = engine['arrays'], engine['selection']
-    candidates = [{'name':s.NAME, 'trimmed_spatial_pixel':float(s.SPAT_PIXPOS+xlo)}
+    replay = engine.get('saved_extraction')
+    if replay:
+        candidates = replay['target']['candidates']
+    else:
+        result, sky_selection = engine['arrays'], engine['selection']
+        candidates = [{'name':s.NAME, 'trimmed_spatial_pixel':float(s.SPAT_PIXPOS+xlo)}
                   for s in engine['found']]
     objects = engine['objects'][identity]
     target_name = objects[0].NAME
@@ -116,7 +120,18 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                          STDWVAL=wavelength_accepted(response['standard_wavelength_status']), COMMENT=backup_label)
     if coverage_record is not None and coverage.wavelength=='detector-review':
         subheader['WAVEVAL']=False
-    objects.write_to_fits(subheader,str(native),overwrite=False)
+    red_review = native_calibration and setup.get('grism') == 'Gr16' and not provisional
+    if red_review:
+        from .native_sky import red_flux_eligible
+        standard_sky = context.calibration['sensitivity'].get('standard_wavelength_status', {})
+        if not red_flux_eligible(sky_qa) or not red_flux_eligible(standard_sky):
+            raise ValueError('Gr16 flux needs passing red sky checks on both target and standard')
+        subheader.update(EPSTATUS='PROVISIONAL', WAVEVAL=False, FLXVALID=False)
+    if replay:
+        from shutil import copyfile
+        copyfile(replay['native_spec1d'], native)
+    else:
+        objects.write_to_fits(subheader,str(native),overwrite=False)
     check = SpecObjs.from_fitsfile(str(native))
     if len(check)!=1 or not np.array_equal(check[0].OPT_COUNTS,s.OPT_COUNTS,equal_nan=True):
         raise ValueError('native spectrum did not round-trip')
@@ -130,7 +145,12 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
             diagnostics['tilts'],result[0],arrays=result,raw_origin=(ymin,99+xlo),
             stage='extracted')
     images_path=output/'native'/(basename+'_images.npz')
-    np.savez_compressed(images_path,data=data,
+    if replay:
+        copyfile(replay['images'], images_path)
+        diagnostic_path = str(output/'native'/Path(replay['native_spec2d']).name)
+        copyfile(replay['native_spec2d'], diagnostic_path)
+    else:
+        np.savez_compressed(images_path,data=data,
         sky=result[0],object_model=result[1],ivar=result[2],mask=result[3].mask, waveair=w,
         trace=s.TRACE_SPAT,spatial_origin=xlo,raw_y_origin=ymin, **sky_selection,
         **({('processed_'+k):v for k,v in context.processed.items()} if context.processed else {}))
@@ -198,6 +218,9 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
         header['HISTORY']='Calibration coverage review; inspect CALIBRATION_FLAGS and companion quality ASCII.'
         header['HISTORY']='Finite flux is not calibration validation; response and wavelength systematics omitted.'
         if coverage.wavelength=='detector-review':header['WAVEVAL']=False
+    if red_review:
+        header.update(QUALITY='Provisional', WAVEVAL=False, FLXVALID=False)
+        header['HISTORY']='Gr16 sky residuals checked. Absolute wavelength and flux unvalidated.'
     center = float(np.nanmedian(s.TRACE_SPAT)+xlo)+1  # IRAF one-based aperture coordinates
     header['APNUM1']=f'1 1 {center-float(s.BOX_R_PIX):.3f} {center+float(s.BOX_R_PIX):.3f}'
     if native_calibration:
@@ -293,6 +316,11 @@ def export_spectrum(context, engine, identity, output, basename, *, label=None, 
                               'are extrapolated and unvalidated. Inspect CALIBRATION_FLAGS and the quality ASCII; '
                               'no response extrapolation is implied by detector coverage.')
         qa['flux_warning'] = ' '.join(filter(None, [qa.get('flux_warning'), coverage_warning]))
+    if red_review:
+        qa.update(status='PROVISIONAL', wavelength_validated=False, independent_flux_validation=False)
+        qa['flux_warning'] = ' '.join(filter(None, [
+            'Gr16 provisional flux. Extinction fixed above 9000 Å. Slit losses, centering, fringes and telluric absorption remain uncertain.',
+            qa.get('flux_warning')]))
     qa['processing']['sky_policy'] = engine['sky_policy']
     if 'source_selection' in engine:
         qa['target']['selection_policy'] = engine['source_selection']

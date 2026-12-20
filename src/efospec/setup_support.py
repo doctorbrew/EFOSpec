@@ -53,9 +53,9 @@ def setup_support(setup):
         development.append('Implement and validate native detector geometry and raw wavelength calibration for this setup.')
     if red:
         development.extend([
-            'Nightly processing retains native Gr16/OG530 review counts with propagated variance; these are not accepted science products.',
-            'Validate red-sky flexure with held-out features; 5577 A is outside Gr16 coverage. Existing correlation is diagnostic only.',
-            'Register the observed standard against a physical flux reference and validate an OG530 response.',
+            'Nightly Gr16/OG530 flux is provisional and requires passing red sky checks for the exposure and standard.',
+            'Check object centering independently of the 9100–9750 A sky residuals. The 5577 A line is outside Gr16 coverage.',
+            'Validate the OG530 response and absolute flux scale with independent standards.',
             'Measure red fringing and define supported wavelength/telluric masks.',
         ])
     elif optical and filter_name == 'GG495':

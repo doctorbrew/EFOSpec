@@ -88,7 +88,18 @@ def validate_solution(fit, grism, *, filter_name='Free'):
             'status':'EXPERIMENTAL', 'independent_science_validation':False}
 
 
-def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlinear_counts=47709.):
+def isolated_references(refs, resolution):
+    """Reject unresolved neighbours, including ESO lines absent from the NIST subset."""
+    from astropy import units as u
+    from pypeit.core.wave import airtovac
+    atlas = airtovac(ESO_AIR*u.AA).value
+    # The closest atlas entry is the reference itself. Test its nearest neighbour.
+    separation = np.partition(abs(atlas[:, None]-refs), 1, axis=0)[1]
+    return separation >= resolution
+
+
+def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlinear_counts=47709.,
+                         isolated_only=False):
     """Identify raw peaks by bounded affine hypotheses, then refine curvature.
 
     Search bounds come from the published grism range/dispersion. Candidate
@@ -109,6 +120,10 @@ def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlin
     keep = (refs > low-150) & (refs < high+150)
     if filter_name == 'GG495': keep &= refs > 4950.
     lines, refs = lines[keep], refs[keep]
+    if isolated_only:
+        isolated = isolated_references(refs, nominal*fwhm)
+        rejected = refs[~isolated].tolist()
+        lines, refs = lines[isolated], refs[isolated]
     # Gr18's narrow profiles need a whole-pixel detection envelope. Rounding
     # down the effective continuum/centroid windows loses weak resolved ArI
     # peaks (measured FWHM 3.31 pixels in the 2026-12-03 arc). This affects
@@ -188,6 +203,10 @@ def fit_raw_arc_spectrum(spectrum, grism, *, filter_name='Free', fwhm=4., nonlin
                                    else 'ESO Table 17 matched to PypeIt/NIST HeI+ArI within 0.6 A'),
               fwhm_detection_pixel=float(detection_fwhm), measured_fwhm_pixel=float(fwhm),
               nonlinear_limit_electron=float(nonlinear_counts))
+    if isolated_only:
+        qa.update(method='isolated_physical_line_consensus',
+                  unresolved_references_vacuum_angstrom=rejected,
+                  minimum_separation_angstrom=float(nominal*fwhm))
     return fit, qa
 
 

@@ -3,7 +3,7 @@
 from pathlib import Path
 import sys,json
 from datetime import datetime,timezone
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'src'))
 import numpy as np
 from efospec.inventory import sha256
 from efospec.paired_apertures import extract_pair
@@ -14,7 +14,7 @@ from efospec.progress import progress
 @house_style
 def main():
     import matplotlib.pyplot as plt
-    root=Path(__file__).resolve().parents[1]/'runs/2026-12-03/efospec'
+    root=Path(__file__).resolve().parents[2]/'runs/2026-12-03/efospec'
     evidence=root/'nightly/20261204T074619Z-0fc764/QC/redshifts-20261204T074619Z-0fc764-c2fc3ba32e39/EFOSC.2026-12-04T03:58:27.466/redshift.json'
     record=json.loads(evidence.read_text());source=Path(record['images'])
     for key in ('raw','product','images'):
@@ -92,5 +92,5 @@ if __name__=='__main__':
     import os
     if not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
         from efospec.progress import supervised
-        raise SystemExit(supervised([sys.executable,'-u',str(Path(__file__).resolve())],['2026-12-03'],project_root=Path(__file__).resolve().parents[1]))
+        raise SystemExit(supervised([sys.executable,'-u',str(Path(__file__).resolve())],['2026-12-03'],project_root=Path(__file__).resolve().parents[2]))
     main()

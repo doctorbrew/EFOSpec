@@ -18,6 +18,16 @@
 - Full CLI stdout/stderr, native subprocess output, exit code and elapsed time are saved in `runs/DATE/efospec/logs/DATE-terminal-*.log`, or `runs/development/logs/` when no date is supplied. Stage logs remain in the dated revision. Repeated stage invocations retain earlier logs.
 - Supply `--project-root` for dated scripts when running from another checkout. The report-building wrapper retains its own transcript. An interrupted or failed reduction remains a failed attempt.
 
+## Nightly wavelength review
+
+- Before extraction, [match the 2D sky](../science/sky-correlation-qc.md) and apply a passing scalar offset once. The nightly card shows the applied air shift or “Sky unshifted”.
+- After export, measure the O₂ B (6820–7000 Å) and A (7540–7790 Å) bands independently on the topocentric primary spectrum or optimal review counts. Vacuum counts are converted to air for this comparison. Exclude masked, extrapolated and unsupported pixels. No atmospheric absorption is removed.
+- Find the measurements and any separate trial in `wavelength_calib/` or download them from the source card. The trial table pairs `WAVE_ORIGINAL` and `WAVE_TRIAL` in air Å with the same object samples. `O2SHIFT` is the residual added to the already sky-referenced grid. Never add `WAVSHIFT` again. The parent spectrum, 2D map, flux calibration and release selection stay unchanged.
+
+The cached [PypeIt atmospheric PCA](../science/telluric-correction.md) supplies the mean template. Missing model data leaves the diagnostic unavailable. Each band fits a continuum, depth and offset over ±15 Å at trial resolving powers 250, 350, 500, 700 and 1000. Use the best acceptable fit with at least 20 samples, 70% coverage, reduced χ² ≤ 3 and χ² improvement ≥ 25 over a continuum alone.
+
+A trial requires a passing sky check, two same-sign offsets each at least 2σ from zero, formal errors ≤ 1.5 Å and agreement within both 1.5 Å and 3 combined σ. The inverse-variance weighted shift must be significant at 3σ and no larger than one sampled pixel. Both remeasured residuals must be ≤ 1.5 Å in magnitude. These experimental thresholds and formal errors omit template mismatch and resampling covariance. Remeasuring the same bands tests internal consistency only.
+
 ## Final-spectrum telluric wavelength checks
 
 Run an explicit recipe against the final **uncorrected**, topocentric spectrum:

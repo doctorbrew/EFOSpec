@@ -7,7 +7,7 @@ import uuid
 from .paths import dated_root
 
 
-def run_host_review(output):
+def run_host_review(output, requested=None):
     from .acquisition_catalogues import check_acquisition_catalogues
     from .redshift_run import measure_night, activate_measurements
     from .nightly import _save
@@ -20,17 +20,26 @@ def run_host_review(output):
     result = {'status':'running', 'errors':[]}
     _save(output/'host-review.json', result)
     # Independent attempts: missing acquisition/astrometry must not skip spectra.
-    for name in ('catalogues', 'redshifts'):
+    scope = requested or state.get('flat_selection')
+    steps = ('catalogues', 'redshifts')
+    if scope:
+        steps = ('catalogues',) if scope.get('step') == 'acquisition' else ('redshifts',)
+    for name in steps:
         directory = (dated_root(output)/'efospec/QC'/('catalogues-'+token)
                      if name == 'catalogues' else output/'QC'/('redshifts-'+token))
         try:
             if name == 'catalogues':
                 record = check_acquisition_catalogues(night, directory,
-                    project_root=project, targets=state.get('targets') or ())
+                    project_root=project, targets=state.get('targets') or (),
+                    **({'raw_name':scope['exposure']} if scope else {}))
             else:
-                record = measure_night(night, directory, project_root=project)
+                kwargs = {}
+                if scope:
+                    kwargs['raw_names'] = [j.split('/',1)[1] for j in scope['jobs'] if j.startswith('host/')]
+                    kwargs['cached_ned'] = scope.get('cached_ned')
+                record = measure_night(night, directory, project_root=project, **kwargs)
                 if record['status'] == 'complete':
-                    activate_measurements(directory, project_root=project)
+                    activate_measurements(directory, project_root=project, **({'render':False} if state.get('flat_worker') else {}))
             result[name] = {'status':record['status'], 'path':str(directory)}
             if record['status'] != 'complete':
                 result['errors'].append(name+': incomplete; see '+str(directory))

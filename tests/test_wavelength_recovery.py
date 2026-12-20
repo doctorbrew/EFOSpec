@@ -111,3 +111,49 @@ def test_iraf_appended_reidentification_replaces_same_section():
     active=parse_identifications(old+new)
     assert len(active)==1
     assert check_support(active,1011)[0]['lines']==10
+
+
+def test_gr11_unresolved_neighbours_use_full_eso_atlas():
+    from efospec.native_wavelength import isolated_references
+    # The 3964.729 A neighbour of 3948.979 A (air) is absent from the matched
+    # NIST subset. The broad slit still blends it into the detected peak.
+    refs = np.array([3889.75, 3950.097, 4159.762, 7505.935, 7516.721])
+    assert isolated_references(refs, 23.).tolist() == [True, False, True, False, False]
+    assert isolated_references(refs, 14.).tolist() == [True, True, True, False, False]
+
+
+def test_gr11_retry_still_rejects_nonphysical_fit(tmp_path, monkeypatch):
+    from efospec import native_wavelength
+    from efospec.wavelength_recovery import identify_with_recovery
+    calls = []
+    def fit(spectrum, grism, **settings):
+        calls.append(settings.get('isolated_only', False))
+        if not calls[-1]:
+            raise ValueError('no consensus')
+        return SimpleNamespace(wave_soln=np.linspace(3500., 8000., 1024),
+                               pypeitfit=object(), rms=.01), {}
+    monkeypatch.setattr(native_wavelength, 'fit_raw_arc_spectrum', fit)
+    with pytest.raises(ValueError, match='instrument range'):
+        identify_with_recovery(np.ones(1024), 'Gr11', tmp_path/'wave', fwhm=5.7)
+    assert calls == [False, True]
+    record = json.loads((tmp_path/'wave/identification.json').read_text())
+    assert [a['status'] for a in record['attempts']] == ['failed', 'failed']
+
+
+def test_isolated_gr11_fit_recovers_known_dispersion_with_a_blend():
+    from efospec.native_wavelength import fit_raw_arc_spectrum, physical_lines
+    pixel = np.arange(1024.)
+    truth = 3360 + 3.01*pixel + .00216*pixel**2 - 1.57e-6*pixel**3 + 4.6e-10*pixel**4
+    spectrum = 40. + np.random.default_rng(92).normal(0, 2., len(pixel))
+    # Add a second component near 3950 A at a separation below the slit FWHM.
+    for rest in [*physical_lines('Gr11')['wave'], 3965.85]:
+        if truth[0]+30 < rest < truth[-1]-30:
+            strength = 1400 if rest == 3965.85 else 2000
+            center = np.interp(rest, truth, pixel)
+            spectrum += strength*np.exp(-.5*((pixel-center)/2.4)**2)
+    fit, qa = fit_raw_arc_spectrum(spectrum, 'Gr11', fwhm=5.7, isolated_only=True)
+    assert np.isclose(qa['unresolved_references_vacuum_angstrom'], 3950.097).any()
+    assert not np.isclose(qa['reference_vacuum_angstrom'], 3950.097).any()
+    low, high = qa['valid_wave_vacuum_angstrom']
+    inside = (truth > low) & (truth < high)
+    assert np.max(abs(fit.wave_soln[inside]-truth[inside])) < 1.

@@ -7,7 +7,7 @@ from .inventory import inventory
 
 def main(argv=None):
     import os
-    if argv is None and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+    if argv is None and sys.argv[1:2] != ['rerun'] and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
         from .progress import supervised
         return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:],
                           epoch=sys.argv[1:2] == ['night'])
@@ -49,6 +49,13 @@ def main(argv=None):
     typing = commands.add_parser('typing-metadata', help='Review revision-bound host and adopted-redshift metadata')
     from .typing_metadata import add_arguments as typing_arguments
     typing_arguments(typing)
+    repeat = commands.add_parser('rerun', help='Preview a step or apply its reviewed digest')
+    repeat.add_argument('night')
+    repeat.add_argument('--project-root',default='.')
+    repeat.add_argument('--step',required=True,choices=['extraction','wavelength','flux','host','acquisition','report'])
+    repeat.add_argument('--exposure')
+    repeat.add_argument('--calibration')
+    repeat.add_argument('--apply')
     epoch=commands.add_parser('night',help='One dated epoch: observing log, reduction, QC and final report')
     from .nightly import add_arguments
     add_arguments(epoch)
@@ -267,6 +274,13 @@ def main(argv=None):
         if args.command == 'cleanup-night':
             from .cleanup import run
             return run(args)
+        if args.command == 'rerun':
+            from .night_workflow import rerun
+            from .nightly import exit_code
+            state = rerun(args.project_root,args.night,step=args.step,exposure=args.exposure,
+                          calibration=args.calibration,apply=args.apply)
+            print(json.dumps(state))
+            return exit_code(state) if args.apply else 0
         if args.command == 'night':
             from .nightly import run_epoch,exit_code
             return exit_code(run_epoch(args.night,stage=args.stage,project_root=args.project_root,plot_python=args.plot_python,

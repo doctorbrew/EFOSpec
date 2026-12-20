@@ -54,7 +54,22 @@ def load_redshifts(page, parent, rescue=None, *, manuals=()):
                 return records
         return {}
     page.redshift_status='current'
-    return _read_redshift_records(page, manifest_path, manifest)
+    records = _read_redshift_records(page, manifest_path, manifest)
+    replaced, seen = set(), {manifest_path}
+    while manifest.get('previous'):
+        replaced.update(manifest['raw_names'])
+        previous = manifest['previous']
+        path = (page.root/previous['path']).resolve()
+        if path in seen or not evidence_inside_night(path,page.root) or sha256(path)!=previous['sha256']:
+            raise ValueError('Invalid earlier host evidence')
+        seen.add(path)
+        manifest = page.read(path)
+        if (manifest['night'] != page.night or manifest['status'] != 'complete'
+                or not file_hashes_match(manifest['parent_run_sha256'],expected)):
+            raise ValueError('Wrong parent for earlier host evidence')
+        selected = {row['raw'] for row in manifest['results'] if Path(row['raw']).name not in replaced}
+        records.update(_read_redshift_records(page,path,manifest,selected))
+    return records
 
 
 def _read_redshift_records(page, manifest_path, manifest, selected_raws=None):

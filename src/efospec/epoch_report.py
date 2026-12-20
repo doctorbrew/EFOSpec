@@ -62,6 +62,28 @@ class EpochPage:
                 '.log':'text/plain', '.pdf':'application/pdf', '.html':'text/html'}.get(path.suffix, 'application/octet-stream')
         return f'<a download="{_text(filename or path.name)}" href="{self.data(path, mime)}">{_text(label)}</a>'
 
+    def wavelength_summary(self, row, product):
+        from .wavelength_review import verified_files
+        check = row.get('oxygen_review')
+        if not check:
+            return ''
+        sky = row.get('sky_flexure', {}).get('applied_shift_angstrom')
+        fields = ['Sky unshifted' if sky is None else f'Sky applied {sky:+.2f} Å']
+        for band in check['bands']:
+            label = 'O₂ '+band['band'][-1]
+            if 'delta_angstrom' in band:
+                fields.append(f"{label} residual {band['delta_angstrom']:+.2f} ± {band['sigma_angstrom']:.2f} Å")
+            else:
+                fields.append(label+' unavailable')
+        if not check['bands']:
+            fields.append('O₂ unavailable')
+        prefix = Path(product).stem
+        for path, _ in verified_files(row, product):
+            label = ('O₂ measurements' if path.suffix == '.json' else
+                     f"Trial only {check['trial']['delta_angstrom']:+.2f} Å (FITS)")
+            fields.append(self.download(path, label, filename=prefix+'_'+path.name))
+        return '<p class="caption">'+' · '.join(fields)+'</p>'
+
     def figure(self, path, title, *, full_width=False, aspect_ratio=None):
         if not path or not path.is_file():
             return self.empty_figure(title,'figure unavailable')
@@ -227,7 +249,7 @@ class EpochPage:
             section_order.append(source_order(result))
             sections.append(f'<article class="exposure" {plot_attrs(result.get("object", "Unknown"), "extraction")} id="{_text(id_prefix)}-{i}"><h3>{_text(title)}</h3>'
                 f'<p class="caption">{downloads}</p>'
-                +notice+log+telluric_notice+
+                +self.wavelength_summary(result, product)+notice+log+telluric_notice+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
                 f'<div class="plots">{"".join(cards)}</div>'+self.lightcurve(result.get("object", ""))+'</article>')
         for i, result in numbered('review_counts'):
@@ -248,6 +270,7 @@ class EpochPage:
                 + ('<details class="qc-unvalidated"><summary>Pending checks</summary><ul>'
                    + ''.join('<li class="qc-status-bad">'+_text(check)+'</li>' for check in pending)+'</ul></details>' if pending else '')
                 +(self.failure_notice(run_dir,handoff) if handoff else '')
+                +self.wavelength_summary(result, Path(result['product']))
                 +'<p>'+links+'</p><div class="plots">'+''.join(self.figure(plots/(kind+'.png'),title+' / '+kind)
                     for kind in ('counts','traces','profiles'))+'</div>'+self.lightcurve(result.get('object',''))+'</article>')
         for group in ('errors', 'skipped'):
@@ -820,10 +843,20 @@ def reduction_summary(run, manuals=(), rescue=None):
     return ' · '.join(parts)
 
 
-def build_epoch_page(night, project_root='.', *, revision_dir=None):
+def render_night(record, files):
+    """Render the verified selection once, before committing any observer files."""
+    from .night_records import verify
+    verify(record, files)
+    return build_epoch_page(record['night'], record['worker'], worker=record)
+
+
+def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None):
     """Rebuild presentation only; saved science products and recipes stay unchanged."""
     if date.fromisoformat(night).isoformat() != night:
         raise ValueError('observing date must be YYYY-MM-DD')
+    if not worker and revision_dir is None and (Path(project_root)/'runs'/night/'QC/metadata/current.json').is_file():
+        from .night_workflow import run_flat
+        return run_flat(project_root,night,stage='report',options={})
     root = efospec_root(project_root, night)
     # Only an explicitly selected historical revision may use the old layout.
     # Default commands always read/write the efospec namespace.
@@ -835,6 +868,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
         elif selected.is_relative_to(legacy/'efosc'):
             root = legacy/'efosc'
     page = EpochPage(root)
+    if worker:
+        page.generation = worker.get('generation')
+        page.science_selection = worker.get('science_selection',page.generation)
+        page.withheld = worker.get('optional_failures',{})
     page.documentation_root = Path(project_root).resolve()
     if revision_dir is None:
         pointer = page.read(root/'nightly/current.json')
@@ -848,6 +885,8 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
             raise ValueError('review revision must belong to this observing night')
         destination=revision/'index.html'
     state = page.read(revision/'night.json')
+    if worker and revision.name != worker['revision']:
+        raise ValueError('Worker selection changed before rendering')
     if state.get('night') != night:
         raise ValueError('workflow belongs to a different observing date')
     run = page.read(revision/'reduction/run.json')
@@ -883,6 +922,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     retained=retained_reductions(page,revision,run)
     redshifts=load_redshifts(page,revision/'reduction',rescue_path if rescue else None,manuals=[p for p,_ in manuals])
     redshifts=retained_redshifts(page,retained,redshifts)
+    for job in getattr(page,'withheld',{}):
+        if job.startswith('host/'):
+            redshifts.pop(job.split('/',1)[1],None)
     from .redshift_refinement import apply_refinements
     redshifts=apply_refinements(page,redshifts)
     page.redshift_records=redshifts
@@ -972,8 +1014,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     iraf_content=comparison_section(iraf_page,revision)
     page.warnings.extend(iraf_page.warnings)
     if iraf_content:
-        write_comparison_page(iraf_page,revision,iraf_content)
-        iraf_content='<p><a href="iraf-comparison.html">Open IRAF comparison</a></p>'
+        if not worker:
+            write_comparison_page(iraf_page,revision,iraf_content)
+            iraf_content='<p><a href="iraf-comparison.html">Open IRAF comparison</a></p>'
         titles.insert(2,('iraf-comparison','IRAF comparison'))
         content.insert(2,iraf_content)
     from .delivery_report import render_delivery
@@ -994,6 +1037,9 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
     summary_run=dict(run, **{key: run.get(key,[])+[row for _,saved in retained for row in saved.get(key,[])]
                             for key in ('results','review_counts','errors','skipped')})
     stats = reduction_summary(summary_run, manuals, rescue)
+    if worker:
+        stats += '<br>Reduced '+_text(worker['reduced_utc'])+' · Log '+_text(worker['generated_utc'])
+        page.warnings.extend(worker.get('warnings', []))
     warning = '<p class="note">'+_text('; '.join(page.warnings))+'</p>' if page.warnings else ''
     scope = ('<p class="caption">Processed in this revision: '+_text(', '.join(state['targets']))
              +'. Unchanged earlier spectra remain in this log.</p>') if state.get('targets') else ''
@@ -1010,6 +1056,10 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None):
 {warning}{sections}</div><footer>EFOSpec · {night}</footer></main>
 <dialog aria-label="Enlarged figure"><button type="button">Close</button><span class="figure-download"></span><img alt=""></dialog><script>{SCRIPT}</script><script>{asset('js')}</script></body></html>'''
     from .report_assets import write_report_bundle
+    if worker:
+        save_report_products(page, revision, sharing_groups)
+        worker.update(embedded_figures=page.images, warnings=page.warnings)
+        return html.encode('utf-8')
     bundle=write_report_bundle(destination,html)
     save_report_products(page,revision,[*reversed(manuals),*([(rescue_path,rescue)] if rescue else []),
                                       (revision/'reduction',run),*retained])

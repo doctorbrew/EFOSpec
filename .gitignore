@@ -47,6 +47,7 @@ Test_data_GR20
 # Private local guidance, source manuals and superseded planning.
 /AGENTS.md
 /docs/DEVELOPMENT_LOG.md
+/docs/assets/prompts.txt
 /docs/brand/prompts.txt
 /docs/roadmap/
 /manuals_pessto/

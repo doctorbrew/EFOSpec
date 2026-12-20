@@ -178,10 +178,27 @@ def sharing_data(page, revision, groups, *, output_dir=None):
         except (OSError, ValueError, KeyError, TypeError) as exc:
             warnings.append(f'{campaign.name}: {exc}')
             continue
+        accepted_campaign = bool(evidence.get('records'))
         for record in evidence.get('records', []):
             try:
                 source = _source(record['source'])
-                expected = allowed.get(str(Path(source['path']).resolve()))
+                path = Path(source['path']).resolve()
+                expected = allowed.get(str(path))
+                if not expected and getattr(page,'generation',None):
+                    from .night_records import worker_layout
+                    layout = worker_layout(page.root)
+                    staging = layout.date_root.parent/'publication' if layout else None
+                    if staging and path.is_relative_to(staging):
+                        package = next((p for p in path.parents if p.is_relative_to(staging)
+                                        and (p/'selection.json').is_file()),None)
+                        if package:
+                            selection = _read(package/'selection.json')
+                            if (selection.get('science_selection',selection['generation']) != page.science_selection
+                                    or selection['night'] != page.night):
+                                raise ValueError('stale classification generation')
+                            expected = allowed.get(str(page.root/path.relative_to(package)))
+                            if expected and sha256(path) != expected['sha256']:
+                                raise ValueError('staged spectrum changed')
                 if (not expected or source['object_id'] != expected['object']
                         or source.get('batch') != page.night
                         or source.get('source_sha256') != expected['sha256']
@@ -195,6 +212,7 @@ def sharing_data(page, revision, groups, *, output_dir=None):
                 if warning and warning not in row['warning']:
                     row['warning'] = ' '.join(filter(None, (row['warning'], warning)))
             except (OSError, ValueError, KeyError, TypeError) as exc:
+                accepted_campaign = False
                 warnings.append(f'{campaign.name}: {exc}')
                 continue
             for run in record.get('runs', []):
@@ -229,7 +247,7 @@ def sharing_data(page, revision, groups, *, output_dir=None):
                                   template=next((m.get('template', '') for m in run.get('matches', [])
                                                  if m['rank'] == option['rank']), ''))
                     row['engines'][engine].append(option)
-        if output_dir is not None and summary['report'].get('sha256'):
+        if accepted_campaign and output_dir is not None and summary['report'].get('sha256'):
             try:
                 report = _verified(campaign/'index.html', summary['report']['sha256'])
                 digest = sha256(report)
@@ -238,7 +256,10 @@ def sharing_data(page, revision, groups, *, output_dir=None):
                 if not target.exists():
                     shutil.copyfile(report, target)
                 _verified(target, digest)
-                reports.append(dict(href='spectypus-reports/'+target.name,
+                href = 'spectypus-reports/'+target.name
+                if getattr(page,'generation',None):
+                    href = 'data:text/html;base64,'+base64.b64encode(target.read_bytes()).decode()
+                reports.append(dict(href=href,
                                     label=f'Spectypus log — {page.night} ({len(evidence.get("records", []))} spectra)'))
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 warnings.append(f'{campaign.name}: full report unavailable: {exc}')

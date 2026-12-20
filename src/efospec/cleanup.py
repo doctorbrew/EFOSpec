@@ -15,6 +15,8 @@ def cleanup_night(night, project_root='.', *, apply=False, clear_stale_lock=Fals
     for path in (root.parent.parent, root.parent, root):
         if path.is_symlink():
             raise ValueError(f'Refusing symlinked output location: {path}')
+    if not (root.parent/'QC').is_symlink() and (root.parent/'QC/metadata').exists():
+        raise ValueError('Legacy cleanup cannot manage flat nightly history')
     legacy = root.with_name('efosc')
     if legacy.exists() or legacy.is_symlink():
         if not legacy.is_symlink() or legacy.resolve() != root:

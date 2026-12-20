@@ -34,27 +34,37 @@ def prepare(frame, associations, directory, position, cached=None, *, arc_suppor
     from .native_calibration import save_json
     directory = Path(directory)
     widths = [spatial_half_width]
-    if adaptive_window and background_review is None and reviewed_source is None:
+    automatic = adaptive_window and background_review is None and reviewed_source is None
+    if automatic:
         widths += [w for w in (150, 200) if w > spatial_half_width]
     attempts = []
-    for i, width in enumerate(widths):
-        destination = directory if i == 0 else directory/f'window-half-{width}'
+    pending = [(width, 0) for width in widths]
+    while pending:
+        width, padding = pending.pop(0)
+        destination = directory if width == spatial_half_width else directory/f'window-half-{width}'
+        if padding:
+            destination /= 'trace-padding-retry'
         try:
             result = _prepare_window(frame, associations, destination, position, cached,
-                arc_supported_only=arc_supported_only, spatial_half_width=width,
+                arc_supported_only=arc_supported_only, spatial_half_width=width, trace_padding=padding,
                 background_review=background_review, red_counts_only=red_counts_only,
                 reviewed_source=reviewed_source, arc_only_review=arc_only_review, validation_policy=validation_policy)
-            attempts.append(dict(spatial_half_width=width, directory=str(destination), status='extracted'))
+            attempts.append(dict(spatial_half_width=width, trace_padding_pixels=padding, directory=str(destination), status='extracted'))
             result['engine']['background_fit']['window_attempts'] = attempts
             save_json(directory/'window-attempts.json', attempts)
             return result
         except BackgroundSupportError as exc:
-            attempts.append(dict(spatial_half_width=width, directory=str(destination),
+            attempts.append(dict(spatial_half_width=width, trace_padding_pixels=padding, directory=str(destination),
                 status='failed', error=str(exc), diagnostics=dict(exc.diagnostics)))
             save_json(directory/'window-attempts.json', attempts)
             trials = exc.diagnostics.get('trials', [])
             geometry_only = trials and all(t['status']=='geometry_unavailable' for t in trials)
-            if not geometry_only or i == len(widths)-1:
+            # Refit once with an extra pixel between the sky and aperture.
+            # Keep the aperture and the final fitted-trace checks unchanged.
+            drift = exc.diagnostics.get('maximum_trace_change_pixels', 0.)
+            if automatic and not padding and 0 < drift <= 1:
+                pending.insert(0, (width, 1))
+            elif not geometry_only or not pending:
                 exc.diagnostics['window_attempts'] = attempts
                 raise
             if cached is None and (destination/'calibration/calibration.json').is_file():
@@ -68,7 +78,7 @@ def prepare(frame, associations, directory, position, cached=None, *, arc_suppor
 
 
 def _prepare_window(frame, associations, directory, position, cached=None, *, arc_supported_only=False,
-            spatial_half_width=100, background_review=None, red_counts_only=False,
+            spatial_half_width=100, background_review=None, red_counts_only=False, trace_padding=0,
             reviewed_source=None, arc_only_review=False, validation_policy="three-line"):
     """Preserve the calibrated PypeIt noise model in a bounded raw-pixel window."""
     from pypeit.core.wave import vactoair
@@ -143,13 +153,24 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
          'held_out_6363_pass':False,'lines':[]}
     if red_counts_only:
         from .reduction_checks import check_red_sky
+        arc_width = (qa.get('measured_fwhm_pixel') or 0.) * float(np.median(np.diff(waveair[:, waveair.shape[1]//2])))
         diagnostic = check_red_sky(data, waveair, directory/'red-sky',
             {'raw':frame['path'], 'raw_sha256':frame['sha256'], 'setup':frame['setup'],
-             'data_unit':'electron', 'raw_pixel_origin_yx':[ylo,xlo]})
+             'data_unit':'electron', 'raw_pixel_origin_yx':[ylo,xlo], 'arc_fwhm_angstrom':arc_width})
         sky.update(policy='raw_arc_only; red-sky correlation is diagnostic, no correction applied',
                    status='unvalidated', applied_shift_angstrom=None,
                    review_file=str(directory/'red-sky/check.json'), correlation=diagnostic['correlation'],
                    band_consistency=diagnostic['band_consistency'])
+        if validation_policy == 'full-spectrum' and not arc_only_review:
+            from .native_sky import red_counts_flexure
+            good = (~planes['bad_pixels']) & (abs(np.arange(xlo, xhi)[None, :] - position) > 30.)
+            if 'sky_input_mask' in arguments:
+                good &= arguments['sky_input_mask']
+                obj = arguments['manual'][0]
+                good &= abs(np.arange(xhi-xlo)[None, :]-obj['spat']) > max(obj['radius']+.5, 1.5*obj['fwhm'])
+            shift, sky = red_counts_flexure(data, waveair, good, sky, arc_fwhm_angstrom=arc_width)
+            sky['measurement_raw_bounds_yx'] = [ylo, yhi, xlo, xhi]
+            waveair += shift
     elif arc_only_review:
         sky.update(policy='raw_arc_only; failed science wavelength validation; review counts only',
                    status='unvalidated',applied_shift_angstrom=None)
@@ -217,7 +238,7 @@ def _prepare_window(frame, associations, directory, position, cached=None, *, ar
         (directory/'background-review.json').write_text(json.dumps(background_review, indent=2)+'\n')
     engine=extract_spectra(data,waveair,image.detector,exposure_time=h['EXPTIME'],
         read_noise=h['ESO DET OUT1 RON'],output=directory,basename=basename,
-        target_position=position-xlo,processed=planes,**arguments)
+        target_position=position-xlo,processed=planes,trace_padding=trace_padding,**arguments)
     if reviewed_source is not None:
         requested=arguments['manual'][0]
         spectrum=engine['objects']['primary'][0]

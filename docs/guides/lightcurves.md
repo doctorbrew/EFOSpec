@@ -57,8 +57,12 @@ python -m efospec lightcurves 2026-12-03 \
 - TNS-submitted AB photometry is shown in a separate panel because its
   subtraction convention is not supplied. These points are not full ATLAS,
   GOTO or Pan-STARRS histories. Original records remain in the broker response.
-- PDF and 300-dpi JPG use the project plot style, filled filter-coloured markers,
-  and matching legend text. The origin is the verified saved TNS discovery date
+- Circles show ZTF and squares show Rubin/LSST. Open markers show forced
+  photometry, filled markers show alerts and downward triangles show limits.
+  The right axis gives the AB magnitude equivalent of positive difference flux.
+  Zero and negative measurements remain visible on the signed flux axis.
+- PDF and 300-dpi JPG use the project plot style and matching legend text.
+  The origin is the verified saved TNS discovery date
   when available, otherwise the first NTT spectrum. Dotted lines mark discovery;
   dashed lines mark spectrum start times. Discovery metadata is read from the
   saved TNS archive, not inferred from the earliest photometry. No extinction

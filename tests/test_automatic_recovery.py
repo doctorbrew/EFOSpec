@@ -105,7 +105,9 @@ def selected_recipe(tmp_path):
     from efospec.inventory import sha256
     root=tmp_path/'runs/2026-12-07/efospec'
     parent=root/'nightly/old/reduction';parent.mkdir(parents=True)
-    raw=tmp_path/'raw.fits';raw.write_bytes(b'raw')
+    raw=tmp_path/'data/2026-12-07/raw.fits'
+    raw.parent.mkdir(parents=True)
+    raw.write_bytes(b'raw')
     frame=dict(path=str(raw),sha256=sha256(raw),setup={'grism':'Gr13'},metadata={'OBJECT':'ATtest'})
     (parent/'run.json').write_text('{}')
     (parent/'inputs.json').write_text(json.dumps({'frames':[frame]}))
@@ -165,3 +167,20 @@ def test_clear_command_names_and_compatibility_aliases(command,legacy,capsys):
         with pytest.raises(SystemExit) as caught:main([name,'--help'])
         assert caught.value.code==0
         assert command in capsys.readouterr().out
+
+
+def test_flat_worker_can_replay_only_verified_history_of_its_raw_directory(tmp_path):
+    from efospec.automatic_recovery import find_reviewed_recovery
+    night = '2026-12-07'
+    root, frame, folder, pointer = selected_recipe(tmp_path)
+    worker = tmp_path/'isolated/runs/development/engine-2026-12-07'
+    output = worker/'runs'/night/'efospec/nightly/new/reduction'
+    output.mkdir(parents=True)
+    assert find_reviewed_recovery(frame, output, night) is None
+    (worker/'data').symlink_to(tmp_path/'data', target_is_directory=True)
+    review = find_reviewed_recovery(frame, output, night)
+    assert review['selection_path'] == str(pointer)
+    assert review['recipe_path'] == str(folder/'recipe.json')
+    (folder/'recipe.json').write_text('{}')
+    with pytest.raises(ValueError, match='product changed'):
+        find_reviewed_recovery(frame, output, night)

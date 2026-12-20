@@ -45,9 +45,13 @@ def acquisition_fields(night, project_root, targets=()):
 
 
 def check_acquisition_catalogues(night, output, *, project_root='.', targets=(),
-                                catalogues=HOST_CATALOGUES, timeout=20, solver='solve-field'):
+                                catalogues=HOST_CATALOGUES, timeout=20, solver='solve-field', raw_name=None):
     from .catalogue_plots import plot_catalogue_field
     root, fields = acquisition_fields(night, project_root, targets)
+    if raw_name is not None:
+        fields = [f for f in fields if Path(f['raw']).name == raw_name]
+        if len(fields) != 1:
+            raise ValueError('Expected one selected acquisition')
     output = Path(output).resolve(); output.relative_to(root/'QC')
     if not catalogues or set(catalogues)-set(HOST_CATALOGUES): raise ValueError('choose NED and/or AllWISE')
     if timeout <= 0: raise ValueError('timeout must be positive')

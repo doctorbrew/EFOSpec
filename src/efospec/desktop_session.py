@@ -12,6 +12,19 @@ class DesktopSession:
     reviews: tuple
     manifest: dict
     warnings: tuple = ()
+    generation: str | None = None
+    origins: dict | None = None
+
+    def source_run(self,raw):
+        return (self.origins or {}).get(Path(raw).name,self.run)
+
+    def check_generation(self):
+        if self.generation:
+            from .night_layout import resolve_night
+            from .night_records import selected_night
+            layout = resolve_night(self.selected.parents[1],self.night)
+            if selected_night(layout)['generation'] != self.generation:
+                raise ValueError('Night generation changed. Reopen this date.')
 
 
 def resolve_session(path):
@@ -21,6 +34,33 @@ def resolve_session(path):
     A current-revision pointer must stay inside its nightly directory.
     """
     selected = Path(path).expanduser().resolve()
+    if (selected/'QC/metadata/current.json').is_file() and not (selected/'QC').is_symlink():
+        from .night_layout import resolve_night
+        from .night_records import selected_night
+        from .paths import efospec_root
+        from dataclasses import replace
+        current = selected_night(resolve_night(selected.parents[1],selected.name))
+        session = resolve_session(efospec_root(current['worker'],selected.name))
+        from .retained_reductions import GROUPS,raw_key
+        from .inventory import sha256
+        origins, runs, reviews = {}, {}, []
+        manifest = dict(session.manifest,**{k:[] for k in GROUPS})
+        for raw in current['raw']:
+            entry = current['artifacts']['extraction/'+raw]
+            source = Path(entry['source'])
+            source.resolve().relative_to(efospec_root(current['worker'],selected.name))
+            if source not in runs:
+                if sha256(source/'run.json') != entry['run_sha256']:
+                    raise ValueError('Selected reduction changed')
+                runs[source] = resolve_session(source)
+            origins[raw] = source
+        for source,part in runs.items():
+            for group in GROUPS:
+                manifest[group].extend(row for row in part.manifest.get(group,[])
+                    if origins.get(Path(raw_key(row)).name)==source)
+            reviews.extend(p for p in part.reviews if origins.get(json.loads(p.read_text())['raw_name'])==source)
+        return replace(session,selected=selected,generation=current['generation'],manifest=manifest,
+                       reviews=tuple(reviews),origins=origins)
     packet = selected if selected.name == 'review.json' and selected.is_file() else None
     if packet:
         review = json.loads(packet.read_text())

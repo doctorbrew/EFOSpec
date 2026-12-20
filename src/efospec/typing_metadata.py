@@ -353,5 +353,9 @@ def refresh_report(path):
     from .epoch_report import build_epoch_page
     from .paths import dated_root
     dated = dated_root(run)
+    from .night_records import worker_layout
+    layout = worker_layout(run)
+    if layout:
+        return build_epoch_page(dated.name,layout.date_root.parents[1])
     return build_epoch_page(dated.name, dated.parent.parent,
                             revision_dir=None if root.name == "efospec" else run.parent)

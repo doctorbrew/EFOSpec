@@ -46,6 +46,7 @@ def _date(value):
 def _invoke(arguments, output, log_name):
     """Capture the complete worker output; scientific failures do not stop reporting."""
     environment=os.environ.copy()
+    environment['EFOSPEC_TRANSCRIPT_ACTIVE']='1'
     environment.update(MPLBACKEND='Agg',OMP_NUM_THREADS='1',OPENBLAS_NUM_THREADS='1')
     source=str(Path(__file__).resolve().parents[1])
     environment['PYTHONPATH']=source+os.pathsep+environment.get('PYTHONPATH','')
@@ -296,6 +297,8 @@ def _report(state, output):
 
 def _index(state, output):
     """A dated entry point; the existing Fieldnotes page keeps its full plots."""
+    if state.get('flat_worker'):
+        return
     links=[]
     for path,label in [(output/'observing-log.csv','Observing log (CSV)'),(output/'observing-log.json','Input records (JSON)'),
                        (output/'reduction/index.html','Spectra, traces and spatial profiles'),(output/'night.json','Workflow record')]:
@@ -340,15 +343,28 @@ def _index(state, output):
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
               iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None,
-              rerun_all=None, wavelength_coverage=None, gr11_coverage=None):
+              rerun_all=None, wavelength_coverage=None, gr11_coverage=None, worker=False, flat_selection=None):
     night=_date(night)
+    if not worker:
+        from .night_layout import resolve_night
+        if resolve_night(project_root,night).mode != 'legacy':
+            from .night_workflow import run_flat
+            return run_flat(project_root,night,stage=stage,options=dict(
+                plot_python=plot_python,native_calibrations=native_calibrations,targets=targets,
+                reviewed_sources=reviewed_sources,flux_calibration=flux_calibration,
+                calibration_groups=calibration_groups,iraf_comparison=iraf_comparison,
+                skip_lightcurves=skip_lightcurves,argus_repo=argus_repo,argus_python=argus_python,
+                rerun_all=rerun_all,wavelength_coverage=wavelength_coverage,gr11_coverage=gr11_coverage))
     from .spectral_coverage import coverage_settings, saved_coverage_settings
     coverage=coverage_settings(wavelength_coverage,gr11_coverage)
     if flux_calibration not in {None,'same-night','archive'}:raise ValueError('unknown flux calibration policy')
     if stage not in {'all','log','reduce','report'}:raise ValueError('unknown epoch stage')
     project=Path(project_root).resolve();input_dir=project/'data'/night
     if not input_dir.is_dir():raise ValueError(f'{night}: raw directory missing: {input_dir}')
-    root=efospec_root(project, night)/'nightly';root.mkdir(parents=True,exist_ok=True)
+    from .night_layout import safe_path
+    root=safe_path(project,Path('runs')/night/'efospec/nightly')
+    safe_path(root,'current.json')
+    root.mkdir(parents=True,exist_ok=True)
     lock=root/'.running'
     try:handle=lock.open('x')
     except FileExistsError:raise ValueError(f'{night}: a nightly stage is already running; inspect {lock}') from None
@@ -382,6 +398,9 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                    'argus_repo':str(Path(argus_repo).expanduser().resolve()) if argus_repo else None,
                    'argus_python':str(argus_python) if argus_python else None,
                    'stages':{},'status':'running'}
+            if worker:
+                state['flat_worker'] = True
+                state['flat_selection'] = flat_selection
             if calibration_groups:
                 if state['flux_calibration']!='same-night':raise ValueError('native calibration groups require same-night flux policy')
                 state['calibration_groups']=[str(Path(p).resolve()) for p in calibration_groups]
@@ -420,7 +439,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 if state.get('native_calibrations')!=selected:
                     raise ValueError('native calibration selection changed; start a new dated revision')
         steps=['log','reduce','report'] if stage=='all' else [stage]
-        state['daily_log']=str(root.parent/'index.html')
+        state['daily_log']=None if worker else str(root.parent/'index.html')
         _save(output/'night.json',state)
         _progress(night,output,f'Python {sys.executable}; targets={state.get("targets")}; calibration={state.get("flux_calibration")}')
         workflow_event('start', night=night, python=sys.executable, targets=state.get('targets'),
@@ -449,12 +468,16 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 (output/'logs'/f'{night}-{step}-error.log').write_text(traceback.format_exc())
                 state['status']='failed';_save(output/'night.json',state);_index(state,output)
                 raise
+            if worker and step=='reduce' and state['stages'][step]['status']=='failed':
+                from .night_workflow import settle_failed
+                settle_failed(output,state)
             statuses=[v['status'] for v in state['stages'].values()]
             state['status']='failed' if 'failed' in statuses else 'partial' if 'partial' in statuses else 'complete' if all(s in state['stages'] for s in ['log','reduce','report']) else 'prepared'
             _save(output/'night.json',state);_index(state,output)
             _progress(night,output,f'{step}: {state["stages"][step]["status"]}; elapsed {time.monotonic()-started:.1f} s')
             workflow_event('stage_end', stage=step, result=state['stages'][step], elapsed=time.monotonic()-started)
-        _progress(night,output,f'{state["status"]}: {state["daily_log"]}')
+        if not worker:
+            _progress(night,output,f'{state["status"]}: {state["daily_log"]}')
         workflow_event('finish', status=state['status'], report=state['daily_log'])
         return state
     finally:lock.unlink()

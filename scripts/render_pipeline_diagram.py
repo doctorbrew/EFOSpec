@@ -63,7 +63,7 @@ def render():
 
 
 if __name__ == '__main__':
-    output = Path(__file__).resolve().parents[1]/'docs/figures/reduction-machinery.svg'
+    output = Path(__file__).resolve().parents[1]/'docs/assets/reduction-machinery.svg'
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(render())
     print(output)

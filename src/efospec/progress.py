@@ -145,11 +145,20 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
             try:night=date.fromisoformat(match[1]).isoformat()
             except ValueError:pass
             break
-    directory=project/'runs'/night/'efospec/logs' if night else project/'runs/development/logs'
+    flat = False
+    if night:
+        from .night_layout import resolve_night
+        flat = resolve_night(project, night).mode != 'legacy'
+    directory=project/'runs'/night/'efospec/logs' if night and not flat else project/'runs/development/logs'
+    from .night_layout import safe_path
+    safe_path(project,directory.relative_to(project))
     directory.mkdir(parents=True,exist_ok=True)
     stamp=datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     path=directory/f'{night or "development"}-terminal-{stamp}-{uuid.uuid4().hex[:6]}.log'
     env=dict(os.environ,PYTHONUNBUFFERED='1',EFOSPEC_TRANSCRIPT_ACTIVE='1')
+    if flat and epoch:
+        receipt = path.with_suffix('.receipt')
+        env['EFOSPEC_FLAT_RECEIPT'] = str(receipt)
     if human_download:
         env['EFOSPEC_DOWNLOAD_TTY'] = '1' if os.isatty(1) else '0'
     if compact_epoch:
@@ -230,7 +239,11 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
             log.write(footer)
             if not display:
                 os.write(1, footer)
-    if night and code == 0:
+    if flat and epoch and receipt.exists():
+        from .night_workflow import finalize_transcript
+        state = finalize_transcript(project,night,receipt,path)
+        progress('Nightly log '+state['daily_log'])
+    if night and not flat and code == 0:
         pointer=directory.parent/'nightly/current.json'
         if pointer.exists():
             current=json.loads(pointer.read_text())

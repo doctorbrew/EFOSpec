@@ -19,7 +19,7 @@ four additional **provisional** 28 October spectra. Two background failures are
 resolved; the science wavelength checks still fail. The accepted nightly
 reduction and its acceptance gates remain unchanged.
 
-Calibration review: [12 November standard wavelength and flux audit](../diagnostics/calibration-validation-20261112.md)
+Calibration review: [12 November standard wavelength and flux audit](../history/calibration-validation-20261112.md)
 replaces the blanket standard arc-only policy with measured optical sky checks.
 It documents why the tested filtered-response splices were not adopted.
 The subsequent [telluric implementation and transfer tests](telluric-correction.md)
@@ -53,6 +53,9 @@ two-sided background gate remain unchanged.
 - Matching requires the same noon-to-noon observing night, grism, filter, slit,
   binning and readout. Select the nearest successful standard exposure in MJD;
   ties fail. Standard selection is independent of the science `--target` filter.
+- An individual rerun keeps its original response. If extraction failed before
+  a science exposure had a response, the retry uses the same nearest-standard
+  rule with the current night's verified successful standards.
 - No archived sensitivity fallback. Both standard and science use native raw
   processing; no native response is applied to the old unflattened bridge counts.
 - Nightly native routes: Gr11/Gr13 Free or GG495, and Gr16/OG530, with validated
@@ -60,9 +63,9 @@ two-sided background gate remain unchanged.
   and background bands are measured per exposure, not selected by this setup list.
 - Extract and retain counts before selecting a response. Optical flux uses only
   a successful response with the identical setup and passing science wavelength
-  checks. Gr16 counts and standard-response diagnostics remain available while
-  independent red-wavelength/flexure validation is pending; no red shift or flux
-  correction is silently accepted.
+  checks. Gr16 provisional flux requires the [red sky checks](sky-correlation-qc.md#nightly-gr16-review-counts)
+  on both the exposure and its same-night, identical-setup standard. If either
+  check fails, retain counts and report the reason.
 - Optical standards attempt the independent sky check; failed checks retain
   arc-only wavelengths and their measured failure reasons. Their wavelength status, observed
   raw exposure/hash, physical reference, response/hash and extinction/hash follow
@@ -87,8 +90,8 @@ two-sided background gate remain unchanged.
   show “Counts extracted; flux calibration pending” with the actual remaining check.
 - Gr16 saves the whole-band correlation and two disjoint-band measurements
   (6500–7450 and 7650–8500 air Å). Offset disagreement above 3 Å is explicit.
-  Agreement alone does not establish line identity, significance or absolute
-  wavelength accuracy, and never authorizes a correction.
+  A separate 9100–9750 Å check tests the residual on each side of the source.
+  Agreement provides no absolute wavelength or flux certification.
 - Automatic extraction retains locally supported initial neighbours even when
   the provisional sky search cannot see them. Untestable flanks retain a guard.
   Final bands use calibrated pixels and never polynomial sky extrapolation as
@@ -365,7 +368,7 @@ Use the `efospec` conda environment and a working LaTeX installation for plots.
 
 ```sh
 python scripts/reduce_epoch.py 2026-10-28
-python scripts/verify_daily_reduction.py \
+python scripts/validation/verify_daily_reduction.py \
   runs/2026-10-28/nightly/20261108T180751Z-003407/reduction
 # Render the selected revision again without recomputing spectra:
 python scripts/03_report_epoch.py 2026-10-28

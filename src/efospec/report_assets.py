@@ -49,6 +49,23 @@ document.addEventListener('click', function(event) {
 '''
 
 
+def report_names(utc, taken):
+    """Allocate both names without consulting local time or file mtimes."""
+    if utc.tzinfo is None:
+        raise ValueError('A timezone-aware report time is required')
+    utc = utc.astimezone(timezone.utc)
+    while True:
+        seconds = utc.strftime('%Y-%m-%dT%H-%M-%S')
+        stamp = seconds + utc.strftime('.%f')
+        visible = 'NightlyLog_'+seconds+'.html'
+        if visible in taken:
+            visible = 'NightlyLog_'+stamp+'.html'
+        archive = 'NightlyLog-'+stamp+'Z.html'
+        if visible not in taken and archive not in taken:
+            return visible, archive
+        utc += timedelta(microseconds=1)
+
+
 def write_timestamped_report(destination, html):
     """Save an immutable UTC-named copy, including identical regenerations."""
     destination = Path(destination)
@@ -161,3 +178,41 @@ def compact_existing_report(night, *, project_root='.'):
     backup=archive/(datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%f')+'-before-compact.html')
     copy2(path,backup)
     return dict(write_report_bundle(path,html),archive=str(backup))
+
+
+def export_compat(layout, destination):
+    """Stage selected run records, original products and one offline entry point."""
+    import shutil
+    from .night_layout import safe_path
+    from .night_records import selected_night
+    from .inventory import sha256
+    destination = Path(destination).resolve()
+    staging = safe_path(layout.date_root.parent,'publication')
+    if destination == staging or not destination.is_relative_to(staging):
+        raise ValueError('Choose a new directory under runs/publication')
+    record = selected_night(layout)
+    destination.mkdir(parents=True,exist_ok=False)
+    root = efospec_root(record['worker'],record['night'])
+    for name,relative in record['sources'].items():
+        target = safe_path(destination,relative)
+        target.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(layout.date_root/name,target)
+        if sha256(target) != record['files'][name]:
+            raise ValueError('Selected product changed')
+    for job, entry in record['artifacts'].items():
+        if job.startswith('extraction/'):
+            path = Path(entry['source'])/'run.json'
+            target = safe_path(destination,path.relative_to(root))
+            target.parent.mkdir(parents=True,exist_ok=True)
+            if not target.exists():
+                shutil.copyfile(path,target)
+            if sha256(target) != entry['run_sha256']:
+                raise ValueError('Selected reduction changed')
+    shutil.copyfile(root/'nightly/current.json',destination/'nightly/current.json')
+    (destination/'selection.json').write_text(json.dumps(record,indent=2))
+    index = destination/'index.html'
+    shutil.copyfile(layout.date_root/record['report'],index)
+    if sha256(index)!=record['report_sha256'] or selected_night(layout)!=record:
+        index.unlink()
+        raise ValueError('Selection changed during export')
+    return index

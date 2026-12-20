@@ -15,7 +15,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',type=Path,required=True)
     args=p.parse_args()
-    root=Path(__file__).resolve().parents[1]
+    root=Path(__file__).resolve().parents[2]
     source=root/'runs/pyraf-debug/full1d-03'
     image=next(source.glob('tvma2*61358_1.fits'))
     aperture=source/'database'/('ap'+image.stem)

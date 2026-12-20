@@ -1,17 +1,21 @@
-# EFOSpec operating notes
+# EFOSpec command reference
 
-- **Install:** [compact README](README.md).
-- **Science:** [engine boundaries](docs/science/pipeline-stages.md).
-- **Design:** [pipeline design](docs/science/pipeline-stages.md).
-- **Desktop GUI:** [PySide6 controls and usage](docs/guides/desktop.md).
-- **Browser editor:** [experimental prototype and recipe replay](docs/development/gui.md); not the desktop app.
+For new dates, open `runs/DATE/NightlyLog_*.html`. See
+[new night folders](epoch-workflow.md#new-night-folders) for
+step reruns and history. Paths containing `efospec/` below refer to
+historical reductions or explicit low-level commands.
+
+- **Install:** [compact README](../../README.md).
+- **Science:** [engine boundaries](../science/pipeline-stages.md).
+- **Desktop GUI:** [PySide6 controls and usage](desktop.md).
+- **Browser editor:** [experimental prototype and recipe replay](../development/gui.md); not the desktop app.
 - **Webpage:** read-only nightly log, separate from extraction controls.
 - **Collaborator ZIP:** `efospec share-spectrum FOLDER --night YYYY-MM-DD --target OBJECT`;
-  [layout, preparation and checks](docs/guides/spectrum-downloads.md).
+  [layout, preparation and checks](spectrum-downloads.md).
 - **Scope:** experimental EFOSC2 archive/raw-only reduction; PypeIt 3.0.0.
 - **Nearby galaxy light (opt-in):** `efospec nearby-light DATE --run RUN --target OBJECT --offset PIXELS`;
-  [matched apertures, placement trials and replay](docs/guides/nearby-light.md). Never runs automatically.
-- **Native calibration:** [raw inputs and remaining work](docs/science/native-calibration.md).
+  [matched apertures, placement trials and replay](nearby-light.md). Never runs automatically.
+- **Native calibration:** [raw inputs and remaining work](../science/native-calibration.md).
 
 ## Download raw data
 
@@ -66,6 +70,15 @@ python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibratio
 
 ## Reduce and review
 
+Run `efospec night YYYY-MM-DD` for one observing night. Open the timestamped
+HTML in `runs/YYYY-MM-DD/`. See the [epoch workflow](epoch-workflow.md)
+for individual stages and selective reruns.
+
+### Historical archive reduction
+
+The following `reduce-rapid` examples use archived calibration files and a
+separate output directory.
+
 ```sh
 conda activate efospec
 PYTHONPATH=src MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
@@ -101,7 +114,7 @@ PYTHONPATH=src python -m efospec report runs/2024-11-14/efospec
 PYTHONPATH=src python -m efospec report runs/2024-11-14/efospec --existing-plots
 ```
 
-## Outputs
+## Archive reduction outputs
 
 | Path inside a run | Contents |
 | --- | --- |
@@ -179,12 +192,12 @@ PYTHONPATH=src python -m unittest discover -s tests -v
 - No full-calibration parity, native spec2d, resolution map, or Phase 3 certification.
 - Red fringing, second-order contamination, and absolute flux need further validation.
 - Legacy `trunk/` and existing NOT/PyRAF environments stay separate.
-- Raw data and generated `runs/` and `data/` stay outside Git.
-- Migration code and documentation are published in the `sPaMFouR/efospec` fork.
+- Raw inputs in `data/` and generated products in `runs/` stay outside Git.
+- See [repository layout](../repository-layout.md) for source and output locations.
 
 ## Typing metadata
 
 Use `efospec typing-metadata show|init|edit|report runs/2026-10-28/efospec` for
 revision-bound host/adopted-redshift annotations and saved-data HTML refresh.
 The desktop **Host & redshift** tab uses the same validation and revision store.
-See [host and redshift workflow](docs/guides/typing-metadata.md).
+See [host and redshift workflow](typing-metadata.md).

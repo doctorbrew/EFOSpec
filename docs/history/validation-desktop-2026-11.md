@@ -17,7 +17,7 @@ Historical evidence: conclusions and commands describe the recorded run. For cur
 Repeat on a local saved exposure:
 
 ```sh
-python scripts/validate_desktop.py runs/2024-11-14 \
+python scripts/validation/validate_desktop.py runs/2024-11-14 \
   --product tSN2023xxj_20241114_Gr13_Free_slit1.0_1_f.fits \
   --output runs/2024-11-14/validation/gui-check
 ```

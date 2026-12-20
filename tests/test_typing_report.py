@@ -65,6 +65,8 @@ def test_acquisition_plot_precedes_tags(tmp_path,monkeypatch):
     page=SimpleNamespace(root=root,night=root.name,typing_annotations={r['path']:r},read=lambda p:json.loads(p.read_text()),
                          figure=lambda *a,**kw:'<figure>ACQUISITION</figure>',download=lambda *a:'')
     html=catalogue_qc(page,dict(results=[dict(raw=str(science))]))[0][1]
+    counts=catalogue_qc(page,dict(review_counts=[dict(raw=str(science))]))
+    assert counts and 'ACQUISITION' in counts[0][1]
     assert html.index('ACQUISITION')<html.index('Proposed host: Galaxy')
     assert 'Not assigned' not in html and 'Host review:' not in html
     assert 'Source RA / Dec (ICRS)' in html

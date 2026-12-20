@@ -131,18 +131,22 @@ def correlation_quality(result):
         concave_peak=bool(result['polyfit'].fitc[2]<0),edge_peak=bool(abs(lags[best])>=9.5))
 
 
+def range_quality_passed(r):
+    """Apply the same peak, coverage and ambiguity checks to a single interval."""
+    q = r.get('quality', {})
+    values = [r.get('approximate_shift_angstrom', np.nan), q.get('peak_correlation', np.nan),
+              q.get('separated_peak_margin', np.nan), q.get('pypeit_peak_disagreement_pixels', np.nan)]
+    return bool(r.get('status') == 'measured' and np.isfinite(values).all()
+                and r.get('coverage_fraction', 0) >= .9 and abs(values[0]) <= 20
+                and values[1] >= .5 and values[2] >= .05 and values[3] <= 1.
+                and q.get('concave_peak') and not q.get('edge_peak', True))
+
+
 def quality_passed(record):
     """Conservative explicit policy v1; evaluated again when accepting products."""
     ranges=record.get('ranges',[])
     if len(ranges)!=4:return False
-    for r in ranges:
-        q=r.get('quality',{})
-        values=[r.get('approximate_shift_angstrom',np.nan),q.get('peak_correlation',np.nan),
-                q.get('separated_peak_margin',np.nan),q.get('pypeit_peak_disagreement_pixels',np.nan)]
-        if (r.get('status')!='measured' or not np.isfinite(values).all()
-                or r.get('coverage_fraction',0)<.9 or abs(values[0])>20
-                or values[1]<.5 or values[2]<.05 or values[3]>1.
-                or not q.get('concave_peak') or q.get('edge_peak',True)):return False
+    if not all(range_quality_passed(r) for r in ranges):return False
     shifts=[r['approximate_shift_angstrom'] for r in ranges]
     return bool(np.ptp(shifts[1:])<=3 and max(abs(np.array(shifts[1:])-shifts[0]))<=3)
 
@@ -158,7 +162,7 @@ def localized_acceptance(before,after):
         rows=record.get('ranges',[])
         if len(rows)!=4:return None
         # Reuse every v1 per-region quality gate, without the inter-region veto.
-        if any(not quality_passed({'ranges':[r]*4}) for r in rows):return None
+        if any(not range_quality_passed(r) for r in rows):return None
         shifts=np.array([r['approximate_shift_angstrom'] for r in rows])
         normalized=[]
         for r in rows:
@@ -207,7 +211,7 @@ def covered_validation_warnings(before,after):
     excluded=set();warnings=[];retained=[]
     for record,corrected in ((before,False),(after,True)):
         rows=record.get('ranges',[])
-        if len(rows)!=4 or not quality_passed({'ranges':[rows[0]]*4}):return None
+        if len(rows)!=4 or not range_quality_passed(rows[0]):return None
         full=rows[0]['approximate_shift_angstrom']
         if corrected and abs(full)>1.5:return None
         shifts=[]
@@ -242,7 +246,7 @@ def measure_validated(data,waveair,good):
     from .native_sky import SkyValidationError
     before,before_arrays=compare(data,waveair,good,coverage_aware=True)
     rows=before.get('ranges',[])
-    if len(rows)!=4 or not quality_passed({'ranges':[rows[0]]*4}):
+    if len(rows)!=4 or not range_quality_passed(rows[0]):
         error=SkyValidationError('Full-sky correlation quality or regional consistency failed',[])
         error.diagnostics['full_sky']=before
         error.sky_diagnostic_arrays={'before':before_arrays}

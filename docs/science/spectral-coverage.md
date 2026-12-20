@@ -10,8 +10,15 @@ do not establish wavelength or absolute-flux accuracy.
 retain the full usable detector window for **every supported setup**, for both
 science and standards. This applies to every fresh invocation, including a new
 revision of an already processed date; no extra coverage flag is needed.
-Gr11/Gr13 Free/GG495 optical reductions and Gr16/OG530 review counts share this
-policy. Red wavelength acceptance requirements remain unchanged.
+Gr11/Gr13 Free/GG495 and Gr16/OG530 share this policy. For Gr16/OG530,
+the [nightly red sky checks](sky-correlation-qc.md#nightly-gr16-review-counts)
+gate provisional flux. A shorter physical reference such as L745a limits
+the response fit to the measured overlap. The full counts grid is retained
+and response samples outside the reference remain invalid.
+
+The La Silla extinction table ends at 9000 Å. Beyond its red limit PypeIt
+holds extinction at 0.01 mag per airmass. Treat the red continuum scale as
+provisional even within the standard's response coverage.
 
 Extraction and counts export no longer truncate at the outermost identified arc
 lines. Flux export retains only the region supported by the observed standard

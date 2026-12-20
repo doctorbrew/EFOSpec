@@ -18,6 +18,7 @@ def host_worker(monkeypatch):
 
 @pytest.fixture
 def epoch(tmp_path):
+    (tmp_path/'runs/2026-10-28/efospec').mkdir(parents=True)
     raw=tmp_path/'data/2026-10-28';raw.mkdir(parents=True)
     file=write_raw(raw,'science.fits',**{'DATE-OBS':'2026-10-29T02:00:00','OBJECT':'SN<test>'})
     return tmp_path,file
@@ -31,10 +32,18 @@ def worker(monkeypatch, *, partial=False, crash=False, plot_failure=False):
         if args[0] in {'reduce-rapid','reduce-daily'}:
             if crash:return 2
             run=Path(args[args.index('--output')+1]);run.mkdir()
-            raw=str(Path(args[1])/'science.fits')
+            raw=str((Path(args[1])/'science.fits').resolve())
             errors=[dict(path=raw,object='SN<test>',code='source_selection_required')] if partial else []
             result=[] if partial else [dict(raw=raw,object='SN<test>',
                 product=str(run/'products/mock-spectrum.fits'))]
+            if result:
+                product=Path(result[0]['product'])
+                product.parent.mkdir()
+                from test_night_records import valid_spectrum
+                valid_spectrum(product,'SN<test>')
+                product.with_suffix('.asci').write_text('1 2')
+                result[0].update(raw_sha256=sha256(Path(raw)),role='science',
+                    product_sha256={str(p):sha256(p) for p in (product,product.with_suffix('.asci'))})
             (run/'run.json').write_text(json.dumps(dict(execution_status='partial' if partial else 'complete',results=result,errors=errors,skipped=[])))
             return int(partial)
         if args[0]=='report':

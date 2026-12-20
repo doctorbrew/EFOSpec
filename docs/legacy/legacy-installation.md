@@ -1,6 +1,6 @@
 # Pipeline Installation Guide
 
-These historical instructions install the original PESSTO IRAF/PyRAF pipeline. For EFOSpec, use the [dedicated environment](../../README.md#install).
+These historical instructions install the original PESSTO IRAF/PyRAF pipeline. For EFOSpec, use the [dedicated environment](../../README.md#1-install-efospec).
 Local helper commands below are run from the EFOSpec checkout root; the helpers now live in `trunk/legacy-tools/`. Original third-party notes remain in its `other_instructions/` directory.
 
 This new pipeline is compatible with Python 3 and 64bit archs, and finally solves the issues with the Mac M1/M2/M3 chips.

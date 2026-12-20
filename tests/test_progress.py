@@ -32,7 +32,7 @@ def test_supervisor_keeps_json_and_native_child_output(tmp_path):
     r=subprocess.run([sys.executable,'-c',code,str(tmp_path)],capture_output=True,text=True)
     assert r.returncode==3,r.stderr
     assert json.loads(r.stdout)=={'ok':True}
-    logs=list(tmp_path.glob('runs/2026-12-03/efospec/logs/*.log'))
+    logs=list(tmp_path.glob('runs/development/logs/*.log'))
     assert len(logs)==1
     text=logs[0].read_text()
     assert 'native' in text and 'child' in text and 'Exit 3' in text
@@ -220,7 +220,7 @@ raise SystemExit(1)
     assert 'Failed: b — Unavailable' in screen
     assert 'Exit code:  1' in screen and 'Transcript:' in screen
     assert '; command [' not in screen
-    log = next(tmp_path.glob('runs/2026-12-08/efospec/logs/*.log')).read_bytes()
+    log = next(tmp_path.glob('runs/development/logs/*.log')).read_bytes()
     assert b'\r' not in log and b'0/2' not in log
     assert b'2/2' in log and b'Unavailable' in log
     assert b'; command [' in log and b'Exit 1' in log

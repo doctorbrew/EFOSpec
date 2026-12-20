@@ -133,3 +133,41 @@ def test_background_stop_retains_source_geometry_for_review(saved_exposure,tmp_p
         np.testing.assert_array_equal(saved['data'],context.data)
         assert len(saved['found_traces'])==len(info['candidates'])
     assert fits.getheader(info['native_spec2d'])['QCSTAGE']=='background_support_failed'
+
+
+@pytest.mark.parametrize('width,error,passes', [(14., 'width', True), (None, 'width', False),
+                                                (0., 'width', False), (14., 'peak', False)])
+def test_red_resolution_fallback_only_for_missing_sky_width(tmp_path, monkeypatch, width, error, passes):
+    from efospec import reduction_checks as checks
+    def measure(*args, wavelength_range, fwhm_angstrom=None):
+        if wavelength_range == (6500., 7450.) and fwhm_angstrom is None:
+            if error == 'width':
+                raise checks.SkyResolutionError('cannot match sky resolution')
+            raise ValueError('ambiguous peak')
+        return dict(status='measured', shift_angstrom=-4., width=fwhm_angstrom), {}
+    monkeypatch.setattr(checks, 'correlate_sky', measure)
+    result = checks.check_red_sky(*sky_image(0.), tmp_path/'check', dict(arc_fwhm_angstrom=width))
+    comparison = result['band_consistency']
+    assert (comparison['status'] == 'consistent') == passes
+    if passes:
+        assert comparison['bands'][0]['resolution_source'] == 'matched_native_arc'
+        assert comparison['bands'][0]['width'] == 14.
+        assert comparison['bands'][1]['width'] is None
+
+
+def test_gr16_holdout_measures_masked_sides_separately(monkeypatch):
+    from efospec import reduction_checks
+    from efospec.native_sky import _red_holdout, RED_HOLDOUT
+    wave = np.broadcast_to(np.arange(9000., 9901., 4.)[:,None], (226, 101))
+    data = np.where(np.arange(101)<50, 1., 2.) + np.zeros_like(wave)
+    data[:,40:61] = 100.
+    good = data < 100.
+    def measure(w, sky, *, wavelength_range, fwhm_angstrom):
+        assert wavelength_range == RED_HOLDOUT and fwhm_angstrom == 14.
+        assert w.min() >= 9100. and w.max() <= 9750.
+        return dict(shift_angstrom=sky.mean()), {}
+    monkeypatch.setattr(reduction_checks, 'correlate_sky', measure)
+    result = _red_holdout(data, wave, good, 14.)
+    assert [s['shift_angstrom'] for s in result['sides']] == [1.,2.]
+    good[:,61:] = False
+    assert _red_holdout(data, wave, good, 14.)['side'] == 'right'
