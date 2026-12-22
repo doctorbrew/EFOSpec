@@ -8,6 +8,4 @@ The [EFOSpec logo](efospec-ntt.svg) pairs a blue telescope enclosure and coral s
 | [Transparent logo](efospec-ntt-dark.png) | White lettering and ridge for use on dark backgrounds |
 | [Desktop emblem](../../src/efospec/assets/efospec-mark.png) | Transparent 1024 × 1024 PNG for Qt and desktop launchers |
 
-## Earlier designs
-
-[Enclosure with spectral trace](efospec-ntt-spectrum.png) · [Spectral E wordmark](efospec-logo.png) · [Square icon concept](efospec-app-icon.png)
+The [v0.2.0 artwork archive](https://github.com/doctorbrew/EFOSpec/tree/v0.2.0/docs/assets) contains the earlier designs.

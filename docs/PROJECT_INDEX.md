@@ -44,7 +44,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Assess what is scientifically validated | [Validation](history/validation-2026-10.md), [PypeIt 3 migration](history/pypeit3-migration-2026-11-10.md) |
 | Work on the package and run checks | [Contributor guide](development/contributing.md), [CI](development/ci.md) |
 | Understand tracked/local folders and compatibility shortcuts | [Repository layout](repository-layout.md) |
-| Understand the design of flat night folders and selective reruns | [Approved design](development/nightly-output-design.md) · [Implementation plan](development/2026-12-19-nightly-output-plan.md) |
+| Understand the design of flat night folders and selective reruns | [Approved design](development/nightly-output-design.md) |
 | Maintain legacy IRAF installation | [Legacy guide](legacy/legacy-installation.md) |
 | Diagnose the reported 29 October legacy arc/SPEC_RES crash | [2 December investigation](history/legacy-arc-identification-2026-12-02.md) |
 | Recover failed arc matching and inspect identification plots | [Wavelength recovery](guides/wavelength-recovery.md) |
