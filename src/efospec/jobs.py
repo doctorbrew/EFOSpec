@@ -34,6 +34,8 @@ class Workbench:
                         for row in manifest['results']} if session else {}
         self.exposures = [{'id':Path(r['product']).name,'object':r['object'],
                            'grism':r['grism'],'exptime':r['exptime_s']} for r in manifest['results']]
+        if len({item['id'] for item in self.exposures}) != len(self.exposures):
+            raise ValueError('Duplicate product names. Open the original reduction folder.')
         if not self.exposures:
             raise ValueError('the workbench needs a completed exposure')
         self.token = secrets.token_urlsafe(32)
@@ -102,11 +104,16 @@ class Workbench:
                     self.job['report'] = manifest.get('report')
                 self._persist()
             record = dict(self.job)
-            log = self.job_directory(self.job['id'])/'worker.log'
-            with log.open('rb') as stream:
-                stream.seek(max(0,log.stat().st_size-5000))
-                record['log'] = re.sub(r'\x1b\[[0-9;]*m','',stream.read().decode(errors='replace'))
+            record['log'] = self.worker_log(self.job['id'])
             return record
+
+    def worker_log(self, identity):
+        log = self.job_directory(identity)/'worker.log'
+        if log.is_symlink():
+            raise ValueError('Unexpected worker log link')
+        with log.open('rb') as stream:
+            stream.seek(max(0,log.stat().st_size-5000))
+            return re.sub(r'\x1b\[[0-9;]*m','',stream.read().decode(errors='replace'))
 
     def start(self, product, recipe):
         if self.check_generation:

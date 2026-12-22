@@ -167,3 +167,17 @@ class CalibrationView(Q.QWidget):
         if directory:
             save_qc(self.figure,Path(directory),self.kind+'-calibration-'+datetime.now().strftime('%Y%m%dT%H%M%S%f'),
                     self.object_name,tick_fontsize=14,legend_fontsize=12,title_fontsize=16,label_fontsize=17,preserve_legends=True)
+
+
+def associated_arc(record, setup):
+    """Match the science setup and arc even when the response used the same group."""
+    matches = set()
+    arc = record.get('arc', {}).get('arc')
+    for directory in (record.get('calibration') or {}).get('groups', []):
+        path = Path(directory).resolve()
+        saved = json.loads((path/'calibration.json').read_text())
+        if saved.get('setup') == setup and (not arc or arc in saved.get('raw_inputs', {})):
+            matches.add(path)
+    if len(matches) > 1:
+        raise ValueError('Multiple saved arc solutions match this exposure.')
+    return next(iter(matches), None)

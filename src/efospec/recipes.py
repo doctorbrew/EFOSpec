@@ -169,3 +169,14 @@ def validate_recipe(value, window, expected_inputs):
     if sky['mode'] == 'regions' and np.min(sky_mask(recipe, window).sum(axis=1)) < minimum:
         raise ValueError(f'background selection needs at least {minimum} sky pixels per row (PypeIt sky-fit gate)')
     return recipe
+
+
+def check_new_bands(regions, objects):
+    """Check nominal GUI geometry separately from surviving fit samples."""
+    if len(regions) == 2 and objects:
+        left, right = sorted(regions)
+        if (all(15 <= hi-lo <= 50 for lo,hi in regions)
+                and left[1] <= min(obj['spat'] for obj in objects)
+                and right[0] > max(obj['spat'] for obj in objects)):
+            return
+    raise ValueError('Choose two 15–50 pixel bands, one on each side of the source.')

@@ -49,3 +49,20 @@ def test_choose_line_evidence_requires_acceptance_and_keeps_host_unresolved(typi
     saved = tm.load(typing_run)['spectra'][0]
     assert saved['adopted_redshift'] == .02756 and saved['host_status'] == 'unreviewed'
     assert saved['redshift_evidence'] == doc['spectra'][0]['redshift_evidence']
+
+
+def test_reload_keeps_exact_ascii_product_when_order_changes(typing_run, qtbot, monkeypatch):
+    from copy import deepcopy
+    from efospec.typing_editor import TypingEditor
+    doc = tm.skeleton(typing_run)
+    record = doc['spectra'][0]
+    doc['spectra'].append(dict(record, path='products/second.asci'))
+    monkeypatch.setattr(tm, 'load', lambda run: deepcopy(doc))
+    widget = TypingEditor()
+    qtbot.addWidget(widget)
+    widget.open_run(typing_run)
+    widget.spectra.setCurrentIndex(1)
+    doc['spectra'].reverse()
+    widget.reload_button.click()
+    assert widget.index == 0
+    assert 'second.asci' in widget.spectra.currentText()

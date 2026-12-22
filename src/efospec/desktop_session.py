@@ -14,11 +14,14 @@ class DesktopSession:
     warnings: tuple = ()
     generation: str | None = None
     origins: dict | None = None
+    snapshot: str | None = None
 
     def source_run(self,raw):
         return (self.origins or {}).get(Path(raw).name,self.run)
 
     def check_generation(self):
+        if self.snapshot and resolve_session(self.selected).snapshot != self.snapshot:
+            raise ValueError('Night selection changed. Reopen this date.')
         if self.generation:
             from .night_layout import resolve_night
             from .night_records import selected_night
@@ -40,7 +43,7 @@ def resolve_session(path):
         from .paths import efospec_root
         from dataclasses import replace
         current = selected_night(resolve_night(selected.parents[1],selected.name))
-        session = resolve_session(efospec_root(current['worker'],selected.name))
+        session = resolve_session(efospec_root(current['worker'],selected.name)/'nightly'/current['revision'])
         from .retained_reductions import GROUPS,raw_key
         from .inventory import sha256
         origins, runs, reviews = {}, {}, []
@@ -61,6 +64,7 @@ def resolve_session(path):
             reviews.extend(p for p in part.reviews if origins.get(json.loads(p.read_text())['raw_name'])==source)
         return replace(session,selected=selected,generation=current['generation'],manifest=manifest,
                        reviews=tuple(reviews),origins=origins)
+    revision = None
     packet = selected if selected.name == 'review.json' and selected.is_file() else None
     if packet:
         review = json.loads(packet.read_text())
@@ -103,4 +107,41 @@ def resolve_session(path):
         except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
             if packet:raise ValueError('Invalid source-review packet: '+str(exc)) from exc
             warnings.append(f'Skipped unreadable QC packet {candidate.parent.name}: {exc}')
-    return DesktopSession(selected, run, night, tuple(reviews), manifest,tuple(warnings))
+    session = DesktopSession(selected, run, night, tuple(reviews), manifest,tuple(warnings))
+    if revision and (revision/'report-products.json').is_file():
+        return _report_session(session, revision)
+    return session
+
+
+def _report_session(session, revision):
+    """Use exactly the historical report selection, keeping each original run."""
+    from dataclasses import replace
+    from .inventory import sha256
+    from .retained_reductions import GROUPS, raw_key, saved_groups, product_paths
+    from types import SimpleNamespace
+
+    root = revision.parents[1]
+    page = SimpleNamespace(root=root, read=lambda path: json.loads(path.read_text()))
+    manifest = dict(session.manifest, **{key: [] for key in GROUPS})
+    origins, reviews = {}, []
+    frames = {f['path']: f for f in page.read(revision/'observing-log.json')['frames']}
+    for folder, group, checks in saved_groups(page, revision, session.manifest):
+        part = resolve_session(folder)
+        for key in GROUPS:
+            for row in group[key]:
+                raw = raw_key(row)
+                name = Path(raw).name
+                if origins.setdefault(name, folder) != folder:
+                    raise ValueError(f'Conflicting report entries for {name}')
+                if key in ('results', 'review_counts'):
+                    expected = frames.get(raw, {}).get('sha256')
+                    if not expected or row.get('raw_sha256', expected) != expected or sha256(Path(raw)) != expected:
+                        raise ValueError(f'Raw exposure differs from observing log: {name}')
+                    for path in product_paths(folder, row, key):
+                        path.resolve().relative_to(root)
+                        if sha256(path) != checks.get(str(path)):
+                            raise ValueError(f'Changed or unverified report product: {path.name}')
+                manifest[key].append(row)
+        reviews.extend(p for p in part.reviews if origins.get(page.read(p)['raw_name']) == folder)
+    return replace(session, manifest=manifest, origins=origins, reviews=tuple(reviews),
+                   snapshot=sha256(revision/'report-products.json'))
