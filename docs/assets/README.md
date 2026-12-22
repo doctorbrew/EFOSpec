@@ -1,15 +1,13 @@
 # EFOSpec identity
 
-- [Current repository logo](efospec-ntt-spectrum.png): a stylized NTT enclosure above a coral spectral trace, with an azure EFOSpec wordmark. Transparent PNG, generated with the built-in imagegen tool; prompt retained privately.
-- Telescope geometry is inspired by the [ESO NTT enclosure](https://www.eso.org/public/teles-instr/lasilla/ntt/); this is an original software mark, not an official ESO logo or a measured spectrum.
+The [EFOSpec logo](efospec-ntt.svg) pairs a blue telescope enclosure and coral slit with a white ridge and wordmark. Its silhouette draws on the [ESO New Technology Telescope](https://www.eso.org/public/teles-instr/lasilla/ntt/) at La Silla. It is an independent software logo.
 
-- [Desktop emblem](../../src/efospec/assets/efospec-mark.png): transparent spectral **E**, left of the EFOSpec title.
-- Mint slit; coral, blue, and mint ribbons with gentle curves and a shorter middle arm.
-- Desktop palette: mint `#9BD3B4`, coral `#EF8D86`, blue `#8DB7D2` (design targets).
-- [Previous repository wordmark](efospec-logo.png): transparent PNG with azure-blue lettering/slit/bottom ribbon, coral and soft-blue accents. Colour reference: Spectypus, target `#58A6E7`.
-- `efospec-app-icon.png`: original square icon concept for future packaging.
-- Symbol: an optical slit beside three spectral ribbons, forming an **E**.
-- Original palette: forest green, muted coral, muted blue, and warm ivory.
-- Repository wordmark and desktop emblem use PNG alpha transparency; the original square icon concept remains opaque.
-- Generated with the imagegen tool; original prompts are retained privately.
-- The native Qt app uses the transparent emblem; standalone installers remain planned.
+| Asset | Use |
+|---|---|
+| [Primary logo](efospec-ntt.svg) | Scalable artwork on a dark background (`#0D1117`) for both README themes |
+| [Transparent logo](efospec-ntt-dark.png) | White lettering and ridge for use on dark backgrounds |
+| [Desktop emblem](../../src/efospec/assets/efospec-mark.png) | Transparent 1024 × 1024 PNG for Qt and desktop launchers |
+
+## Earlier designs
+
+[Enclosure with spectral trace](efospec-ntt-spectrum.png) · [Spectral E wordmark](efospec-logo.png) · [Square icon concept](efospec-app-icon.png)

@@ -1,4 +1,4 @@
-<img src="docs/assets/efospec-ntt-spectrum.png" alt="EFOSpec: stylized NTT enclosure above a spectral trace" width="420">
+<img src="docs/assets/efospec-ntt.svg" alt="EFOSpec" width="452">
 
 # EFOSpec — EFOSC2 spectroscopy with PypeIt
 
