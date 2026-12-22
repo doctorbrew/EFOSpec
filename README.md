@@ -7,9 +7,15 @@
 [![tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoctorbrew%2FEFOSpec%2Fbadges%2Ftests.json)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
 [![coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoctorbrew%2FEFOSpec%2Fbadges%2Fcoverage.json)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
 
-EFOSpec turns a night of **NTT/EFOSC2 observations** into extracted spectra and a
-single HTML report. Use the report to inspect each spectrum alongside its 2D
-image and spatial profile, then download the FITS or ASCII files.
+EFOSpec uses **PypeIt** to reduce optical long-slit spectra from **NTT/EFOSC2**.
+It derives the wavelength solution from He–Ar arc spectra, subtracts the sky
+background and extracts one-dimensional spectra. When a suitable spectrophotometric
+standard is available, EFOSpec uses it to calibrate the flux scale.
+
+The nightly HTML report shows each 1D spectrum alongside the spatial profile
+and the 2D spectrum before and after sky subtraction. Inspect the source trace,
+sky residuals and calibration checks, then download the spectra in FITS or ASCII
+format.
 
 [Reduction manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html) · [Desktop guide](docs/guides/desktop.md) · [All documentation](docs/PROJECT_INDEX.md)
 
@@ -29,29 +35,43 @@ conda env create -f environment.yml
 conda activate efospec
 ```
 
-### 2. Get the observations
+### 2. Reduce one observing night
 
-Replace `2024-11-14` with your observing date. If your raw exposures, standards
-and calibrations are already in `data/2024-11-14/`, skip this step.
-
-For an ESO download, set `ESO_TOKEN` or both `ESO_USERNAME` and `ESO_PASSWORD`.
+Replace `2024-11-14` throughout with your observing date. Run the commands one
+at a time from the EFOSpec checkout. For ESO downloads, set `ESO_TOKEN` or both
+`ESO_USERNAME` and `ESO_PASSWORD`.
 
 ```sh
+# Download the observations and associated calibrations from ESO.
+# Skip this if all raw frames are already in data/2024-11-14/.
 efospec download 2024-11-14 --with-calibrations
+
+# Build the observing log and check the science, standard and calibration frames.
+python scripts/01_log_epoch.py 2024-11-14
+
+# Reduce the 2D frames, extract the 1D spectra and apply available calibrations.
+python scripts/02_reduce_epoch.py 2024-11-14
+
+# Build the nightly HTML report from the saved reductions and diagnostics.
+python scripts/03_report_epoch.py 2024-11-14
+
+# Open the desktop app to review the trace, aperture and background regions (optional).
+efospec gui runs/2024-11-14
 ```
 
-### 3. Reduce and review
+For a full run, use `efospec night 2024-11-14` in place of scripts 01–03.
+The full run also attempts to retrieve [ARGUS light curves](docs/guides/lightcurves.md).
 
-```sh
-efospec night 2024-11-14
-```
+### 3. Review the spectra
 
 Open **`runs/2024-11-14/NightlyLog_*.html`** in your browser. Use **Jump to target**
-to find an object. To adjust the extraction, run `efospec gui runs/2024-11-14`.
+to find an object. For an existing night with the older directory
+layout, open `runs/2024-11-14/efospec/index.html`.
 
 **EFOSpec is experimental.** Check the target, background, wavelength and flux
-calibration before using a spectrum for science. A partial run still produces a
-report with warnings for the affected exposures.
+calibration before using a spectrum for science. If script 02 returns exit code 1,
+run script 03 to review the warnings for affected exposures. For exit code 2,
+resolve the error before continuing.
 
 ## Where your results go
 
