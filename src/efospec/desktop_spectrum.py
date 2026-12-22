@@ -9,8 +9,21 @@ from matplotlib.figure import Figure
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT
 
 from .desktop_canvas import ScientificCanvas
-from .desktop_ui import label
+from .desktop_ui import label, show_notice
 from .figure_style import house_style, style, plain_tex, save_qc
+
+
+def quality_summary(header):
+    status = header.get('EPSTATUS') or header.get('QUALITY') or 'Unknown status'
+    wave = 'wavelength checked' if header.get('WAVEVAL') else 'wavelength unvalidated'
+    flux = ('flux validated' if header.get('FLXVALID') else
+            'flux unvalidated' if 'FLXVALID' in header else 'flux validation unknown')
+    parts = [status, wave, flux]
+    if header.get('TRCWARN'):
+        parts.append('Trace deviation' + (f" {header['TRCDEV']:.3f} px" if 'TRCDEV' in header else ' warning'))
+    warning = (str(status).upper() == 'PROVISIONAL' or not header.get('WAVEVAL')
+               or not header.get('FLXVALID') or header.get('TRCWARN'))
+    return '  ·  '.join(parts), bool(warning)
 
 
 def read_flux_spectrum(path):
@@ -30,6 +43,10 @@ def read_flux_spectrum(path):
 
 
 def latest_flux_revision(exposure, raw_name):
+    return next(flux_revisions(exposure, raw_name), None)
+
+
+def flux_revisions(exposure, raw_name):
     """Only recover completed products bound to this parent and raw input."""
     paths=list((exposure.run/'manual-revisions').glob('*/run.json'))
     paths+=list((exposure.run.parent/'QC').rglob('run.json'))
@@ -45,7 +62,7 @@ def latest_flux_revision(exposure, raw_name):
                 product=Path(record['product']).resolve()
                 if not product.is_relative_to(path.parent.resolve()):continue
                 read_flux_spectrum(product)
-                return path.parent,manifest,record
+                yield path.parent,manifest,record
         except (OSError,ValueError,KeyError,TypeError):continue
     return None
 
@@ -72,25 +89,35 @@ class SpectrumView(Q.QWidget):
         layout.addWidget(self.canvas,1)
 
     @house_style
-    def load_product(self,path):
+    def load_product(self,path, *, parent_product=None):
         spectrum=read_flux_spectrum(path)
         self.product=Path(path);self.spectrum=spectrum;h=spectrum['header']
         validated=bool(h.get('WAVEVAL',False))
-        trace_warning=bool(h.get('TRCWARN',False))
-        self.status.setText(('Complete — wavelength checks passed; flux calibration applied.' if validated else
-                            'Complete with warnings — flux calibration applied; wavelength unvalidated.')+
-                            (f" Trace deviation: {h['TRCDEV']:.3f} px (warning only)." if trace_warning and 'TRCDEV' in h else ''))
-        self.file_label.setText(self.product.name+' · '+self.product.parent.parent.name)
+        summary,warning=quality_summary(h)
+        show_notice(self.status,summary,warning)
+        directory=self.product.parent.parent
+        revision=directory.parent.name if directory.name=='result' else directory.name
+        self.file_label.setText(self.product.name+' · '+revision)
         self.file_label.setToolTip(str(self.product))
         self.folder.setEnabled(True);self.export.setEnabled(True)
+        self.toolbar.update()
         self.figure.clear();ax=self.figure.subplots()
         wave=spectrum['wave'];good=spectrum['valid']
         flux=np.where(good,spectrum['flux'],np.nan);sigma=np.where(good,spectrum['sigma'],np.nan)
         ax.plot(wave,flux,color='xkcd:dodger blue',lw=1,label='Extracted flux')
         ax.fill_between(wave,flux-sigma,flux+sigma,color='xkcd:dodger blue',alpha=.18)
+        if parent_product:
+            original=read_flux_spectrum(parent_product)
+            if original['header'].get('WAVEMED')!=h.get('WAVEMED') or original['header'].get('BUNIT')!=h.get('BUNIT'):
+                raise ValueError('Cannot overlay spectra with different wavelength media or flux units.')
+            ax.plot(original['wave'],np.where(original['valid'],original['flux'],np.nan),
+                    color='xkcd:red',lw=.9,alpha=.8,label='Parent')
+            style.styled_legend(ax,loc='best',fontsize=12)
+            parent_summary,parent_warning=quality_summary(original['header'])
+            show_notice(self.status,'Revision  ·  '+summary+'\nParent  ·  '+parent_summary,warning or parent_warning)
         ax.set_xlabel(plain_tex('Wavelength (Å, '+h.get('WAVEMED','unknown')+')'))
         ax.set_ylabel(r'Flux (erg s$^{-1}$ cm$^{-2}$ $\mathrm{\AA}^{-1}$)')
-        ax.set_title(plain_tex(str(h.get('OBJECT','Spectrum'))+(' — provisional' if not validated else '')))
+        ax.set_title(plain_tex(str(h.get('OBJECT','Spectrum'))+(' — provisional' if not validated or h.get('EPSTATUS')=='PROVISIONAL' else '')))
         ax.set_xlim(float(wave[good].min()),float(wave[good].max()))
         step=max(float(np.ptp(wave[good]))/6,1.)
         style.set_plotparams(ax,xticks=(step,step/4),yticks=None,grid=False,fs=14)
@@ -106,4 +133,4 @@ class SpectrumView(Q.QWidget):
         from datetime import datetime
         save_qc(self.figure,Path(path),'final-spectrum-'+datetime.now().strftime('%Y%m%dT%H%M%S%f'),
                 self.spectrum['header'].get('OBJECT','Spectrum'),tick_fontsize=14,
-                legend_fontsize=14,title_fontsize=16,label_fontsize=17)
+                legend_fontsize=14,title_fontsize=16,label_fontsize=17,preserve_legends=True)

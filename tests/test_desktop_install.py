@@ -6,6 +6,7 @@ import sys
 
 import pytest
 
+from efospec import __version__
 from efospec.desktop_install import install_desktop, probe_runtime
 
 
@@ -21,6 +22,7 @@ def test_environment_bound_launcher_opens_native_window(tmp_path, platform):
         with (Path(result['application'])/'Contents/Info.plist').open('rb') as stream:
             info=plistlib.load(stream)
             assert info['CFBundleExecutable']=='EFOSpec'
+            assert info['CFBundleShortVersionString']==__version__
             assert info['CFBundleURLTypes'][0]['CFBundleURLSchemes']==['efospec']
     else:
         entry=Path(result['application'])/'org.efospec.Desktop.desktop'

@@ -81,3 +81,36 @@ def test_renamed_run_keeps_saved_review_associations(tmp_path):
         assert session.run == night/'efospec/nightly/revision/reduction'
         assert session.reviews == (packet.resolve(),)
         assert session.warnings == ()
+
+
+def test_historical_report_uses_original_reductions_and_rechecks_products(tmp_path):
+    from efospec.inventory import sha256
+    from efospec.retained_reductions import save_report_products
+    from types import SimpleNamespace
+    root=tmp_path/'2026-12-07'/'efospec'
+    revision=root/'nightly'/'current'
+    save(root/'nightly/current.json',dict(night=root.parent.name,revision=revision.name))
+    save(revision/'night.json',dict(night=root.parent.name))
+    frames=[]
+    groups=[]
+    for name in ('current','earlier'):
+        run=root/'nightly'/name/'reduction'
+        raw=tmp_path/(name+'.fits')
+        raw.write_bytes(name.encode())
+        frames.append(dict(path=str(raw),sha256=sha256(raw)))
+        product=run/'products'/(name+'_f.fits')
+        product.parent.mkdir(parents=True)
+        for path in (product,product.with_suffix('.asci')):path.write_bytes(b'flux')
+        manifest=dict(input_dir=str(root.parent),errors=[],results=[
+            dict(raw=str(raw),raw_sha256=sha256(raw),product=str(product))])
+        save(run/'run.json',manifest)
+        groups.append((run,manifest))
+    save(revision/'observing-log.json',dict(frames=frames))
+    save_report_products(SimpleNamespace(root=root),revision,groups)
+    session=resolve_session(root)
+    assert len(session.manifest['results'])==2
+    assert session.source_run(raw)==run
+    assert len(resolve_session(revision).manifest['results'])==1
+    product.write_bytes(b'changed')
+    with pytest.raises(ValueError,match='unverified'):
+        session.check_generation()

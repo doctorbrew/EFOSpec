@@ -16,7 +16,7 @@ from .native_calibration import save_json
 
 
 def fit_background(data, variance, trace, *, x_origin, radius, regions, exclude=(),
-                   degree=2, sigma_clip=4., good=None):
+                   degree=2, sigma_clip=4., good=None, selection=None):
     data=np.asarray(data,dtype=float);variance=np.asarray(variance,dtype=float)
     trace=np.asarray(trace,dtype=float)
     if (data.ndim!=2 or variance.shape!=data.shape or trace.shape!=(data.shape[0],)
@@ -27,6 +27,10 @@ def fit_background(data, variance, trace, *, x_origin, radius, regions, exclude=
     selected=np.zeros(nx,dtype=bool)
     for lo,hi in regions:selected|=(x>=lo)&(x<hi)
     for lo,hi in exclude:selected&=~((x>=lo)&(x<hi))
+    if selection is not None:
+        if np.shape(selection) != data.shape or regions or exclude:
+            raise ValueError('Expected a single row-dependent background mask')
+        selected = np.any(selection, axis=0)
     selected[[0,-1]]=False
     if selected.sum()<10:raise ValueError('insufficient requested background samples')
     center=float(np.mean(x[selected]));scale=float(np.ptp(x[selected])/2)
@@ -38,6 +42,8 @@ def fit_background(data, variance, trace, *, x_origin, radius, regions, exclude=
     weights=np.maximum(0.,np.minimum(x[None,:]+.5,trace[:,None]+radius)
                        -np.maximum(x[None,:]-.5,trace[:,None]-radius))
     requested=selected[None,:]&usable&(weights==0)
+    if selection is not None:
+        requested &= selection
     used=np.zeros_like(requested);model=np.full_like(data,np.nan)
     model_variance=np.full_like(data,np.nan)
     coefficients=np.full((ny,degree+1),np.nan);covariance=np.full((ny,degree+1,degree+1),np.nan)
@@ -151,3 +157,27 @@ def extract_background(run, raw_name, recipe, output, reference_root=None):
             'Parent wavelength failures remain masked; a background fit does not repair wavelength calibration.']
     save_json(output/'background.json',qa)
     return qa
+
+
+def preview_local_counts(exposure, recipe):
+    """Diagnostic row fits on the exact requested mask, before PypeIt retracing."""
+    from .local_sky import exposure_sky_inputs
+    recipe = validate_recipe(recipe, exposure.window, exposure.hashes)
+    if recipe['sky']['mode'] != 'pypeit_local':
+        raise ValueError('Select a single bounded PypeIt anchor for a boxcar preview.')
+    mask, trace, _ = exposure_sky_inputs(exposure, recipe)
+    context = exposure.context
+    data = context.data
+    detector = context.detector
+    good = data < float(detector['saturation'])*float(detector['gain'][0])
+    if context.processed is None:
+        variance = np.maximum(data, 0.) + float(exposure.frame['metadata']['ESO DET OUT1 RON'])**2
+    else:
+        ivar = context.processed['ivar']
+        variance = np.divide(1., ivar, out=np.full_like(data, np.nan), where=ivar>0)
+        good &= ~context.processed['bad_pixels'].astype(bool)
+    x0 = exposure.window.origin[1]
+    return fit_background(data, variance, trace+x0, x_origin=x0,
+                          radius=recipe['objects'][0]['radius'], regions=(),
+                          selection=mask, degree=recipe['sky']['degree'],
+                          sigma_clip=recipe['sky']['sigma_clip'], good=good)

@@ -76,6 +76,7 @@ def test_valid_recipe_click_starts_cancellable_worker(editor,qtbot,monkeypatch,t
     qtbot.mouseClick(w.cancel_button,QtCore.Qt.MouseButton.LeftButton)
     qtbot.waitUntil(lambda:not w.is_running(),timeout=5000)
     qtbot.waitUntil(lambda:w.extract_button.isEnabled())
+    assert "Cancelled" in w.message.text()
 
 
 def test_preview_failure_is_shown_beside_extract(editor,monkeypatch):
@@ -229,6 +230,10 @@ def test_saved_final_discovery_requires_matching_parent_raw_and_completed_revisi
                   execution_status='complete',results=[record])
     file=output/'run.json';file.write_text(json.dumps(manifest))
     assert latest_flux_revision(editor.exposure,'failed.fits')[0]==output
+    editor.goto_step(7)
+    assert editor.revision_list.currentIndex()==0
+    editor.open_saved.click()
+    assert editor.final_product==product and editor.workflow_tabs.currentIndex()==3
     for key,value in [('parent_sha256','different'),('execution_status','failed')]:
         file.write_text(json.dumps(dict(manifest,**{key:value})))
         assert latest_flux_revision(editor.exposure,'failed.fits') is None

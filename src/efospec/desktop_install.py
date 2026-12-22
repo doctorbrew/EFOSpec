@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 
+from . import __version__
+
 
 def probe_runtime(python):
     code = '''import json, sys
@@ -82,8 +84,8 @@ def install_desktop(destination=None, *, platform=None, python=None):
         if platform == 'darwin':
             info = dict(CFBundleName='EFOSpec', CFBundleDisplayName='EFOSpec',
                         CFBundleIdentifier='org.efospec.Desktop', CFBundlePackageType='APPL',
-                        CFBundleExecutable='EFOSpec', CFBundleShortVersionString='0.1.0',
-                        CFBundleVersion='1', NSHighResolutionCapable=True,
+                        CFBundleExecutable='EFOSpec', CFBundleShortVersionString=__version__,
+                        CFBundleVersion='2', NSHighResolutionCapable=True,
                         CFBundleURLTypes=[dict(CFBundleURLName='EFOSpec review', CFBundleURLSchemes=['efospec'])])
             if sys.platform == 'darwin':
                 # Native format conversion for the bundle icon; preserve the source PNG.

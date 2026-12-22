@@ -69,7 +69,7 @@ class TypingEditor(Q.QWidget):
         self.report_button = Q.QPushButton('Refresh nightly HTML'); buttons.addWidget(self.report_button)
         self.report_button.clicked.connect(self.refresh_report)
         self.notice = Q.QLabel(); self.notice.setWordWrap(True); layout.addWidget(self.notice)
-        self.save_button.clicked.connect(self.save); self.reload_button.clicked.connect(lambda:self.open_run(self.run))
+        self.save_button.clicked.connect(self.save); self.reload_button.clicked.connect(self.reload)
         self.spectra.currentIndexChanged.connect(self.select)
         self.setEnabled(False)
 
@@ -88,6 +88,16 @@ class TypingEditor(Q.QWidget):
         finally:
             self.spectra.blockSignals(False)
         if self.document and self.document['spectra']: self.select(0)
+
+    def reload(self):
+        path = self.document['spectra'][self.index]['path'] if self.index >= 0 else None
+        self.open_run(self.run)
+        if self.document and path:
+            index = next((i for i, record in enumerate(self.document['spectra']) if record['path'] == path), -1)
+            self.spectra.setCurrentIndex(index)
+            if index < 0:
+                self.setEnabled(False)
+                self.notice.setText('This spectrum is no longer available. Reopen the reduction.')
 
     def capture(self):
         return dict(fields={k:(v.currentText() if isinstance(v, Q.QComboBox) else v.text()) for k,v in self.fields.items()},
@@ -161,7 +171,7 @@ class TypingEditor(Q.QWidget):
                 if draft['accept_redshift']: redshifts.append(record['path'])
             saved = metadata.save(self.run, doc, self.reviewer.text(), accept_hosts=hosts, accept_redshifts=redshifts,
                                   expected_revision=self.document.get('revision_id'))
-            index = self.index; self.open_run(self.run); self.spectra.setCurrentIndex(index)
+            self.reload()
             self.notice.setText('Saved metadata revision '+saved['revision_id']+'. Refresh the nightly HTML to display it.')
         except (OSError, ValueError, KeyError, TypeError) as exc:
             self.notice.setText('Metadata not saved: '+str(exc))

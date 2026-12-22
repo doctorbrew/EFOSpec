@@ -106,7 +106,11 @@ class SourceEditor(Q.QWidget):
     def _commit(self,*_):
         if self._loading or not self._objects:return
         obj=self._objects[self.selector.currentIndex()]
-        obj.update(label=self.name.text(),kind=self.kind.currentData(),**{k:f.value() for k,f in self.fields.items()})
+        obj.update(label=self.name.text(),kind=self.kind.currentData())
+        # Preserve the measured precision of fields the user did not edit.
+        for key, field in self.fields.items():
+            if field.value() != round(obj[key], field.decimals()):
+                obj[key] = field.value()
         self.changed.emit()
 
     def objects(self):
@@ -116,3 +120,45 @@ class SourceEditor(Q.QWidget):
         if not self._objects:return
         self._loading=True;self.fields['spat'].setValue(spat);self.fields['spec'].setValue(spec)
         self._loading=False;self._commit()
+
+
+class WorkflowSteps(Q.QWidget):
+    """One navigation strip for completed exposures and recovery."""
+    changed = QtCore.Signal(int)
+    names = ('Observations', 'Wavelength', 'Trace', 'Aperture & sky',
+             'Extraction', 'Flux calibration', 'Final spectrum', 'Revisions')
+
+    def __init__(self):
+        super().__init__()
+        row = Q.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(3)
+        self.group = Q.QButtonGroup(self)
+        self.setStyleSheet('QPushButton { padding: 8px 3px; font-size: 12px; }'
+                           'QPushButton:checked { color: white; background: #2458a6; }')
+        for i, title in enumerate(self.names):
+            button = Q.QPushButton(f'{i+1}  {title.replace("&", "&&")}')
+            button.setCheckable(True)
+            self.group.addButton(button, i)
+            row.addWidget(button)
+        self.group.idClicked.connect(self.changed)
+
+    def select(self, index):
+        self.group.button(index).setChecked(True)
+
+
+def show_notice(widget, text, warning=False):
+    widget.setText(text)
+    widget.setProperty('invalid', bool(warning))
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def preview_summary(result):
+    import numpy as np
+    summary = f"Boxcar preview · {result['valid'].mean():.1%} valid rows"
+    if 'reduced_chi2' in result:
+        chi2 = result['reduced_chi2'][result['valid']]
+        if np.any(np.isfinite(chi2)):
+            summary += f" · median reduced χ² {np.median(chi2[np.isfinite(chi2)]):.2f}"
+    return summary

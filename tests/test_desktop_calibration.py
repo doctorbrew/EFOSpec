@@ -56,3 +56,18 @@ def test_missing_diagnostic_clears_previous_plot(qtbot,tmp_path):
     assert view.data is not None and view.export.isEnabled()
     assert view.load(None) is not None
     assert view.data is None and not view.export.isEnabled() and not view.figure.axes
+
+
+def test_same_arc_used_for_science_and_response_is_unambiguous(tmp_path):
+    from efospec.desktop_calibration import associated_arc
+    setup={'grism':'Gr13'}
+    record={'arc':{'arc':'lamp.fits'},'calibration':{'groups':[str(tmp_path)]*2}}
+    saved=json.dumps({'setup':setup,'raw_inputs':{'lamp.fits':'digest'}})
+    (tmp_path/'calibration.json').write_text(saved)
+    assert associated_arc(record,setup)==tmp_path.resolve()
+    other=tmp_path/'second'
+    other.mkdir()
+    (other/'calibration.json').write_text(saved)
+    record['calibration']['groups'].append(str(other))
+    with pytest.raises(ValueError,match='Multiple'):
+        associated_arc(record,setup)

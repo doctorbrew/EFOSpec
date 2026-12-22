@@ -18,7 +18,7 @@ from .revisions import FailedExposure
 from .polynomial_background import calculate
 from .recipes import validate_recipe
 from .background_qc import draw_background,draw_candidates,draw_extraction,update_extraction_selection
-from .desktop_ui import card,label
+from .desktop_ui import card,label,WorkflowSteps,show_notice
 from .figure_style import house_style,style
 
 
@@ -52,6 +52,11 @@ class BackgroundEditor(QtWidgets.QWidget):
         self.setWindowTitle('EFOSpec — aperture and local background review')
         self.resize(1500,1050)
         layout=QtWidgets.QVBoxLayout(self);layout.setContentsMargins(0,0,0,0);layout.setSpacing(4)
+        self.steps=WorkflowSteps()
+        layout.addWidget(self.steps)
+        self.steps.select(2)
+        self.steps.changed.connect(self.goto_step)
+        self.cancel_requested=False
         self.header_layout=QtWidgets.QHBoxLayout();layout.addLayout(self.header_layout)
         self.source_label=label(self.review['object']+'  ·  '+self.review['raw_name'],'sectionTitle')
         self.source_label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -82,7 +87,7 @@ class BackgroundEditor(QtWidgets.QWidget):
         sidebar_layout.addWidget(self.sidebar_blank,1);self.sidebar_blank.hide()
         inspector=QtWidgets.QWidget();inspector.setObjectName('inspector');scroll.setWidget(inspector)
         controls=QtWidgets.QVBoxLayout(inspector);controls.setContentsMargins(0,0,10,0);controls.setSpacing(10)
-        source,source_layout=card('01 Trace and aperture');controls.addWidget(source)
+        source,source_layout=card('Trace and aperture');controls.addWidget(source)
         form=QtWidgets.QFormLayout();form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows)
         form.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow);source_layout.addLayout(form)
         self.candidate=QtWidgets.QComboBox();self.candidate.addItem('Choose a candidate…')
@@ -96,7 +101,7 @@ class BackgroundEditor(QtWidgets.QWidget):
         form.addRow('Trace anchor y (raw detector row)',self.spectral_anchor)
         self.radius=QtWidgets.QDoubleSpinBox();self.radius.setRange(.5,30);self.radius.setValue(7.)
         form.addRow('Boxcar half-width (pixels)',self.radius)
-        background,background_layout=card('02 Background');controls.addWidget(background)
+        background,background_layout=card('Background');controls.addWidget(background)
         form=QtWidgets.QFormLayout();form.setRowWrapPolicy(QtWidgets.QFormLayout.RowWrapPolicy.WrapAllRows)
         form.setFieldGrowthPolicy(QtWidgets.QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow);background_layout.addLayout(form)
         self.bands=QtWidgets.QLineEdit();self.bands.setPlaceholderText('Example only: 520:535, 555:575')
@@ -146,7 +151,7 @@ class BackgroundEditor(QtWidgets.QWidget):
         self.workflow_tabs.tabBar().hide()
         self.stage=QtWidgets.QComboBox();self.stage.setAccessibleName('Reduction stage')
         self.stage.addItems(['1 Wavelength calibration','2 Extraction','3 Flux calibration'])
-        self.stage.setCurrentIndex(1);sidebar_layout.insertWidget(0,self.stage)
+        self.stage.setCurrentIndex(1);self.stage.hide()
         self.stage.currentIndexChanged.connect(self.workflow_tabs.setCurrentIndex)
         self.workflow_tabs.currentChanged.connect(self.stage.setCurrentIndex)
         from .desktop_spectrum import SpectrumView
@@ -168,7 +173,10 @@ class BackgroundEditor(QtWidgets.QWidget):
         self.toolbar=NavigationToolbar2QT(self.canvas,self)
         self.toolbar.setStyleSheet('QToolBar { background: #f2f4f8; }')
         self.toolbar.setToolButtonStyle(QtCore.Qt.ToolButtonStyle.ToolButtonTextOnly)
-        self.toolbar.hide();plots.addWidget(self.canvas,1)
+        self.toolbar.hide()
+        plot_scroll=QtWidgets.QScrollArea();plot_scroll.setWidgetResizable(True)
+        self.canvas.setMinimumSize(780,500)
+        plot_scroll.setWidget(self.canvas);plots.addWidget(plot_scroll,1)
         view=QtWidgets.QPushButton('View');menu=QtWidgets.QMenu(view)
         for title,slot in [('Home',self.toolbar.home),('Back',self.toolbar.back),('Forward',self.toolbar.forward),('Pan',self.toolbar.pan),('Zoom',self.toolbar.zoom)]:
             menu.addAction(title,slot)
@@ -178,6 +186,14 @@ class BackgroundEditor(QtWidgets.QWidget):
         self.worker_details=QtWidgets.QPlainTextEdit(self);self.worker_details.setReadOnly(True);self.worker_details.hide()
         self.log_dialog=QtWidgets.QDialog(self);self.log_dialog.setWindowTitle('EFOSpec — '+self.review['object']+' log')
         self.log_dialog.resize(850,550);log_layout=QtWidgets.QVBoxLayout(self.log_dialog)
+        revisions=QtWidgets.QHBoxLayout()
+        self.revision_list=QtWidgets.QComboBox()
+        self.revision_list.setAccessibleName('Completed flux revisions')
+        self.revision_list.setPlaceholderText('No saved flux revisions for this exposure')
+        self.open_saved=QtWidgets.QPushButton('Open saved spectrum')
+        self.open_saved.clicked.connect(self.open_flux_revision)
+        revisions.addWidget(self.revision_list,1);revisions.addWidget(self.open_saved)
+        log_layout.addLayout(revisions)
         self.log_view=QtWidgets.QPlainTextEdit();self.log_view.setReadOnly(True);log_layout.addWidget(self.log_view)
         close=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Close)
         close.rejected.connect(self.log_dialog.close);log_layout.addWidget(close)
@@ -196,12 +212,28 @@ class BackgroundEditor(QtWidgets.QWidget):
         self.counts_method.currentIndexChanged.connect(self.update_readiness)
         self.sky_policy.currentTextChanged.connect(self.update_readiness)
         self.update_readiness()
-        self.draw_initial();self.screen_layout();self.configure_selector();self.canvas.draw()
+        self.draw_initial();self.screen_layout();self.configure_selector();self.canvas.draw_idle()
         from .desktop_spectrum import latest_flux_revision
         recovered=latest_flux_revision(self.exposure,self.review['raw_name'])
         if recovered:self.load_completed_spectrum(*recovered)
         else:self.update_calibration_plots()
         self.update_next_step()
+
+    def goto_step(self,index):
+        if self.is_running():return
+        if index==0:
+            self.steps.select((1,2,5,6)[self.workflow_tabs.currentIndex()])
+            return
+        if index==7:
+            self.show_log()
+            self.steps.select((1,2,5,6)[self.workflow_tabs.currentIndex()])
+            return
+        self.workflow_tabs.setCurrentIndex({1:0,5:2,6:3}.get(index,1))
+        self.steps.select(index)
+        if index in (2,3,4):
+            self.mouse_mode.setCurrentIndex({2:1,3:2,4:0}[index])
+            self.sidebar_scroll.ensureWidgetVisible({2:self.candidate,3:self.bands,4:self.extract_button}[index])
+            if index==4 and self.extract_button.isEnabled():self.preview()
 
     def record_log(self, text):
         self.log_entries.append(text)
@@ -211,7 +243,20 @@ class BackgroundEditor(QtWidgets.QWidget):
         details=self.worker_details.toPlainText()
         self.log_view.setPlainText('\n\n'.join(self.log_entries)+ ('\n\nWorker output:\n'+details if details else ''))
 
+    def open_flux_revision(self):
+        index=self.revision_list.currentIndex()
+        if index>=0 and self.load_completed_spectrum(*self.saved_revisions[index]):
+            self.log_dialog.close()
+            self.workflow_tabs.setCurrentIndex(3)
+
     def show_log(self):
+        from .desktop_spectrum import flux_revisions
+        self.saved_revisions=list(flux_revisions(self.exposure,self.review['raw_name']))
+        self.revision_list.clear()
+        for folder,manifest,record in self.saved_revisions:
+            self.revision_list.addItem(f"{folder.name} · {manifest.get('status','')} · {Path(record['product']).name}")
+        if self.saved_revisions:self.revision_list.setCurrentIndex(0)
+        self.open_saved.setEnabled(bool(self.saved_revisions) and not self.is_running())
         self.refresh_log();self.log_dialog.show();self.log_dialog.raise_();self.log_dialog.activateWindow()
 
     def change_view(self,*_):
@@ -280,13 +325,8 @@ class BackgroundEditor(QtWidgets.QWidget):
             if record is not None:
                 sky=record.get('sky_flexure',{})
                 response=record.get('sensitivity')
-                matches=[]
-                for directory in record.get('calibration',{}).get('groups',[]):
-                    path=Path(directory);saved=json.loads((path/'calibration.json').read_text())
-                    arc=record.get('arc',{}).get('arc')
-                    if saved.get('setup')==getattr(self.exposure,'frame',{}).get('setup') and (not arc or arc in saved.get('raw_inputs',{})):
-                        matches.append(path)
-                if len(matches)==1:group=matches[0]
+                from .desktop_calibration import associated_arc
+                group=associated_arc(record,getattr(self.exposure,'frame',{}).get('setup'))
             else:
                 expected=self.exposure.hashes.get('calibration')
                 if expected:
@@ -309,6 +349,7 @@ class BackgroundEditor(QtWidgets.QWidget):
         self.update_next_step()
 
     def show_stage_controls(self,index):
+        self.steps.select((1,2,5,6)[index])
         self.sidebar_scroll.setVisible(index==1)
         self.sidebar_blank.setVisible(index!=1)
 
@@ -324,9 +365,7 @@ class BackgroundEditor(QtWidgets.QWidget):
         elif self.next_action=='aperture':self.continue_with_warnings()
         elif self.next_action=='extract':self.extract()
         else:
-            self.workflow_tabs.setCurrentIndex(1)
-            if self.candidate.currentIndex()==0:self.mouse_mode.setCurrentIndex(1)
-            else:self.mouse_mode.setCurrentIndex(2)
+            self.goto_step(2 if self.candidate.currentIndex()==0 else 3)
 
     def update_next_step(self,*_):
         if not hasattr(self,'next_button'):return
@@ -350,13 +389,13 @@ class BackgroundEditor(QtWidgets.QWidget):
             status='Ready to extract. Trace deviations will be flagged.'
             self.next_action='extract'
         self.next_button.setText(text);self.next_button.setEnabled(not running)
-        self.step_status.setText(status)
+        show_notice(self.step_status,status)
         key=(text,running)
         if self.next_key!=key:
             self.next_key=key;self.next_animation.stop();self.next_effect.setOpacity(1.)
             if not running:self.next_animation.start()
 
-    def load_completed_spectrum(self,output,manifest,record):
+    def load_completed_spectrum(self,output,manifest,record, *, just_extracted=False):
         product=Path(record['product'])
         if not product.is_absolute():product=Path(output)/product
         try:spectrum=self.final_view.load_product(product)
@@ -364,7 +403,7 @@ class BackgroundEditor(QtWidgets.QWidget):
             self.message.setText('Cannot display final spectrum: '+str(exc));return False
         self.final_product=product
         self.preparing_revision=False
-        try:self.result_inputs=deepcopy(self.recipe())
+        try:self.result_inputs=deepcopy(self.recipe()) if just_extracted else None
         except (ValueError,KeyError,TypeError):self.result_inputs=None
         h=spectrum['header']
         self.wave_status.setText('Wavelength solution: complete — '+('checks passed.' if h.get('WAVEVAL',False) else 'quality checks failed; wavelengths are provisional.'))
@@ -379,9 +418,8 @@ class BackgroundEditor(QtWidgets.QWidget):
 
     def validated_recipe(self):
         value=validate_recipe(self.recipe(),self.exposure.window,self.exposure.hashes)
-        if self.exposure.context.calibration and (len(value['sky']['include'])!=2 or
-                any(not 15<=hi-lo<=50 for lo,hi in value['sky']['include'])):
-            raise ValueError('Choose two background bands, each 15–50 pixels wide, one on each side.')
+        from .recipes import check_new_bands
+        check_new_bands(value['sky']['include'],value['objects'])
         return value
 
     def update_readiness(self,*_):
@@ -447,7 +485,9 @@ class BackgroundEditor(QtWidgets.QWidget):
             ax.title.set_fontsize(16)
         if self.figure._suptitle:self.figure._suptitle.set_visible(False)
         if self.panel.currentIndex()==2:
-            self.figure.subplots_adjust(left=.08,right=.98,top=.94,bottom=.12,wspace=.30,hspace=.50)
+            self.figure.subplots_adjust(left=.09,right=.98,top=.93,bottom=.20,wspace=.34,hspace=.65)
+            for legend in self.figure.legends:
+                for text in legend.get_texts():text.set_fontsize(12)
 
     def export_plot(self):
         from .figure_style import save_qc
@@ -479,6 +519,10 @@ class BackgroundEditor(QtWidgets.QWidget):
         if self.candidate.currentIndex()>0:
             obj=dict(spat=self.position.value(),spec=self.spectral_anchor.value(),radius=self.radius.value())
         update_extraction_selection(self.figure,self.exposure,obj,bands)
+        axes=getattr(self.figure,'extraction_axes',None)
+        if axes and self.last_result is None and axes[2].texts:
+            axes[2].texts[0].set_text('Preview counts to check the fit' if self.extract_button.isEnabled()
+                                      else 'Select trace and bands')
         self.canvas.draw_idle()
 
     def configure_selector(self):
@@ -565,12 +609,18 @@ class BackgroundEditor(QtWidgets.QWidget):
     def preview(self):
         try:
             recipe,result=calculate(self.exposure,self.validated_recipe())
+            axes=getattr(self.figure,'extraction_axes',None)
+            limits=[(ax.get_xlim(),ax.get_ylim()) for ax in axes[:2]] if axes and self.panel.currentIndex()==2 else []
             if self.panel.currentIndex()==2:draw_extraction(self.figure,self.exposure,recipe,result)
             else:draw_background(self.figure,self.exposure,recipe,result,panel=self.panel.currentIndex())
+            for axis,(xlim,ylim) in zip(self.figure.axes,limits):
+                axis.set_xlim(xlim);axis.set_ylim(ylim)
             self.screen_layout();self.canvas.draw()
             self.configure_selector()
             self.last_result=result
             self.preview_recipe=deepcopy(recipe)
+            from .desktop_ui import preview_summary
+            self.readiness.setText(preview_summary(result))
             self.message.setText(f"Background fit valid for {result['valid'].mean():.1%} of rows. "
                                  'Review residuals and fit bands; this does not confirm the target or validate host subtraction.')
             return recipe,result
@@ -597,12 +647,17 @@ class BackgroundEditor(QtWidgets.QWidget):
             obj=value['objects'][0]
             if self.exposure.context.calibration and value['sky']['degree']==0 and (self.native_flux.isChecked() or self.counts_method.currentIndex()==0):
                 raise ValueError('This saved constant polynomial is a preview recipe. Native PypeIt extraction requires degree 1–3; choose a degree explicitly before extracting.')
+            from .recipes import check_new_bands
+            check_new_bands(value['sky']['include'],value['objects'])
+            for field,number in ((self.position,obj['spat']),(self.radius,obj['radius']),(self.clipping,value['sky']['sigma_clip'])):
+                if round(number,field.decimals())!=number:
+                    raise ValueError('This recipe needs higher numerical precision. Use CLI replay.')
             index=min(range(len(self.review['candidates'])),key=lambda i:abs(self.review['candidates'][i]['anchor_raw_x']-obj['spat']))
             self.candidate.setCurrentIndex(index+1);self.position.setValue(obj['spat'])
             self.loaded_object=deepcopy(obj)
             self.spectral_anchor.setValue(int(obj['spec']));self.radius.setValue(obj['radius'])
             self.degree.setValue(value['sky']['degree']);self.clipping.setValue(value['sky']['sigma_clip'])
-            self.bands.setText(', '.join(f'{lo:g}:{hi:g}' for lo,hi in value['sky']['include']))
+            self.bands.setText(', '.join(f'{lo}:{hi}' for lo,hi in value['sky']['include']))
             self.preview()
         except Exception as exc:self.message.setText(str(exc))
 
@@ -625,7 +680,7 @@ class BackgroundEditor(QtWidgets.QWidget):
         except OSError as exc:
             self.message.setText('Cannot save extraction recipe: '+str(exc));return
         output=Path(parent)/('background-'+token)
-        self.final_product=None
+        self.cancel_requested=False
         self.worker=QtCore.QProcess(self)
         self.worker_details.clear();self.worker_details.hide()
         self.worker.setStandardOutputFile(str(output)+'.log');self.worker.setStandardErrorFile(str(output)+'-error.log')
@@ -643,19 +698,28 @@ class BackgroundEditor(QtWidgets.QWidget):
         return self.worker is not None and self.worker.state()!=QtCore.QProcess.ProcessState.NotRunning
 
     def update_worker_controls(self,running):
+        self.steps.setEnabled(not running)
+        self.open_saved.setEnabled(not running and self.revision_list.count()>0)
         self.update_readiness();self.sky_policy.setEnabled(not running);self.cancel_button.setEnabled(running)
         for field in (self.candidate,self.bands,self.degree,self.clipping,self.native_flux,self.recipe_options):field.setEnabled(not running)
         for field in (self.position,self.radius,self.spectral_anchor):field.setEnabled(not running and self.candidate.currentIndex()>0)
         for button in self.plot_actions.values():button.setEnabled(not running)
 
     def worker_finished(self,code,output, *, search=False):
+        if self.cancel_requested:
+            self.cancel_requested=False
+            self.runningChanged.emit(False)
+            self.message.setText('Cancelled. Earlier products are unchanged.')
+            self.readiness.setText(self.message.text())
+            self.step_status.setText(self.message.text())
+            return
         if search and code==0:
             try:
                 value=validate_recipe(json.loads((output/'selected-recipe.json').read_text()),self.exposure.window,self.exposure.hashes)
                 # Reject a result if the user edited the aperture while its worker ran.
                 if self.recipe()['objects']!=value['objects']:
                     raise ValueError('Aperture changed while searching; saved result was not loaded')
-                self.bands.setText(', '.join(f'{lo:g}:{hi:g}' for lo,hi in value['sky']['include']))
+                self.bands.setText(', '.join(f'{lo}:{hi}' for lo,hi in value['sky']['include']))
                 self.degree.setValue(value['sky']['degree'])
                 self.message.setText('Search complete; selected bands loaded. Review and extract a new revision: '+str(output))
             except Exception as exc:self.message.setText(str(exc))
@@ -686,17 +750,22 @@ class BackgroundEditor(QtWidgets.QWidget):
             if warnings:self.log_button.setText('Log ⚠')
             for record in manifest.get('results',[]):
                 if Path(record.get('raw',self.review['raw_name'])).name==self.review['raw_name'] and record.get('product'):
-                    if self.load_completed_spectrum(output,manifest,record):
+                    if self.load_completed_spectrum(output,manifest,record,just_extracted=True):
                         self.workflow_tabs.setCurrentIndex(3)
                         break
         self.update_next_step()
+        if code:show_notice(self.step_status,self.readiness.text(),True)
+        elif manifest.get('review_counts') or (output/'background.json').is_file():
+            show_notice(self.step_status,'Review counts saved in '+output.name+'. Flux calibration has not been applied.')
 
     def worker_error(self,error):
+        if self.cancel_requested:return
         self.message.setText(self.worker.errorString())
         self.runningChanged.emit(self.is_running())
 
     def cancel(self):
         if self.is_running():
+            self.cancel_requested=True
             worker=self.worker;worker.terminate()
             self.message.setText('Cancelling extraction; earlier products remain unchanged.')
             timer=QtCore.QTimer(worker);timer.setSingleShot(True)
