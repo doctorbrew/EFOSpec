@@ -103,9 +103,16 @@ def test_off_center_raw_can_be_recovered_with_hash_bound_manual_recipe(tmp_path,
     try:
         assert editor.preview() is None  # no automatic target selection
         editor.candidate.setCurrentIndex(1)
+        # New GUI selections must satisfy the width limit even for count-only recovery.
         editor.select_band(sx-25,sx-15);editor.select_band(sx+25,sx+40)
+        assert editor.preview() is None
+        assert '15–50 pixel bands' in editor.message.text()
+        assert not editor.extract_button.isEnabled()
+        editor.clear_bands()
+        editor.select_band(sx-30,sx-15);editor.select_band(sx+25,sx+40)
         first=editor.preview()
-        assert first is not None and first[1]['valid'].mean()>.9
+        assert first is not None,editor.message.text()
+        assert first[1]['valid'].mean()>.9
         saved=tmp_path/'desktop-recipe.json'
         monkeypatch.setattr(QtWidgets.QFileDialog,'getSaveFileName',lambda *a,**kw:(str(saved),'JSON'))
         editor.save_recipe()
