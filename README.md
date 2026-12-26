@@ -7,90 +7,165 @@
 [![tests](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoctorbrew%2FEFOSpec%2Fbadges%2Ftests.json)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
 [![coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fdoctorbrew%2FEFOSpec%2Fbadges%2Fcoverage.json)](https://github.com/doctorbrew/EFOSpec/actions/workflows/build.yml)
 
-EFOSpec uses **PypeIt** to reduce optical long-slit spectra from **NTT/EFOSC2**.
-It derives the wavelength solution from He–Ar arc spectra, subtracts the sky
-background and extracts one-dimensional spectra. When a suitable spectrophotometric
-standard is available, EFOSpec uses it to calibrate the flux scale.
+**Experimental reduction for ePESSTO+ observers.** Start with a familiar night and
+compare with your usual reduction. The native PypeIt workflow runs without IRAF.
+It keeps the usable detector range, so **even a successful flux extraction is
+provisional by default**. Check each spectrum before scientific use or delivery.
 
-The nightly HTML report shows each 1D spectrum alongside the spatial profile
-and the 2D spectrum before and after sky subtraction. Inspect the source trace,
-sky residuals and calibration checks, then download the spectra in FITS or ASCII
-format.
+[One-night guide](docs/guides/epoch-workflow.md#new-night-folders) · [Online manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html#efospec) · [Desktop review](docs/guides/desktop.md) · [All documentation](docs/PROJECT_INDEX.md)
 
-[Reduction manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html) · [Desktop guide](docs/guides/desktop.md) · [All documentation](docs/PROJECT_INDEX.md)
+EFOSpec builds bias and flat calibrations, fits He–Ar arcs, masks cosmic rays,
+checks the sky, traces sources and extracts optimal and boxcar spectra with local
+backgrounds on both sides. A usable same-night standard with matching grism,
+filter, slit, binning and readout supplies the flux response.
+
+| Native nightly setup, 2×2 binning | Filter | Slit |
+| --- | --- | --- |
+| Gr11 or Gr13 | Free or GG495 | 1.0″ or 1.5″ |
+| Gr16 | OG530 | 1.0″ or 1.5″ |
+| Gr18 | Free | 1.0″ |
+
+Each exposure has its own calibration checks. Start with Gr13/Free if possible.
+Independently check the [Gr16 flux scale](docs/history/gr11-gr16-flux-2026-12-07.md).
+The default reduction does not correct slit losses, tellurics or second-order light.
 
 ![Nightly log showing the Feige110 spectrum, the 2D image before and after sky subtraction, and the spatial profile](docs/assets/nightly-log.png)
 
-## Reduce your first night
+## Install from a checkout
 
-### 1. Install EFOSpec
-
-You’ll need Git, Conda and [LaTeX with the plotting packages](docs/guides/commands.md#environment-and-report-options).
-Run the commands below from the same terminal.
+Use Git, Conda, gzip and [LaTeX with the plotting packages](docs/guides/commands.md#environment-and-report-options).
+Keep this editable checkout in place for the plotting helper, scripts and references.
+Use a separate environment from PESSTO. If `efospec` already exists, add
+`-n efospec-pilot` to the creation command and activate that name instead.
 
 ```sh
-git clone https://github.com/doctorbrew/EFOSpec.git
+git clone --depth 1 --single-branch https://github.com/doctorbrew/EFOSpec.git
 cd EFOSpec
+git rev-parse --short HEAD
 conda env create -f environment.yml
 conda activate efospec
+python -m pip check
+efospec night --help
+latex --version
+dvipng --version
+kpsewhich type1cm.sty
+kpsewhich type1ec.sty
 ```
 
-### 2. Reduce one observing night
+Both TeX lookups should print paths. See [Linux Qt prerequisites](docs/guides/desktop.md)
+for desktop libraries. Budget tens of GB for a full night and its history.
 
-Replace `2024-11-14` throughout with your observing date. Run the commands one
-at a time from the EFOSpec checkout. For ESO downloads, set `ESO_TOKEN` or both
-`ESO_USERNAME` and `ESO_PASSWORD`.
+<details><summary>Try a synthetic reduction without ESO access</summary>
+
+In a separate test environment created from the same environment file, run
 
 ```sh
-# Download the observations and associated calibrations from ESO.
-# Skip this if all raw frames are already in data/2024-11-14/.
-efospec download 2024-11-14 --with-calibrations
-
-# Build the observing log and check the science, standard and calibration frames.
-python scripts/01_log_epoch.py 2024-11-14
-
-# Reduce the 2D frames, extract the 1D spectra and apply available calibrations.
-python scripts/02_reduce_epoch.py 2024-11-14
-
-# Build the nightly HTML report from the saved reductions and diagnostics.
-python scripts/03_report_epoch.py 2024-11-14
-
-# Open the desktop app to review the trace, aperture and background regions (optional).
-efospec gui runs/2024-11-14
+python -m pip install -c constraints.txt 'pytest>=7,<9'
+python -m pytest -q tests/test_native_end_to_end.py::test_full_raw_reduction_without_legacy_access
 ```
 
-For a full run, use `efospec night 2024-11-14` in place of scripts 01–03.
-The full run also attempts to retrieve [ARGUS light curves](docs/guides/lightcurves.md).
+Expect one passing test. It generates nine synthetic frames (three biases,
+three flats, one arc, one standard and one science exposure), supplies a known
+reference spectrum and checks the extracted flux and replay. This exercises the
+paired native engine. It does not create an observer report or validate real data.
 
-### 3. Review the spectra
+</details>
 
-Open **`runs/2024-11-14/NightlyLog_*.html`** in your browser. Use **Jump to target**
-to find an object. For an existing night with the older directory
-layout, open `runs/2024-11-14/efospec/index.html`.
+## Prepare one night
 
-**EFOSpec is experimental.** Check the target, background, wavelength and flux
-calibration before using a spectrum for science. If script 02 returns exit code 1,
-run script 03 to review the warnings for affected exposures. For exit code 2,
-resolve the error before continuing.
+Run from the checkout. Replace the example date with the start of your observing
+night, from noon UTC inclusive to the next noon exclusive. No raw night ships here.
 
-## Where your results go
-
-Each observing night has its own folder. The HTML filename records when the
-report was built in UTC. The report also shows when the data were reduced.
-
-```text
-runs/
-└── 2024-11-14/
-    ├── NightlyLog_2024-11-15T10-30-00.html   # Open this file first
-    ├── extraction/                           # Spectra and extraction plots
-    ├── wavelength_calib/                     # Arc fits and sky-line checks
-    ├── flux_calib/                           # Standard-star responses
-    ├── host_search_2Dspec/                   # Host emission and redshift checks
-    ├── acquisition_NEDCrossmatch/            # Acquisition images and galaxy matches
-    ├── QC/                                   # Diagnostics, logs and intermediate files
-    └── history/                              # Earlier reports and change log
+```sh
+night=2024-11-14
 ```
 
-Look in `QC/diagnostics/` for provisional and counts-only spectra.
+**Local files** — Put uncompressed raw FITS in `data/$night/` with biases,
+flats, arcs and a matching standard. Include acquisition images for field checks.
+If there is a download manifest, the verified file list controls the inventory.
 
-[Repeat a step](docs/guides/epoch-workflow.md#repeat-one-step) · [Prepare a WISeREP upload](docs/guides/wiserep-delivery.md) · [Legacy IRAF/PyRAF](docs/legacy/legacy-installation.md) · [Contribute](docs/development/contributing.md)
+**ESO archive** — Use authorized access. Export `ESO_TOKEN` or both
+`ESO_USERNAME` and `ESO_PASSWORD` privately. Protected metadata needs a token.
+The default search covers all EFOSC2 programmes that night. Add
+`--programme YOUR_PROGRAMME_ID` to **both** commands to restrict it. Inspect the
+preview before downloading.
+
+```sh
+efospec download "$night" --with-calibrations --dry-run
+efospec download "$night" --with-calibrations
+```
+
+Resolve missing or incomplete downloads before reducing. Repeating the command
+verifies saved files and downloads missing ones. Narrowing a search can retain
+earlier downloads. See [archive options](docs/guides/commands.md#download-raw-data).
+
+## Reduce and check the exit code
+
+```sh
+efospec night "$night" --skip-lightcurves
+```
+
+This runs inventory, reduction and reporting. Omit the flag for optional
+[ARGUS photometry](docs/guides/lightcurves.md). The flag skips only ARGUS.
+Acquisition matching uses Astrometry.net with local indexes and online catalogues.
+Some standard references also need network access.
+
+To inspect the observing log before reducing, run the three EFOSpec stages
+separately in place of the command above.
+
+```sh
+python scripts/01_log_epoch.py "$night"
+python scripts/02_reduce_epoch.py "$night"
+python scripts/03_report_epoch.py "$night"
+```
+
+After 01, check the times, targets, setups and standards in `observing-log.csv`
+in the printed revision. After 02, use the exit code to decide whether to build
+the report with 03.
+
+- **0** means the requested stages completed. Scientific review still matters.
+- **1** means partial completion. Continue to 03 after a partial 02. Even 03
+  can return 1 with a usable log, for example when acquisitions are missing.
+- **2** means stop and read the transcript. Correct an input typo and retry.
+  For an unfinished attempt, [preview recovery](docs/guides/epoch-workflow.md#recover-an-interrupted-night).
+  Keep the pending record and the worker folder intact.
+
+## Inspect the night
+
+Open **`runs/$night/NightlyLog_*.html`** in a browser. The filename gives the UTC
+build time. The stable entry point is `runs/$night/efospec/index.html` on new
+publications and historical nights. Use **Jump to target** and check the selected
+trace on the 2D image, both sky bands, sky residuals, arc and response coverage.
+The brightest nearby peak can be a neighbour or host. Compare with the acquisition.
+
+- **`QC/diagnostics/`** holds provisional spectra and review counts. Keep FITS,
+  ASCII and quality files together. For calibrated flux inspect `VALID` **and**
+  `CALIBRATION_FLAGS`. A valid bin can still carry calibration warnings.
+  A sky check can pass while detector-wide `WAVEVAL` remains false.
+- **`extraction/`** holds plots and eligible spectra. An empty delivery list is
+  expected for an all-provisional night. Check `wavelength_calib/`, `flux_calib/`,
+  `host_search_2Dspec/` and `acquisition_NEDCrossmatch/` for supporting evidence.
+- **`QC/metadata/current.json`** selects the published generation. Preserve
+  `history/` and `runs/development/engine-DATE/` for replay and recovery.
+  Verified detector-wide calculations can be reused without changing their status.
+  Use `--rerun-all` to deliberately reprocess the selection.
+- Flux products use topocentric air Å. Native count spectra use vacuum Å.
+  Statistical uncertainties omit response uncertainty, slit losses and covariance
+  between resampled bins. See [scientific limits](docs/science/pipeline-stages.md).
+
+For native desktop review of the trace, apertures, sky and saved revisions, run
+
+```sh
+efospec gui "runs/$night"
+```
+
+To rebuild a settled report from saved results, run `efospec night "$night" --stage report`.
+See [repeat one step](docs/guides/epoch-workflow.md#repeat-one-step) for a scoped rerun.
+
+**Share carefully.** A standalone log can exceed 1 GB and contain downloadable
+spectra, other targets, logs and local paths. Confirm release permission before
+sharing any example. Private delivery settings do not secure a public report.
+Use [offline WISeREP tools](docs/guides/wiserep-delivery.md) only for eligible,
+reviewed products. PESSTO packages need a calibrated 2D attachment per spectrum.
+
+[Legacy IRAF/PyRAF](docs/legacy/legacy-installation.md) · [Contribute or report a problem](docs/development/contributing.md)

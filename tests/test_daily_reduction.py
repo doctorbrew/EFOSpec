@@ -57,7 +57,7 @@ def test_nightly_extracts_before_response_selection_and_retains_counts_on_failur
     for role, name in [('standard_candidate','Standard'), ('science','Transient')]:
         f=frame(); f.update(path=str(tmp_path/(name+'.fits')), role=role, sha256=name, issues=[])
         f['setup'].update(grism=grism, filter=filter_name)
-        f['metadata'].update(OBJECT=name)
+        f['metadata'].update(OBJECT=name, **{'DATE-OBS':'2026-10-30T01:00:00'})
         frames.append(f)
     monkeypatch.setattr(daily, 'reduction_inventory', lambda *a: dict(frames=frames,errors=[],identity_conflicts=[]))
     monkeypatch.setattr(daily, 'assess_native_readiness', lambda *a: dict(invalid_inputs=[],exposures=[
@@ -188,6 +188,20 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
     assert current['deliverable']==[]
     assert any(p.startswith('flux_calib/') for p in files)
     frames=read(daily/'inputs.json')['frames']
+    from efospec.epoch_report import EpochPage
+    from efospec.retained_reductions import save_report_products
+    save_report_products(EpochPage(tmp_path), revision, [(daily, run)])
+    state = dict(night=run['night'], flux_calibration='same-night', wavelength_coverage='detector')
+    update = plan_reduction(state, revision.parent/'r2', frames)
+    assert not update['process'], update['warnings']
+    assert {r['raw']:r['status'] for r in update['reuse']} == {
+        str(science):'PROVISIONAL', str(standard):'PROVISIONAL'}
+    # A reusable calculation must bind the native and detector quality evidence
+    # to the same worker plan as the flux product.
+    hashes = next(r['hashes'] for r in update['reuse'] if r['raw'] == str(science))
+    for path in (result['native_spec1d'], result['native_spec2d'], result['images'],
+                 result['calibration_coverage']['quality_ascii'], result['sensitivity']['path']):
+        assert hashes[path] == sha256(Path(path))
     inputs={p:sha256(p) for p in files.values()}
     for mode,kwargs in [('local',dict(exposure=science.name)),('shared',dict(calibration=standard.name))]:
         request=plan_rerun(current,step='flux',**kwargs)
@@ -213,6 +227,8 @@ def test_daily_raw_photons_preserve_flux_scale_and_include_unrequested_standard(
     Path(result['images']).write_bytes(b'changed')
     with pytest.raises(ValueError,match='native extraction'):
         selection(request,current)
+    update = plan_reduction(state, revision.parent/'r2', frames)
+    assert [r['raw'] for r in update['process']] == [str(science)]
 
 
 def test_failed_standard_prevents_science_export_without_archive_fallback(
@@ -290,6 +306,34 @@ def test_failed_science_wavelengths_retain_only_explicit_review_counts(synthetic
         stages,summary,_=reduction_methods(rescued)
         assert 'PROVISIONAL' in summary
         assert 'no flexure correction' in next(d for s,_,d in stages if s=='Wavelength calibration')
+        with np.load(counts['images']) as original_images, np.load(result['images']) as rescue_images:
+            for plane in ('bad_pixels', 'ivar', 'rn2img', 'img_scale', 'base_var'):
+                key = 'processed_' + plane
+                np.testing.assert_array_equal(original_images[key], rescue_images[key])
+    # Replay the rescued boxcar through the same recipe preflight as the desktop.
+    from efospec.jobs import Workbench
+    from efospec.__main__ import main
+    import json
+    source = tmp_path/'rescue-boxcar'
+    product = Path(result['product']).name
+    backend = Workbench(source)
+    exposure = backend.exposure(product)
+    recipe = backend.validate(product, exposure.default_recipe())['recipe']
+    request = tmp_path/'recipe.json'
+    request.write_text(json.dumps(recipe))
+    child = tmp_path/'replayed'
+    assert main(['reextract', str(source), '--product', product, '--recipe', str(request),
+                 '--output', str(child), '--skip-report']) == 0
+    replayed = json.loads((child/'run.json').read_text())
+    assert replayed['input_sha256'] == backend.exposure(product).hashes == exposure.hashes
+    row = replayed['results'][0]
+    assert row['primary_extraction'] == 'boxcar'
+    assert fits.getheader(row['product'])['EXTRPRI'] == 'BOXCAR'
+    assert row['wavelength_warning'] == result['wavelength_warning']
+    assert row['status'] == 'PROVISIONAL' and not row['wavelength_validated']
+    with np.load(row['images']) as saved:
+        for key, value in exposure.context.processed.items():
+            np.testing.assert_array_equal(saved['processed_'+key], value)
     assert sha256(parent/'run.json')==before
     assert sha256(Path(counts['product']))==original_count
     Path(counts['ascii']).write_text('changed')

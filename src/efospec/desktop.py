@@ -10,10 +10,9 @@ from .desktop_canvas import ScientificCanvas as FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from matplotlib.widgets import SpanSelector
 from .desktop_workflow import ExposureWorkflow
-from .desktop_spectrum import quality_summary
+from .desktop_spectrum import quality_summary, read_flux_spectrum, mark_flagged
 from matplotlib.colors import ListedColormap
 import numpy as np
-from astropy.io import fits
 from .jobs import Workbench
 from .recipes import sky_mask
 from .desktop_ui import STYLE, SourceEditor, card, label, show_notice
@@ -246,7 +245,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
             legend=self.figure.legend(*self.profile_ax.get_legend_handles_labels(),loc='outside lower center',ncols=3,fontsize=14)
             title=self.figure.suptitle(plain_tex(self.exposure.result['object']+' -- '+self.quality.text().replace('·',' / ')),fontsize=14)
             title.set_visible(True)
-            stem=save_qc(self.figure,folder,'gui-'+datetime.now().strftime('%Y%m%dT%H%M%S')+'-'+uuid.uuid4().hex[:6],self.exposure.result['object'],tick_fontsize=14,legend_fontsize=12,title_fontsize=16,label_fontsize=17,preserve_legends=True)
+            stem=save_qc(self.figure,folder,'gui-'+datetime.now().strftime('%Y%m%dT%H%M%S')+'-'+uuid.uuid4().hex[:6],self.exposure.result['object'],tick_fontsize=18,legend_fontsize=18,title_fontsize=16,label_fontsize=17,preserve_legends=True)
             self.statusBar().showMessage('Saved PDF and 300-dpi JPG: '+str(stem))
         except (OSError,ValueError) as exc:self.error(exc)
         finally:
@@ -393,7 +392,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
                 self.change_review()
                 self.tabs.setCurrentIndex(1)
                 return
-            data=dict(parent_run=str(self.session.source_run(raw)),raw_name=raw,object=item.get('object',raw))
+            data=dict(parent_run=str(self.session.review_run(raw)),raw_name=raw,object=item.get('object',raw))
         try:
             panel=BackgroundEditor(data,self.reference_root,parent=self.spectra_stack)
         except (OSError,ValueError,KeyError,ImportError) as exc:
@@ -417,7 +416,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
         self.review_editor=panel;panel.runningChanged.connect(self.poll_job)
         item=next((e for e in failures(self.session.manifest) if Path(e.get('path','')).name==raw),None)
         if item:
-            self.failure_details.setPlainText(failure_log(self.session.source_run(raw),item))
+            self.failure_details.setPlainText(failure_log(self.session.review_run(raw),item))
             self.failure_details.show()
         self.review_notice.setText('Edit this exposure in Spectra. Select a different file here to review it.')
         self.review_placeholder.hide()
@@ -458,7 +457,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
             self.exposures.setCurrentIndex(self.exposures.findData({'raw':raw}))
         item=next((e for e in failures(self.session.manifest) if Path(e.get('path','')).name==raw), None)
         if item:
-            self.failure_details.setPlainText(failure_log(self.session.source_run(raw),item));self.failure_details.show()
+            self.failure_details.setPlainText(failure_log(self.session.review_run(raw),item));self.failure_details.show()
         if isinstance(path,dict):
             self.review_notice.setText(f'{item.get("object",raw)} · {item.get("code","Review required")}')
             self.show_review_figures(raw)
@@ -484,10 +483,10 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
             if Path(record['raw']).name!=raw:continue
             try:
                 for name,digest in record['product_sha256'].items():
-                    path=Path(name);path.resolve().relative_to(self.session.source_run(raw))
+                    path=Path(name);path.resolve().relative_to(self.session.review_run(raw))
                     if sha256(path)!=digest:raise ValueError('Review counts changed since reduction.')
                 folder=Path(record['product']).parent.parent/'plots'
-                folder.resolve().relative_to(self.session.source_run(raw))
+                folder.resolve().relative_to(self.session.review_run(raw))
                 for name in ('counts','traces','profiles'):
                     path=folder/(name+'.png')
                     if not path.is_file():continue
@@ -563,7 +562,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
         self.details_button.setChecked(False)
         self.goto_step(0)
         try:
-            self.exposure=self.backend.exposure(self.exposures.currentData())
+            self.exposure=self.backend.exposure(self.exposures.currentData(),inspect_backup=True)
             mode='raw-only' if self.exposure.context.calibration else 'archived references'
             association=self.exposure.result.get('target',{}).get('association','unverified')
             r=self.exposure.result
@@ -572,7 +571,9 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
             self.refresh_history()
             self.details_button.setEnabled(True)
             self.goto_step(2)
-            summary,warning=quality_summary(fits.getheader(r['product']))
+            self.saved_spectrum=read_flux_spectrum(r['product'])
+            summary,warning=quality_summary(self.saved_spectrum['header'], r.get('sky_flexure'),
+                                            self.saved_spectrum['flag_count'])
             show_notice(self.quality,summary,warning)
             self.quality.setToolTip(str(r.get('flux_warning') or '')+'  '+str(self.exposure.run))
             self.context_label.setText(f'{r["grism"]}  /  {r["slit"]}  ·  {r["exptime_s"]:g} s  ·  {mode}\n{Path(r["raw"]).name}  ·  {association.replace("_"," ")}')
@@ -580,7 +581,15 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
             if self.settings:
                 self.settings.setValue('last_run',str(self.session.selected));self.settings.setValue('last_product',self.exposures.currentData())
                 self.settings.sync()
-            self.editor.setEnabled(True)
+            try:
+                self.exposure.require_replay_inputs()
+            except ValueError:
+                self.editor.setEnabled(False)
+                self.profile_mode.setCurrentIndex(0)
+                self.profile_mode.setEnabled(False)
+            else:
+                self.editor.setEnabled(True)
+                self.profile_mode.setEnabled(True)
             self.loading=True
             self.engine.setCurrentIndex(0)
             self.sigma.setValue(4);self.minimum_width.setValue(15);self.sky_width.setValue(30)
@@ -654,6 +663,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
         return r
 
     def checked_recipe(self):
+        self.exposure.require_replay_inputs(joint=self.engine.currentIndex()==1)
         recipe=self.recipe()
         if self.engine.currentIndex()==0 and len(recipe['objects'])>1:
             raise ValueError('Remove the companion or select experimental joint profiles.')
@@ -715,14 +725,18 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
         previous=self.plot_limits
         zoom=[(ax.get_xlim(),ax.get_ylim()) for ax in axes] if previous else None
         for ax in (self.spectrum_ax,self.image_ax,self.profile_ax):ax.clear()
-        with fits.open(e.result['product']) as h:
-            values=np.where(h['VALID'].data.astype(bool),h[0].data[:,0,:],np.nan)
-            wave=h[0].header['CRVAL1']+np.arange(values.shape[1])*h[0].header['CD1_1']
         ax=self.spectrum_ax
         provisional='PROVISIONAL' in self.quality.text().upper() or 'wavelength unvalidated' in self.quality.text()
         if self.preview_result is None:
-            ax.plot(wave,values[0]/1e-16,color=BLUE,lw=1)
-            ax.fill_between(wave,(values[0]-values[3])/1e-16,(values[0]+values[3])/1e-16,color=BLUE,alpha=.16)
+            spectrum=self.saved_spectrum
+            wave=spectrum['wave']
+            flux=np.where(spectrum['valid'],spectrum['flux'],np.nan)/1e-16
+            sigma=spectrum['sigma']/1e-16
+            ax.plot(wave,flux,color=BLUE,lw=1)
+            ax.fill_between(wave,flux-sigma,flux+sigma,color=BLUE,alpha=.16)
+            mark_flagged(ax, spectrum)
+            if spectrum['flag_count']:
+                style.styled_legend(ax,loc='best',fontsize=18)
             ax.set(xlabel='Air wavelength [Å]',ylabel=r'$F_\lambda$ [$10^{-16}$ cgs / Å]',
                    title='Saved flux' + (' (provisional)' if provisional else '') + r' $\pm 1\sigma$')
         else:
@@ -798,7 +812,7 @@ class ExtractionWindow(ExposureWorkflow, Q.QMainWindow):
                         setter(zoom[i][dim])
             ticks=MaxNLocator(nbins=3 if i==0 else 4).tick_values(*axis.get_xlim())
             step=ticks[1]-ticks[0]
-            style.set_plotparams(axis,xticks=(step,step/4),yticks=None,fs=14)
+            style.set_plotparams(axis,xticks=(step,step/4),yticks=None,fs=18)
             axis.yaxis.set_major_locator(MaxNLocator(nbins=6 if i==0 else 3))
             if i==1:axis.ticklabel_format(axis='y',style='sci',scilimits=(-3,4))
             axis.xaxis.label.set_fontsize(17);axis.yaxis.label.set_fontsize(17)
@@ -991,7 +1005,7 @@ def launch(run=None,reference_root=None,*,smoke_test=False,raw=None):
     if not smoke_test:run=initial_run(run,settings)
     if raw and run:
         from .review_handoff import review_url
-        run=review_url(resolve_session(run).source_run(raw),raw)
+        run=review_url(resolve_session(run).review_run(raw),raw)
     # Install the URL receiver before loading remembered products. Loading can
     # process native events, and an incompatible old product must not lose the URL.
     handler=ReviewOpenEvents();app.installEventFilter(handler)

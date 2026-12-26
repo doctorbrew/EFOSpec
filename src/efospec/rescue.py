@@ -76,6 +76,7 @@ def rescue_daily(parent, output, *, night, counts_runs=(), targets=None, boxcar_
     from pypeit.specobjs import SpecObjs
     import pypeit
     from .native_calibrations import load_calibrations, validate_associations
+    from .extraction import saved_processed_planes
     from .products import PreparedExposure, export_spectrum
     from .run_record import snapshot_sources
 
@@ -171,7 +172,7 @@ def rescue_daily(parent, output, *, night, counts_runs=(), targets=None, boxcar_
                 reference_lines=vactoair(np.asarray(bundle['record']['wavelength']['reference_lines_vacuum'])*u.AA).value.tolist())
             context=PreparedExposure(frame,output,s.DETECTOR,arrays['data'],arrays['waveair'],
                 record['raw_spatial_origin']-99,record['raw_spectral_origin'],548.-99,
-                selection,arc,Path(response['path']),0.,sky,calibration)
+                selection,arc,Path(response['path']),0.,sky,calibration,saved_processed_planes(arrays))
             basename=Path(record['product']).name.removesuffix('_counts.fits')+'_provisional'
             primary='boxcar' if record['object'] in boxcar_targets else 'optimal'
             result=export_spectrum(context,engine,'primary',output,basename,primary_extraction=primary)

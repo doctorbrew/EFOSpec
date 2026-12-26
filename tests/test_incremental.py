@@ -282,3 +282,77 @@ def test_old_product_cannot_satisfy_detector_coverage(history, coverage, expecte
     plan=plan_reduction(state, new, frames)
     assert bool(plan['reuse']) is expected_reuse
     assert bool(plan['process']) is not expected_reuse
+
+
+def test_scoped_second_exposure_preserves_first_and_both_failed_sky_attempts(history):
+    from efospec.naming import exposure_basenames
+    from efospec.night_records import collect, read
+    (project, root, old, new, first, product), frames, state = history
+    stem = 'tOldtarget_20261125_Gr13_Free_slit1.0'
+    previous = read(old/'reduction/run.json')
+    row = previous['results'][0]
+    first_product = product.rename(product.with_name(stem+'_1_f.fits'))
+    product.with_suffix('.asci').rename(first_product.with_suffix('.asci'))
+    row.update(product=str(first_product), status='PROVISIONAL')
+    preview = old/'reduction/style-preview/FitSpectrum_old.json'
+    save(preview, dict(read(preview), product=str(first_product),
+                       input_sha256={str(first_product):sha256(first_product)}))
+    before = sha256(first_product)
+    for i in range(2, 5):
+        path = project/f'raw{i}.fits'
+        path.write_text(str(i))
+        frame = deepcopy(frames[0])
+        frame.update(path=str(path), sha256=sha256(path))
+        frame['metadata']['DATE-OBS'] = f'2026-11-26T0{i}:00:00'
+        frames.append(frame)
+        if i == 2:
+            second = first_product.with_name(stem+'_2_f.fits')
+            second.write_bytes(b'old second')
+            second.with_suffix('.asci').write_text('science')
+            previous['results'].append(dict(row, raw=str(path), raw_sha256=sha256(path), product=str(second)))
+            continue
+        folder = old/'reduction/wavelength-review/exposures'/path.stem
+        retry = folder/'arc-only-review'
+        retry.mkdir(parents=True)
+        for directory in (folder, retry):
+            (directory/'pre-extraction.npz').write_text(str(directory))
+        counts = retry/(stem+'_1_counts.fits')
+        counts.write_bytes(path.read_bytes())
+        ascii_file = counts.with_suffix('.asci')
+        ascii_file.write_text('review')
+        previous.setdefault('review_counts', []).append(dict(raw=str(path), raw_sha256=sha256(path),
+            object=row['object'], role='science', setup=frame['setup'], product=str(counts),
+            ascii=str(ascii_file), product_sha256={str(counts):sha256(counts)},
+            pending_checks=['Failed sky check']))
+        previous['errors'].append(dict(path=str(path), object=row['object'], code='wavelength_validation_failed'))
+    save(old/'reduction/run.json', previous)
+    save(old/'observing-log.json', dict(frames=frames))
+    save_report_products(EpochPage(root), old, [(old/'reduction', previous)])
+    # An even earlier raw arrived after the original sequence was numbered.
+    late = project/'late.fits'
+    late.write_bytes(b'late')
+    frames.append(dict(frames[0], path=str(late), sha256=sha256(late),
+                       metadata=dict(frames[0]['metadata'], **{'DATE-OBS':'2026-11-26T00:55:00'})))
+    save(new/'observing-log.json', dict(frames=frames))
+    raw = frames[1]['path']
+    state['flat_selection'] = dict(raws=[raw])
+    save(new/'night.json', state)
+    plan = plan_reduction(state, new, frames)
+    names = exposure_basenames(frames, plan['reserved_basenames'])
+    assert names[str(first)] == stem+'_1' and names[raw] == stem+'_2'
+    assert len(set(names.values())) == 5
+    fresh = new/'reduction/products'/(names[raw]+'_f.fits')
+    fresh.parent.mkdir()
+    fresh.write_bytes(b'retried second')
+    fresh.with_suffix('.asci').write_text('science')
+    save(new/'reduction/run.json', dict(results=[dict(previous['results'][1], product=str(fresh))]))
+    report = build_epoch_page(state['night'], project)
+    html = Path(report['path']).read_text()
+    record, files = collect(new, 'mixed')
+    assert all(f'download="{p.name}"' in html for p in (first_product, fresh))
+    assert html.count('Failed sky check') >= 2
+    assert not record['deliverable']
+    assert files['QC/diagnostics/'+fresh.name] == fresh
+    assert sha256(files['QC/diagnostics/'+first_product.name]) == before
+    assert sum(p.endswith('_counts.fits') for p in files) == 2
+    assert sum(p.endswith('pre-extraction.npz') for p in files) == 4

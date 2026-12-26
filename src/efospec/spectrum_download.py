@@ -3,6 +3,7 @@ import base64
 import hashlib
 from html import escape
 from html.parser import HTMLParser
+from io import BytesIO
 import json
 from pathlib import Path
 import re
@@ -57,6 +58,27 @@ def sharing_name(filename, folder=''):
     if folder == '_hostemission/' and filename.endswith('_catalogues.jpg'):
         filename = filename.removesuffix('_catalogues.jpg') + '_acquisition.jpg'
     return folder + filename
+
+
+def check_quality_sidecar(product, quality):
+    """Match the exact sidecar bytes to all four flag bands and the FITS grid."""
+    from astropy.io import fits
+    import numpy as np
+
+    with fits.open(product, memmap=False) as hdus:
+        h = hdus[0].header
+        n = h['NAXIS1']
+        step = h.get('CD1_1', h.get('CDELT1'))
+        if step is None or not np.isfinite(step) or step <= 0:
+            raise ValueError('Invalid wavelength grid')
+        wave = h['CRVAL1'] + (np.arange(n)+1-h.get('CRPIX1', 1))*step
+        q = np.loadtxt(BytesIO(quality), ndmin=2)
+        if 'CALIBRATION_FLAGS' not in hdus or q.shape != (n, 5):
+            raise ValueError('Quality sidecar has no matching FITS flags')
+        flags = hdus['CALIBRATION_FLAGS'].data
+        if (not np.allclose(q[:, 0], wave, rtol=1e-7, atol=0) or
+                flags.shape != (4, n) or not np.array_equal(q[:, 1:].T, flags)):
+            raise ValueError('Quality sidecar differs from FITS flags')
 
 
 def collect_downloads(page, revision, groups, sections):
@@ -117,7 +139,7 @@ def collect_downloads(page, revision, groups, sections):
                 add(dest, data)
             if not science:
                 continue
-            hashes = {digest(data) for n, data in assets if n.endswith('.fits')}
+            spectra_by_hash = {digest(data): data for n, data in assets if n.endswith('.fits')}
             # Attach 2D data only from the same saved result as the displayed FITS.
             matched = False
             for folder, run in groups:
@@ -125,7 +147,10 @@ def collect_downloads(page, revision, groups, sections):
                     if result.get('object') != name:
                         continue
                     product = Path(folder)/'products'/Path(result.get('product', '')).name
-                    if not product.is_file() or digest(read(product)) not in hashes:
+                    if not product.is_file():
+                        continue
+                    displayed = spectra_by_hash.get(digest(read(product)))
+                    if displayed is None:
                         continue
                     matched = True
                     quality = result.get('calibration_coverage', {}).get('quality_ascii')
@@ -133,7 +158,11 @@ def collect_downloads(page, revision, groups, sections):
                         quality = Path(quality)
                         if not quality.is_absolute():
                             quality = Path(folder)/quality
-                        add(safe_name(quality.name), read(quality))
+                        if quality.name != product.with_suffix('.quality.asci').name:
+                            raise ValueError('Unexpected quality-sidecar name')
+                        data = read(quality)
+                        check_quality_sidecar(BytesIO(displayed), data)
+                        add(safe_name(quality.name), data)
                     native = result.get('native_spec2d')
                     expected = result.get('native_spec2d_sha256')
                     if native and expected:

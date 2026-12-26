@@ -17,6 +17,11 @@ def reduction_manuals(page, revision, project):
     rows = []
     for relative, label in MANUALS:
         source = Path(project)/relative
+        # A flat worker owns the revision but has no checkout of its own.
+        # Only the public HTML manual may fall back to the installed sources.
+        if (relative == 'manual_pessto.html' and not source.is_file()
+                and getattr(page, 'generation', None)):
+            source = Path(__file__).resolve().parents[2]/relative
         if not source.is_file():
             rows.append('<li>'+_text(label)+' — not installed in this project.</li>')
             continue

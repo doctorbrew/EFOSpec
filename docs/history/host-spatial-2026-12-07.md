@@ -23,10 +23,10 @@
 The following links refer to local, ignored run artifacts; these science products
 are not included in the GitHub repository:
 
-[Assessment and figure links](../../runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/AT2026aifq_revised_assessment.md),
-[complete line table](../../runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/line_measurements_complete.csv),
-[verification](../../runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/verification.json),
-[provenance](../../runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/provenance.json).
+Assessment and figure links (local evidence `runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/AT2026aifq_revised_assessment.md`),
+complete line table (local evidence `runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/line_measurements_complete.csv`),
+verification (local evidence `runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/verification.json`),
+provenance (local evidence `runs/2026-12-07/efospec/nightly/20261208T090555Z-18d4af/QC/host-spatial-revision-20261208T160314.949647Z/AT2026aifq/provenance.json`).
 
 The retained implementation is `src/efospec/host_spatial.py`; the target-specific
 analysis and rendering commands are in the [host emission guide](../guides/host-emission-checks.md#spatial-continuum-and-aperture-audit).

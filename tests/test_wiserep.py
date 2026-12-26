@@ -229,16 +229,15 @@ def test_pessto_init_binds_raw_and_2d_export_rejects_changed_saved_inputs(review
         export_saved_2d(product,manifest.parent/'export_2df.fits')
 
 
-def test_saved_2d_export_uses_real_response_and_preserves_input_bytes(reviewed):
+def native_source(reviewed, folder):
     pytest.importorskip('pypeit')
     from pypeit import dataPaths
     from pypeit.core.wave import airtovac
     from astropy import units as u
-    from efospec.wiserep_2d import export_saved_2d
     manifest,rows=reviewed
     pessto_inputs(manifest,rows)
     source=manifest.parent/rows[0]['product']
-    product_dir=manifest.parent/'native-run'/'products';product_dir.mkdir(parents=True)
+    product_dir=folder/'products';product_dir.mkdir(parents=True)
     import shutil
     product=product_dir/source.name;shutil.copyfile(source,product)
     with fits.open(product,mode='update') as hd:
@@ -264,6 +263,13 @@ def test_saved_2d_export_uses_real_response_and_preserves_input_bytes(reviewed):
     run.write_text(json.dumps({'results':[dict(product=str(product),raw=str(raw),raw_sha256=digest(raw),
         images=str(image),images_sha256=digest(image),sensitivity=dict(path=str(response),sha256=digest(response)),
         extinction=dict(path=str(extinction),sha256=digest(extinction)))]}))
+    return product, raw, image, response, run
+
+
+def test_saved_2d_export_uses_real_response_and_preserves_input_bytes(reviewed):
+    from efospec.wiserep_2d import export_saved_2d
+    manifest, rows = reviewed
+    product, raw, image, response, run = native_source(reviewed, manifest.parent/'native-run')
     before={p:digest(p) for p in (product,raw,image,response,run)}
     target=manifest.parent/'new_2df.fits';export_saved_2d(product,target)
     with fits.open(target) as hd:
@@ -693,3 +699,117 @@ def test_identity_change_cannot_relabel_plot_contents(reviewed):
     with pytest.raises(ValueError, match='visible labels'):
         package(manifest, manifest.parent/'out')
     assert not (manifest.parent/'out').exists()
+
+
+@pytest.mark.parametrize('utc,allowed', [
+    ('2026-11-10T11:59:59.999', False), ('2026-11-10T12:00:00', True),
+    ('2026-11-10T12:00:00.001', True), ('2026-11-11T11:59:59.999', True),
+    ('2026-11-11T12:00:00', False), ('2026-11-11T12:00:00.001', False),
+])
+def test_same_night_boundaries_for_draft_build_and_report(reviewed, utc, allowed):
+    from efospec.delivery_report import product_payload
+    manifest, rows = reviewed
+    row = rows[0]
+    source = manifest.parent/row['product']
+    with fits.open(source, mode='update') as hd:
+        hd[0].header['DATE-OBS'] = utc
+        hd[0].header['MJD-OBS'] = Time(utc).mjd
+        for hdu in hd:
+            hdu.add_checksum()
+    row['sha256'] = digest(source)
+    rewrite(manifest, [row])
+    for function, args in [
+        (init_manifest, ('2026-11-10', [source], manifest.parent/'draft.json')),
+        (package, (manifest, manifest.parent/'archive')),
+        (product_payload, (source, row, '2026-11-10')),
+    ]:
+        if allowed:
+            function(*args)
+        else:
+            with pytest.raises(ValueError, match='outside'):
+                function(*args)
+
+
+@pytest.mark.parametrize('historical_standard', [False, True])
+def test_flat_pessto_from_original_extraction(reviewed, historical_standard):
+    from efospec.night_layout import resolve_night
+    from efospec.night_records import collect
+    from efospec.night_publish import publish
+    from efospec.wiserep_2d import export_saved_2d
+    from efospec.wiserep_tar import validate_tar
+
+    manifest, rows = reviewed
+    root, night = manifest.parent, '2026-11-10'
+    worker = root/'runs/development'/('engine-'+night)
+    revision = worker/'runs'/night/'efospec/nightly/revision-1'
+    product, raw, image, response, run = native_source(reviewed, revision/'reduction')
+    product.with_suffix('.asci').write_text('science')
+    pointer = dict(night=night, revision=revision.name)
+    (revision.parent/'current.json').write_text(json.dumps(pointer))
+    (revision/'night.json').write_text(json.dumps(pointer))
+    log = revision/'observing-log.json'
+    frame = dict(path=str(raw), sha256=digest(raw), role='science')
+    log.write_text(json.dumps(dict(frames=[frame])))
+    # A later scoped run retained this exposure from revision-1. Its own
+    # run.json must never be used as the extraction origin.
+    current = revision.parent/'revision-2'
+    (current/'reduction').mkdir(parents=True)
+    (current/'reduction/run.json').write_text('{"results":[]}')
+    (current/'night.json').write_text(json.dumps(dict(night=night)))
+    (revision.parent/'current.json').write_text(json.dumps(dict(night=night, revision=current.name)))
+    log = current/'observing-log.json'
+    log.write_text(json.dumps(dict(frames=[frame])))
+    (current/'report-products.json').write_text(json.dumps(dict(
+        parent_sha256=digest(current/'reduction/run.json'), groups=[dict(
+            folder='nightly/revision-1/reduction', manifest_sha256=digest(run),
+            results=[str(raw)], product_sha256={str(p):digest(p) for p in (product, product.with_suffix('.asci'))})])))
+    record, files = collect(current, 'generation-1')
+    record.update(worker=str(worker), generated_utc='2026-11-12T00:00:00+00:00')
+    if historical_standard:
+        # Simulate the old collector that listed standards as deliverable.
+        record['artifacts']['extraction/'+raw.name].pop('role')
+        frame['role'] = 'standard_candidate'
+        log.write_text(json.dumps(dict(frames=[frame])))
+        record['files']['QC/metadata/observing-log.json'] = digest(log)
+        record['artifacts']['metadata']['files']['QC/metadata/observing-log.json'] = digest(log)
+    layout = resolve_night(root, night)
+    publish(layout, record, files, b'fixture')
+    flat = layout.date_root/'extraction'/product.name
+    stage = root/'runs/publication'/night
+    draft, attached, output = stage/'review.json', stage/'review_2df.fits', stage/'delivery'
+    original = {p:digest(p) for p in (product, flat, raw, image, response, run)}
+    if historical_standard:
+        row = dict(rows[0], product=str(flat), sha256=digest(flat), science_selection='generation-1')
+        rewrite(manifest, [row])
+        for fn, args in [(init_manifest, (night, [flat], draft)), (package, (manifest, output)),
+                         (export_saved_2d, (flat, attached))]:
+            with pytest.raises(ValueError, match='science'):
+                fn(*args)
+        assert not any(p.exists() for p in [draft, attached, output])
+        return
+    invalid = layout.date_root/'efospec'
+    for fn, args in [(init_manifest, (night, [flat], invalid/'draft.json')),
+                     (package, (manifest, invalid/'package')),
+                     (export_saved_2d, (flat, invalid/'attachment.fits'))]:
+        with pytest.raises(ValueError, match='runs/publication'):
+            fn(*args)
+    assert not any(p.name != 'index.html' for p in invalid.glob('*'))
+    main(['init', night, str(flat), '--profile', 'pessto', '--run-mjd', '61383', '--output', str(draft)])
+    main(['make-2d', str(flat), str(attached)])
+    provenance = json.loads(attached.with_suffix('.json').read_text())
+    assert provenance['sources'][str(run)] == original[run]
+    review = json.loads(draft.read_text())
+    row = review['spectra'][0]
+    assert row['raw_sha256'] == original[raw] and row['science_selection'] == 'generation-1'
+    row.update({key: rows[0][key] for key in ('reviewer', 'review_notes', 'reduction_date',
+        'visibility', 'identity_reviewed', 'wavelength_reviewed', 'flux_reviewed', 'release_authorized')})
+    row['related_files'] = [provenance['related_file']]
+    draft.write_text(json.dumps(review))
+    main(['build', str(draft), str(output)])
+    archive, = output.glob('*.tgz')
+    assert validate_tar(archive, strict=True)['spectra'] == 1
+    assert all(digest(p) == expected for p, expected in original.items())
+    run.write_text(run.read_text()+' ')
+    with pytest.raises(ValueError, match='hash mismatch'):
+        export_saved_2d(flat, stage/'changed.fits')
+    assert not (stage/'changed.fits').exists()

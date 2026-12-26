@@ -8,6 +8,7 @@ from .epoch_report import render_night
 from .night_layout import resolve_night, safe_path
 from .night_publish import CURRENT, PENDING, atomic, encode, night_writer, publish, _validated
 from .night_records import collect, read
+from .night_recovery import check_worker, rollback_preflight
 from .rerun_plan import plan_rerun
 from .rerun_steps import execute_plan
 
@@ -90,6 +91,15 @@ def finalize_transcript(project, night, receipt, transcript):
         return result
 
 
+def _bind_revision(pending, work, marker):
+    """Pin new worker identity before inventory, extraction or host review."""
+    def bind(revision):
+        if read(pending) != marker:
+            raise ValueError('Night attempt changed during worker startup')
+        atomic(pending, encode(dict(marker, revision=str(revision.relative_to(work)))))
+    return bind
+
+
 def run_flat(project,night,*,stage,options):
     from .nightly import run_epoch
     project = Path(project).resolve()
@@ -97,27 +107,48 @@ def run_flat(project,night,*,stage,options):
     pending = safe_path(layout.date_root,PENDING)
     if stage == 'report' and not pending.exists() and layout.mode == 'flat':
         plan = rerun(project,night,step='report')
-        return rerun(project,night,step='report',apply=plan['digest'])
+        result = rerun(project,night,step='report',apply=plan['digest'])
+        from .progress import progress, workflow_event
+        messages = ['Generation '+result['generation']]
+        for step, detail in result['stages'].items():
+            if detail['status'] in ('partial','failed'):
+                messages.append(f"{step}: {detail['status']}")
+                messages.extend(detail.get('host_review',{}).get('errors',[]))
+        messages.extend(result.get('optional_failures',{}).values())
+        for message in messages:
+            progress(message)
+            workflow_event('note', message=message)
+        progress('Nightly log '+result['daily_log'])
+        workflow_event('finish', status=result['status'], report=result['daily_log'])
+        return result
     with night_writer(layout) as work:
         _worker(project,work)
         prior = _current(layout)
         staged = read(pending) if pending.exists() else {}
         if staged and (staged.get('stage') not in ('log','reduce') or stage in ('all','log')):
-            raise ValueError('Unfinished attempt. Inspect the pending nightly stage first.')
+            raise ValueError(f'Unfinished attempt. Inspect with efospec recover-night {night}')
         if stage in ('reduce','report') and staged.get('stage') != {'reduce':'log','report':'reduce'}[stage]:
             raise ValueError('Complete the preceding nightly stage first')
         marker = dict(night=night, stage='running', parent=prior.get('generation'))
+        check_worker(work,night,prior,staged)
+        if staged:
+            marker['revision'] = staged['revision']
         atomic(pending,encode(marker))
-        state = run_epoch(night,project_root=work,stage=stage,worker=True,**options)
+        try:
+            state = run_epoch(night,project_root=work,stage=stage,worker=True,
+                              on_revision=_bind_revision(pending, work, marker), **options)
+        except Exception:
+            rollback_preflight(layout,work,prior,staged)
+            raise
         revision = Path(state['output_dir'])
         marker.update(stage=stage, revision=str(revision.relative_to(work)))
         if stage in ('log','reduce'):
             atomic(pending,encode(marker))
             return dict(state, daily_log=None)
+        marker['stage']='publish'
+        atomic(pending,encode(marker))
         receipt = os.environ.get('EFOSPEC_FLAT_RECEIPT')
         if receipt:
-            marker['stage']='publish'
-            atomic(pending,encode(marker))
             atomic(Path(receipt),encode(marker))
             return state
         return finish(layout,work,state)
@@ -138,15 +169,27 @@ def rerun(project, night, *, step, exposure=None, calibration=None, apply=None):
         current, plan = preview()
         if plan['digest'] != apply:
             raise ValueError('Selection changed since preview')
+        bind = None
         if step != 'report':
             _worker(project,work)
             if plan['blocked']:
                 raise ValueError('Missing dependencies')
-            atomic(layout.date_root/PENDING,encode(dict(night=night,stage='running',plan=plan)))
-        selection = execute_plan(plan,current,work)
+            check_worker(work,night,current,{})
+            pending = safe_path(layout.date_root,PENDING)
+            marker = dict(night=night,stage='running',plan=plan,parent=current['generation'])
+            atomic(pending,encode(marker))
+            bind = _bind_revision(pending,work,marker)
+        try:
+            selection = execute_plan(plan,current,work,on_revision=bind)
+        except Exception:
+            if step != 'report':
+                rollback_preflight(layout,work,current,{})
+            raise
         revision = work/'runs'/night/'efospec/nightly'/selection[0]['revision']
         state = read(revision/'night.json')
         if selection[0].get('optional_failures'):
-            state['status'] = 'partial'
+            state['optional_failures'] = selection[0]['optional_failures']
+            if state['status'] != 'failed':
+                state['status'] = 'partial'
         state['output_dir'] = str(revision)
         return finish(layout,work,state,action=step,selection=selection,affected=plan['affected'])

@@ -11,17 +11,17 @@ solution remain unvalidated. No nightly report, pointer or accepted product was 
 
 ## Reproducible evidence
 
-- [Audit script](../../runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/audit.py),
-  [measurements and provenance](../../runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/audit.json),
-  [gain comparison](../../runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/gain-validation.json).
-- [Throughput figure](../../runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/FitStandardThroughput_20261203.pdf)
-  and [blue arc figure](../../runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/FitBlueArcCandidates_20261203.pdf).
+- Audit script (local evidence `runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/audit.py`),
+  measurements and provenance (local evidence `runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/audit.json`),
+  gain comparison (local evidence `runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/gain-validation.json`).
+- Throughput figure (local evidence `runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/FitStandardThroughput_20261203.pdf`)
+  and blue arc figure (local evidence `runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/FitBlueArcCandidates_20261203.pdf`).
   Both have 300-dpi JPG companions and use the canonical LaTeX plot style.
-- [Gain-corrected raw review](../../runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/run.json):
+- Gain-corrected raw review (local evidence `runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/run.json`):
   three extracted exposures, two standards, two provisional SN products;
   all 257 protected inputs/products unchanged.
-- New review figures: [science comparison](../../runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/plots-checked/FitCoverageSpectrum_AT2026akcg_air.pdf)
-  and [standard transfer](../../runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/plots-checked/FitCoverageTransfer_AT2026akcg_air.pdf).
+- New review figures: science comparison (local evidence `runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/plots-checked/FitCoverageSpectrum_AT2026akcg_air.pdf`)
+  and standard transfer (local evidence `runs/2026-12-03/efospec/coverage/20261204-gain-corrected-review-01/plots-checked/FitCoverageTransfer_AT2026akcg_air.pdf`).
   The final renderer explicitly reapplies the house style after PypeIt QA;
   the initial plots remain available as earlier diagnostics.
 
@@ -120,7 +120,7 @@ and all provisional flags remain unchanged.
   After fixing that mock, the final affected suite passed **46 tests** including
   gain guards, raw processing, native recovery/acceptance, saved revision replay
   and the adapter. These runs overlap; they are not 178 unique tests.
-  [Final test log](../../runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/gain-final-tests.log).
+  Final test log (local evidence `runs/2026-12-03/efospec/calibration-audit/20261204-standard-audit-01/gain-final-tests.log`).
 - The real raw-calibration rebuild completed without processing errors. Its
   finite wider coverage is computational recovery, not scientific validation.
 - Absolute scale still needs independent contemporaneous SN photometry or

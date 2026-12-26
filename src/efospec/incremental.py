@@ -41,6 +41,42 @@ def _standard_hashes(entry):
     return hashes
 
 
+def _detector_hashes(source, row, frame):
+    """Reuse a completed detector calculation without certifying its coverage."""
+    from .native_sky import red_flux_eligible, wavelength_accepted
+    from .spectral_coverage import CoveragePolicy
+    from .spectrum_download import check_quality_sidecar, digest
+    coverage = row['calibration_coverage']
+    calibration = row['calibration']
+    policy = CoveragePolicy(wavelength='detector-review').record()
+    if (source.get('method') != 'native_raw_calibration_daily_standards'
+            or source.get('execution_status') not in ('complete', 'partial')
+            or calibration.get('mode') != 'native_raw_only'
+            or calibration.get('wavelength_policy') or row.get('flux_policy')
+            or coverage['policy'] != policy or calibration['coverage_policy'] != policy
+            or row['role'] != frame['role'] or not 0 < row['valid_flux_fraction'] <= 1):
+        raise ValueError('not a completed detector-coverage calculation')
+    response = row['sensitivity']
+    if response['setup'] != frame['setup'] or response['night'] != source['night']:
+        raise ValueError('saved response setup or night mismatch')
+    if frame['setup']['grism'] == 'Gr16':
+        if not all(red_flux_eligible(sky) for sky in (row['sky_flexure'], response['standard_wavelength_status'])):
+            raise ValueError('pending red sky checks')
+    elif frame['role'] == 'science' and not wavelength_accepted(row['sky_flexure']):
+        raise ValueError('science sky checks failed')
+    product = Path(row['product'])
+    quality = Path(coverage['quality_ascii'])
+    if quality != product.with_suffix('.quality.asci'):
+        raise ValueError('wrong detector quality sidecar')
+    quality_data = quality.read_bytes()
+    check_quality_sidecar(product, quality_data)
+    return {**calibration['raw_inputs'], response['path']:response['sha256'],
+            response['standard_raw']:response['standard_sha256'],
+            response['extinction']['path']:response['extinction']['sha256'],
+            row['images']:row['images_sha256'], row['native_spec2d']:row['native_spec2d_sha256'],
+            row['native_spec1d']:row['native_spec1d_sha256'], str(quality):digest(quality_data)}
+
+
 def plan_reduction(state, revision, frames):
     """Newest attempt wins. New calibrations do not silently replace old spectra."""
     revision = Path(revision).resolve()
@@ -56,6 +92,17 @@ def plan_reduction(state, revision, frames):
                      and 'duplicate_of' not in f and not f.get('selection_exclusion')
                      and any(matches(t, f) for t in selected.values() if supported(t))]
         selected.update({f['path']: f for f in standards})
+    groups = retained_reductions(history, revision, {}, incremental=True, current_frames=frames)
+    # Reserve primary names before restricting to a target, a rerun or new files.
+    # Older counts-only exports did not have unique numbers. Reserve their
+    # numbers only when the run records an actual per-exposure assignment.
+    reserved = {}
+    for _, source in groups:
+        for row in source.get('results', []):
+            reserved.setdefault(raw_key(row), Path(row['product']).name.removesuffix('_f.fits'))
+    for _, source in groups:
+        for raw, name in source.get('product_basenames', {}).items():
+            reserved.setdefault(raw, name)
     scope = state.get('flat_selection')
     if scope:
         raws = set(scope['raws'])
@@ -63,10 +110,10 @@ def plan_reduction(state, revision, frames):
             raise ValueError('Selected raw exposure unavailable')
         return dict(schema_version=1, night=state['night'], mode='all',
                     input_sha256={k:selected[k]['sha256'] for k in sorted(raws)},
-                    process=[dict(raw=k) for k in sorted(raws)], reuse=[], warnings=[], scope=scope)
+                    process=[dict(raw=k) for k in sorted(raws)], reuse=[], warnings=history.warnings,
+                    reserved_basenames=reserved, scope=scope)
     reused = {}
     if state.get('reduction_mode', 'missing') != 'all':
-        groups = retained_reductions(history, revision, {}, incremental=True, current_frames=frames)
         forced = set(state.get('explicit_review_raws', []))
         for folder, source in groups:
             policy = source.get('flux_calibration', 'same-night' if
@@ -84,13 +131,17 @@ def plan_reduction(state, revision, frames):
                     setup = selected[raw]['setup']
                     if saved_coverage_policy(setup, source) != saved_coverage_policy(setup, state):
                         continue
-                if (row.get('status') == 'PROVISIONAL' or row.get('flux_calibrated') is False
+                if (row.get('flux_calibrated') is False
                         or row.get('valid_flux_fraction', 1) <= 0):
                     continue
                 try:
                     hashes = {str(folder/'run.json'): sha256(folder/'run.json'),
                               raw: selected[raw]['sha256']}
                     hashes.update({str(p): sha256(p) for p in product_paths(folder, row, 'results')})
+                    if row.get('status') == 'PROVISIONAL':
+                        if policy != 'same-night' or folder.name != 'reduction':
+                            continue
+                        hashes.update(_detector_hashes(source, row, selected[raw]))
                     standard = None
                     if selected[raw]['role'] == 'standard_candidate' and policy == 'same-night':
                         standard = next((s for s in source.get('standards', [])
@@ -104,7 +155,8 @@ def plan_reduction(state, revision, frames):
                         hashes.update(_standard_hashes(standard))
                     _check(hashes)
                     reused[raw] = dict(raw=raw, object=selected[raw]['metadata']['OBJECT'],
-                        source_run=str(folder), product=row['product'], hashes=hashes, standard=standard)
+                        source_run=str(folder), product=row['product'], hashes=hashes, standard=standard,
+                        status=row.get('status'))
                 except (OSError, ValueError, KeyError) as exc:
                     history.warnings.append(f'{Path(raw).name}: reprocess: {exc}')
     pending = [dict(raw=raw, object=f['metadata']['OBJECT'], role=f['role'],
@@ -114,7 +166,8 @@ def plan_reduction(state, revision, frames):
     return dict(schema_version=1, night=state['night'],
                 mode=state.get('reduction_mode', 'missing'),
                 input_sha256={raw: f['sha256'] for raw, f in selected.items()},
-                process=pending, reuse=list(reused.values()), warnings=history.warnings)
+                process=pending, reuse=list(reused.values()), warnings=history.warnings,
+                reserved_basenames=reserved)
 
 
 def load_plan(path, frames, *, night=None):

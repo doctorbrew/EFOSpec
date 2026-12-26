@@ -20,7 +20,7 @@ def reference_directory():
 
 class Exposure:
     """Verified inputs for a single saved exposure, independent of browser state."""
-    def __init__(self, run, product, reference_root=None):
+    def __init__(self, run, product, reference_root=None, *, inspect_backup=False):
         from pypeit.specobjs import SpecObjs
         from .pypeit_adapter import EFOSpecEFOSC2Spectrograph
         self.run = Path(run).resolve()
@@ -52,12 +52,22 @@ class Exposure:
         else:
             sens = root/'archive/efosc/sens'/self.result['grism']/self.frame['setup']['filter']/Path(sens_record['path']).name
             extinction = root/'standard/extinction/extinction_lasilla.dat'
-        for path, record in ((sens,sens_record), (extinction,self.result['extinction'])):
-            if sha256(path) != record['sha256']:
-                raise ValueError(f'calibration input changed: {path.name}')
+        # A detached off-night response can prevent a new job without preventing
+        # inspection of the original, checksum-bound backup and extracted trace.
+        missing_response = (inspect_backup and not sens.exists() and
+                            (calibration or {}).get('flux_policy') == 'provisional_offnight_standard')
+        if missing_response:
+            for key in ('product', 'native_spec1d'):
+                path = Path(self.result[key])
+                if sha256(path) != self.result.get('product_sha256', {}).get(str(path)):
+                    raise ValueError(f'Changed or unverified backup: {path.name}')
+        elif sha256(sens) != sens_record['sha256']:
+            raise ValueError(f'calibration input changed: {sens.name}')
+        if sha256(extinction) != self.result['extinction']['sha256']:
+            raise ValueError(f'calibration input changed: {extinction.name}')
         self.hashes = {'raw':sha256(raw), 'images':sha256(self.images_path),
             'manifest':sha256(manifest_path), 'native':sha256(Path(self.result['native_spec1d'])),
-            'sensitivity':sha256(sens), 'extinction':sha256(extinction)}
+            'sensitivity':None if missing_response else sha256(sens), 'extinction':sha256(extinction)}
         with np.load(self.images_path, allow_pickle=False) as images:
             self.images = {key:images[key] for key in images.files}
         data, wave = self.images['data'], self.images['waveair']
@@ -76,11 +86,27 @@ class Exposure:
         detector['gain']=np.asarray(saved_detector['gain']).copy()
         if not calibration and not np.array_equal(data, expected*float(detector['gain'][0]), equal_nan=True):
             raise ValueError('saved electrons do not match the recorded raw detector window')
+        from .extraction import saved_processed_planes
         target = self.result['target']
         self.context = PreparedExposure(self.frame, root, detector, data, wave, xlo, ymin,
             target['hint_trimmed_pixel'], target, self.result['arc'], sens,
             self.result['sky_flexure']['shift_angstrom'], self.result['sky_flexure'], calibration,
-            {k.removeprefix('processed_'):v for k,v in self.images.items() if k.startswith('processed_')} or None)
+            saved_processed_planes(self.images))
+
+    def require_replay_inputs(self, *, joint=False):
+        if 'sensitivity' in self.hashes and self.hashes['sensitivity'] is None:
+            raise ValueError('Inspection only. The original off-night standard response is missing. '
+                             'Restore the verified calibration before attempting replay.')
+        if joint and self.result.get('primary_extraction') == 'boxcar':
+            raise ValueError('Joint extraction requires a fixed-profile primary. Use PypeIt to preserve boxcar flux.')
+        if self.context.calibration is not None:
+            from .extraction import validate_processed_planes
+            try:
+                validate_processed_planes(self.context.processed, self.context.data)
+            except ValueError as exc:
+                raise ValueError(f'Inspection only. Native re-extraction requires the original processed '
+                                 f'variance and bad-pixel planes ({exc}). Reprocess the raw exposure '
+                                 'in a new revision.') from exc
 
     def default_recipe(self):
         mode='bounded' if self.result.get('processing',{}).get('sky_policy')=='bounded_two_sided_pypeit' else 'automatic'
@@ -144,6 +170,7 @@ def reextract(run, product, recipe, output, reference_root=None, *, render_repor
     from .extraction import extract_spectra
     exposure_type = FailedExposure if failed else Exposure
     exposure = exposure_type(run, product, reference_root)
+    exposure.require_replay_inputs()
     exposure=expand_archive_window(exposure,recipe.get('spatial_padding_pixels',0))
     recipe = validate_recipe(recipe, exposure.window, exposure.hashes)
     if recipe['sky']['mode']=='polynomial':
@@ -206,7 +233,8 @@ def reextract(run, product, recipe, output, reference_root=None, *, render_repor
                     hint_info={'association':('recipe_selected_unverified' if recipe['sky']['mode']=='pypeit_local' else 'operator_selected'), 'object_id':identity,
                                'requested':obj, 'recipe_sha256':manifest['recipe_sha256']})
             result = export_spectrum(selected, engine, identity, output, basename,
-                                     label=obj['label'] if manual else None)
+                                     label=obj['label'] if manual else None,
+                                     primary_extraction=exposure.result.get('primary_extraction', 'optimal'))
             result['object_id'] = identity
             manifest['results'].append(result)
         # Detect edits made to any immutable input during extraction.

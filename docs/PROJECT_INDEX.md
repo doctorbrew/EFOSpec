@@ -20,6 +20,9 @@ copying them into each guide; retain dated evidence separately from instructions
 | Task | Start here |
 | --- | --- |
 | Install and reduce an observing date | [README](../README.md) |
+| Check atmospheric absorption | [Optional telluric trial](science/telluric-correction.md#trial-on-a-new-night) |
+| Read the illustrated instructions | [Online manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html#efospec) · [Offline manual](../manual_pessto.html) |
+| Inspect an unfinished night | [Recovery and retry](guides/epoch-workflow.md#recover-an-interrupted-night) |
 | Migrate from PESSTO | [Observer migration](guides/adoption.md) |
 | Find CLI options | [Command reference](guides/commands.md) |
 | Find the current log, repeat one step or retrieve an earlier version | [New night folders](guides/epoch-workflow.md#new-night-folders) |

@@ -7,6 +7,7 @@ These functions neither read nor overwrite products.
 from datetime import date, datetime, timedelta, timezone
 import re
 from typing import Mapping, Optional
+import unicodedata
 
 
 def legacy_token(value: str) -> str:
@@ -88,3 +89,36 @@ run manifest must later reserve names atomically for concurrent reductions.
     while f"{stem}_{number}{suffix}.fits" in matches:
         number += 1
     return f"{stem}_{number}{suffix}.fits"
+
+
+def exposure_basenames(frames, reserved):
+    """Assign one legacy sequence number per raw before any scoped selection.
+
+    Earlier numbers outrank time order when late downloads precede a saved
+    observation. A saved name may only supply a number for its exact stem.
+    """
+    stems = {}
+    for frame in sorted(frames, key=lambda f: (str(f.get('metadata', {}).get('DATE-OBS')), f['path'])):
+        if (frame['role'] not in {'science', 'standard_candidate'} or 'duplicate_of' in frame
+                or frame.get('selection_exclusion') or frame.get('issues')):
+            continue
+        h, setup = frame['metadata'], frame['setup']
+        stems[frame['path']] = science_stem(h['OBJECT'], h['DATE-OBS'], setup['grism'],
+                                           setup['filter'], setup['slit'])
+    assigned, used = {}, set()
+
+    def claim(raw, name):
+        key = unicodedata.normalize('NFC', name).casefold()
+        if key not in used:
+            assigned[raw] = name
+            used.add(key)
+
+    for raw, name in reserved.items():
+        if raw in stems and re.fullmatch(re.escape(stems[raw]) + r'_[1-9][0-9]*', name):
+            claim(raw, name)
+    for raw, stem in stems.items():
+        number = 1
+        while raw not in assigned:
+            claim(raw, f'{stem}_{number}')
+            number += 1
+    return assigned

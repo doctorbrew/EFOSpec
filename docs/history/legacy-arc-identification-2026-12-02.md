@@ -40,24 +40,24 @@ Neither the three-point warnings nor a traceback appears. All **104 original
 input hashes** were reverified unchanged. This is a full 2D-stage execution
 check; extraction and flux-calibrated delivery were not performed here.
 
-The [recovery runner](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery_runner_v2.py)
+The recovery runner (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery_runner_v2.py`)
 loads this repository's preserved source and applies the changes only inside
 its process. It expects `inputs.list` in a **fresh directory of raw copies**,
 uses the `pessto` environment, and retains display-only adaptations from the
 baseline trial. The tested modifications are recorded in
-[recovery.diff](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/recovery.diff).
+recovery.diff (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/recovery.diff`).
 Do not invoke it in an accepted-product directory: legacy reduction overwrites
 working products. For colleague-side installation, apply the equivalent
 first-pass alignment and spatial-pass reset in a separate package copy;
 do not simply pre-run `reidentify` and assume the pipeline will preserve that
 database when it subsequently starts its own identification.
 
-Evidence: [successful full log](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/reduction.log),
-[run verification](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/verification.json),
-[product checks](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/product-check.json),
-[Gr11 shift experiment](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/shift-probe-column10/results.json),
-[Gr16 shift experiment](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/shift-probe-gr16/results.json).
-The [identification figure](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/Gr11_arc_identification_recovery.pdf)
+Evidence: successful full log (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/reduction.log`),
+run verification (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/verification.json`),
+product checks (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/recovery-v2/product-check.json`),
+Gr11 shift experiment (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/shift-probe-column10/results.json`),
+Gr16 shift experiment (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/shift-probe-gr16/results.json`).
+The identification figure (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/Gr11_arc_identification_recovery.pdf`)
 shows the same preprocessed lamp spectrum with the failed and recovered IDs.
 
 ### Remaining wavelength-accuracy limits
@@ -73,7 +73,7 @@ residuals are approximately −1.06 to −0.93 Å at 5577 Å and +0.94 to +1.03 
 at 6300/6364 Å. The pipeline already uses sky information for its global
 shift, so these are **internal residual checks**, not independent flexure
 certification. The simple fit is a diagnostic without a full uncertainty model.
-See [wavelength checks](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/wavelength-checks.json).
+See wavelength checks (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/wavelength-checks.json`).
 Review line blends, spatial consistency and broader wavelength residuals before
 scientific acceptance. No extra empirical correction was applied to hide these
 residuals. Manual graphical interaction and the colleague's exact environment
@@ -110,10 +110,10 @@ arc-only experiment described below.
   fails. The reproduced error therefore does not require the absence of that
   repair or the colleague's Python 3.7 environment.
 
-Evidence: [installed log](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/installed/reduction.log),
-[repository-baseline log](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/repo-baseline/reduction.log),
-[verified summary](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/summary.json),
-[baseline runner](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/repo_baseline_runner.py).
+Evidence: installed log (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/installed/reduction.log`),
+repository-baseline log (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/repo-baseline/reduction.log`),
+verified summary (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/summary.json`),
+baseline runner (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/repo_baseline_runner.py`).
 The baseline runner imports this checkout's `trunk/src/ntt`, disables DS9
 display and discards bplot graphics bytes; it does not change scientific
 calculations or header handling. Both runs use local Python 3.11 / IRAF 2.18.
@@ -121,7 +121,7 @@ All 104 original raw hashes were reverified after both runs. The 12 completed
 products are execution evidence, not wavelength/flux-validated deliveries;
 the failed standard and five later exposures did not complete this invocation.
 
-A bounded [section experiment](../../runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/section-probe/results.json)
+A bounded section experiment (local evidence `runs/2026-10-29/pyraf/full2d-reproduction-20261202T003251Z/section-probe/results.json`)
 replayed the *preprocessed* failed arc in a fresh IRAF session. Starting at
 column 420 retained six initial IDs, compared with four at column 10, but its
 initial RMS remained about 4.62 Å. The fresh column-10 replay also propagated
@@ -160,13 +160,13 @@ lines. Its coordinate conversion clips out-of-range intervals to the spectrum
 edge. Therefore this message alone is not evidence that fewer than three arc
 lines were marked.
 
-The controlled [probe](../../runs/development/legacy-spec-res-20261202/probe_stdout_only.py)
+The controlled probe (local evidence `runs/development/legacy-spec-res-20261202/probe_stdout_only.py`)
 uses real IRAF `bplot`, two synthetic emission lines, identical cursor windows,
 and the legacy stdout-width parsing. With a valid wavelength header, both
 widths are measured. With that header absent, it produces exactly two
 three-point messages, no widths, the empty-mean warnings and the same Astropy
-exception. See [result](../../runs/development/legacy-spec-res-20261202/stdout-only/result.json)
-and [log](../../runs/development/legacy-spec-res-20261202/probe-stdout-only.log).
+exception. See result (local evidence `runs/development/legacy-spec-res-20261202/stdout-only/result.json`)
+and log (local evidence `runs/development/legacy-spec-res-20261202/probe-stdout-only.log`).
 Graphics bytes were discarded; no diagnostic figure was exported.
 
 This establishes a reproducible failure mechanism, **not** that the colleague's
@@ -203,10 +203,10 @@ The baseline function was executed from its source with graphics output discarde
 its imported `ntt` helpers came from the local legacy environment, including its
 previous WCS-cache repair. This is not a byte-identical environment replay.
 
-Evidence: [initial results](../../runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/result.json),
-[tracing results](../../runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/trace-result.json),
-[probe source](../../runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/probe.py),
-[tracing source](../../runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/trace_probe.py).
+Evidence: initial results (local evidence `runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/result.json`),
+tracing results (local evidence `runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/trace-result.json`),
+probe source (local evidence `runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/probe.py`),
+tracing source (local evidence `runs/2026-10-29/pyraf/arc-identification-diagnostic-20261202/trace_probe.py`).
 Input SHA-256 values are recorded. Original raw files and archived references
 were unchanged. All new IRAF work is under `runs/2026-10-29/pyraf/`.
 
@@ -289,7 +289,7 @@ The supported [wavelength-recovery workflow](../guides/wavelength-recovery.md)
 now replaces the experimental runtime source-rewriting runner. The preserved
 `trunk/` engine and installed PESSTO checkout remain unchanged.
 
-- Final adapter run: [recovery manifest](../../runs/2026-10-29/pyraf/arc-recovery-20261202T010044.541374Z/recovery.json).
+- Final adapter run: recovery manifest (local evidence `runs/2026-10-29/pyraf/arc-recovery-20261202T010044.541374Z/recovery.json`).
   All 18 transformed products completed from 104 raw copies; finite positive
   `SPEC_RES`, finite data, exit 0. No changed raw inputs, baseline source or adapter
   source; no plot failures. Eighteen PDF/JPG arc-diagnostic pairs were written.
@@ -297,7 +297,7 @@ now replaces the experimental runtime source-rewriting runner. The preserved
   recovered 1 → 10 IDs. Both recovered setups retained sufficient line support in
   all 85 spatial sections. Default attempts remain in the diagnostic packets.
 - Real native rebuild of vma2 `EFOSC.2026-10-30T03:22:51.503.fits`:
-  [calibration record](../../runs/2026-10-29/efospec/native-arc-recovery-20261202T005900Z/calibration.json),
+  calibration record (local evidence `runs/2026-10-29/efospec/native-arc-recovery-20261202T005900Z/calibration.json`),
   17 IDs, fitted RMS 0.10975 pixel. New native plots use vacuum wavelengths.
   This is a successful native build, not evidence that native PypeIt previously
   suffered the IRAF failure.

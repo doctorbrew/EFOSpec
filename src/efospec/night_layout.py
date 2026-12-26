@@ -39,7 +39,21 @@ def resolve_night(project: Path, night: str) -> NightLayout:
     legacy = root/'efospec'
     if legacy.is_symlink():
         raise ValueError('Legacy root must not be a shortcut')
-    if legacy.is_dir():
+    # A flat publication owns just the latest-log shortcut under efospec/.
+    # Never mistake an actual historical reduction tree for that shortcut.
+    managed = False
+    if legacy.is_dir() and not (root/'QC').is_symlink():
+        for name in ('current', 'pending'):
+            path = safe_path(root, f'QC/metadata/{name}.json')
+            if path.is_file():
+                record = json.loads(path.read_text())
+                if 'index_sha256' in record or 'efospec/index.html' in record.get('new', {}):
+                    managed = True
+        if managed:
+            safe_path(legacy, 'index.html')
+            if any(p.name not in ('index.html','.DS_Store') for p in legacy.iterdir()):
+                raise ValueError('Mixed flat and legacy outputs')
+    if legacy.is_dir() and not managed:
         safe_path(legacy,'logs')
         safe_path(legacy,'nightly/current.json')
         if any((root/name).exists() for name in SCIENCE) or (

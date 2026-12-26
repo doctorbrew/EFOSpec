@@ -16,6 +16,7 @@ from .report_assets import report_names
 
 CURRENT = 'QC/metadata/current.json'
 PENDING = 'QC/metadata/pending.json'
+INDEX = 'efospec/index.html'
 CHANGES = 'history/CHANGELOG.md'
 
 
@@ -33,7 +34,14 @@ def night_writer(layout):
             raise ValueError('Another writer is active') from None
         if recover(layout) == 'blocked':
             raise ValueError('Inspect interrupted publication before proceeding')
-        yield work
+        # A detached reduction may outlive a killed supervisor. Keep the
+        # writer lease until its worker has also exited.
+        from .progress import writer_fd
+        token = writer_fd.set(lock.fileno())
+        try:
+            yield work
+        finally:
+            writer_fd.reset(token)
 
 
 def atomic(path, content):
@@ -65,6 +73,8 @@ def _validated(root, record):
     for key in ('snapshot', 'report'):
         if sha256(safe_path(root, record[key])) != record['report_sha256']:
             raise ValueError('Changed report')
+    if 'index_sha256' in record and sha256(safe_path(root, INDEX)) != record['index_sha256']:
+        raise ValueError('Changed nightly index')
     verify(record, {k:safe_path(root,k) for k in record['files']})
 
 
@@ -98,6 +108,12 @@ def recover(layout):
                     path.unlink()
                 if name in intent['old']:
                     os.replace(backup,path)
+            # A first publication or upgrade may have created only the
+            # compatibility directory before being interrupted.
+            if INDEX in intent['new'] and INDEX not in intent['old']:
+                directory = safe_path(root, INDEX).parent
+                if directory.is_dir() and not any(directory.iterdir()):
+                    directory.rmdir()
             if record:
                 _validated(root, record)
             if folder.exists():
@@ -136,9 +152,15 @@ def publish(layout, record, files, html):
     visible, archive = report_names(datetime.fromisoformat(record['generated_utc']),taken)
     checksum = hashlib.sha256(html).hexdigest()
     snapshot = folder/archive
+    index = (f'<!doctype html><meta charset="utf-8"><title>Nightly log {root.name}</title>'
+             f'<meta http-equiv="refresh" content="0;url=../{visible}">'
+             f'<a href="../{visible}">Open the {root.name} nightly log</a>').encode()
     record = dict(record, report=visible, report_sha256=checksum,
+                  index_sha256=hashlib.sha256(index).hexdigest(),
                   snapshot=str(snapshot.relative_to(root)))
     old = dict(parent.get('files',{}))
+    if 'index_sha256' in parent:
+        old[INDEX] = parent['index_sha256']
     if parent:
         old[parent['report']] = parent['report_sha256']
     changes = safe_path(root, CHANGES)
@@ -149,7 +171,7 @@ def publish(layout, record, files, html):
     log += (f"\n- [{record['generated_utc']}]({generation}/{archive}) · "
             f"{record.get('action','reduce')} · {targets} · {record.get('status','complete')} "
             f"{record.get('reason','')}\n")
-    new = {**record['files'], visible:checksum, CHANGES:hashlib.sha256(log.encode()).hexdigest()}
+    new = {**record['files'], visible:checksum, INDEX:record['index_sha256'], CHANGES:hashlib.sha256(log.encode()).hexdigest()}
     changed = {k:v for k,v in new.items() if old.get(k)!=v}
     removed = {k:v for k,v in old.items() if new.get(k)!=v}
     for key in changed:
@@ -175,7 +197,7 @@ def publish(layout, record, files, html):
         dst.parent.mkdir(parents=True, exist_ok=True)
         os.replace(safe_path(root,key), dst)
     for key in changed:
-        content = html if key == visible else log.encode() if key == CHANGES else files[key]
+        content = {visible:html, CHANGES:log.encode(), INDEX:index}.get(key,files.get(key))
         atomic(safe_path(root,key), content)
     _validated(root, record)
     atomic(current, encode(record))

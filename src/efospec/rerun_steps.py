@@ -54,9 +54,31 @@ def _first_response(current, frame):
     return chosen
 
 
+def _bound_response(current, run, response):
+    """Resolve the exact standard and response version recorded by this attempt."""
+    from .incremental import _check, _standard_hashes
+    raw = response['standard_raw']
+    candidates = [s for s in run.get('standards', []) if s['frame']['path'] == raw]
+    if not candidates:
+        source = current['artifacts'].get('extraction/'+Path(raw).name)
+        if not source:
+            raise ValueError('Selected standard unavailable')
+        manifest = Path(source['source'])/'run.json'
+        _check({str(manifest): source['run_sha256']})
+        candidates = [s for s in read(manifest).get('standards', []) if s['frame']['path'] == raw]
+    if len(candidates) != 1:
+        raise ValueError('Missing or ambiguous selected standard')
+    original = candidates[0]
+    saved = original['fit']['response']
+    if any(saved[k] != response[k] for k in ('path', 'sha256', 'standard_raw', 'standard_sha256')):
+        raise ValueError('Selected response changed')
+    _check(_standard_hashes(original))
+    return original
+
+
 def selection(plan, current):
     """Replay the original response, or select a verified first match after failure."""
-    from .incremental import _check, _standard_hashes
+    from .incremental import _check
     rows, responses, reapply = {}, {}, {}
     for job in plan['jobs']:
         if job.startswith('arc/'):
@@ -72,26 +94,28 @@ def selection(plan, current):
         raw = current['raw'][key]['path']
         _check({raw: current['raw'][key]['sha256']})
         rows[raw] = entry
-        result = next((r for r in run['results'] if r['raw']==raw), None)
-        if not result:
-            if current['outcomes']['extraction/'+key]['status'] in ('errors', 'failed'):
+        result = next((r for r in run.get('results', []) if r['raw']==raw), None)
+        if result is None:
+            if current['outcomes']['extraction/'+key]['status'] in ('errors', 'failed', 'review_counts'):
                 from .inventory import inspect_file
-                chosen = _first_response(current, inspect_file(Path(raw)))
-                if chosen is not None:
-                    responses[raw] = chosen
+                frame = inspect_file(Path(raw))
+                counts = next((r for r in run.get('review_counts', []) if r['raw'] == raw), {})
+                response = counts.get('selected_response')
+                if frame['role'] != 'science':
+                    continue
+                if response:
+                    from .daily_reduction import select_response
+                    original = _bound_response(current, run, response)
+                    responses[raw] = select_response(frame, [original])
+                else:
+                    chosen = _first_response(current, frame)
+                    if chosen is not None:
+                        responses[raw] = chosen
             continue
-        standard = result.get('sensitivity', {}).get('standard_raw')
+        response = result.get('sensitivity', {})
+        standard = response.get('standard_raw')
         if standard:
-            original = next((s for s in run.get('standards', []) if s['frame']['path']==standard), None)
-            if original is None:
-                source = current['artifacts']['extraction/'+Path(standard).name]
-                manifest = Path(source['source'])/'run.json'
-                _check({str(manifest): source['run_sha256']})
-                original = next(s for s in read(manifest)['standards'] if s['frame']['path']==standard)
-            if original['fit']['response']['sha256'] != result['sensitivity']['sha256']:
-                raise ValueError('Selected response changed')
-            _check(_standard_hashes(original))
-            responses[raw] = original
+            responses[raw] = _bound_response(current, run, response)
         if 'flux/'+key in plan['jobs'] and 'extraction/'+key not in plan['jobs']:
             if not standard:
                 raise ValueError('No verified same-night response')
@@ -104,8 +128,7 @@ def selection(plan, current):
                 refit=plan['calibration'] if plan['step']=='flux' else None)
 
 
-def execute_plan(plan, current, work):
-    from .night_records import collect
+def execute_plan(plan, current, work, *, on_revision=None):
     from .nightly import run_epoch
     from .nightly_host import run_host_review
     expected = plan_rerun(current, step=plan['step'], exposure=plan['exposure'],
@@ -131,8 +154,14 @@ def execute_plan(plan, current, work):
         options['jobs'] = plan['jobs']
         options['cached_ned'] = current.get('cached_ned', {})
         state = run_epoch(night, project_root=work, skip_lightcurves=True,
-                          flat_selection=options, worker=True)
+                          flat_selection=options, worker=True, on_revision=on_revision)
         revision = Path(state['output_dir'])
+    return collect_rerun(revision, plan, current, failures)
+
+
+def collect_rerun(revision, plan, current, failures):
+    """Apply the same review and dependency gates after an interrupted rerun."""
+    from .night_records import collect
     view, files = collect(revision, revision.name, saved=current) if plan['step']=='report' else collect(revision, revision.name)
     view['review'] = plan['review']
     view['optional_failures'] = failures

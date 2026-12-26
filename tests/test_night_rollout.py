@@ -35,7 +35,7 @@ def test_routing(fresh,monkeypatch,legacy):
     else:
         assert layout.mode=='flat'
         assert latest_log(layout).name.startswith('NightlyLog_')
-        assert not (root/'efospec').exists()
+        assert '../'+latest_log(layout).name in (root/'efospec/index.html').read_text()
         with pytest.raises(ValueError,match='flat'):
             cleanup_night(NIGHT,fresh,apply=True)
 
@@ -165,3 +165,186 @@ def test_pending_interrupted_attempt_blocks_new_attempt(fresh,monkeypatch):
     with pytest.raises(ValueError,match='Unfinished'):
         nightly.run_epoch(NIGHT,project_root=fresh)
     assert read(marker)==initial
+
+
+def test_typo_retries_and_preserves_existing_selection(fresh,monkeypatch):
+    from efospec.night_records import selected_night
+    worker(monkeypatch)
+    for existing in (False,True):
+        with pytest.raises(ValueError,match='no usable'):
+            nightly.run_epoch(NIGHT,project_root=fresh,stage='log',targets=['typo'])
+        layout=resolve_night(fresh,NIGHT)
+        if existing:
+            assert selected_night(layout)['generation']==first['generation']
+        else:
+            assert layout.mode=='new'
+            first=nightly.run_epoch(NIGHT,project_root=fresh)
+    assert nightly.run_epoch(NIGHT,project_root=fresh,stage='log')['status']=='prepared'
+
+
+def test_correct_inventory_and_restart(fresh):
+    nightly.run_epoch(NIGHT,project_root=fresh,stage='log')
+    write_raw(fresh/'data'/NIGHT,'extra.fits',**{'DATE-OBS':'2026-10-29T04:00:00','OBJECT':'SN2'})
+    with pytest.raises(ValueError,match='inputs changed'):
+        nightly.run_epoch(NIGHT,project_root=fresh,stage='reduce')
+    assert nightly.run_epoch(NIGHT,project_root=fresh,stage='log')['selected_exposures']==2
+
+
+@pytest.mark.parametrize('partial',[False,True])
+def test_refresh_displays_result(fresh,monkeypatch,partial):
+    worker(monkeypatch)
+    if partial:
+        monkeypatch.setattr(nightly,'_host_review',lambda *a: dict(status='partial',errors=['Missing acquisitions']))
+    state=nightly.run_epoch(NIGHT,project_root=fresh)
+    result=subprocess.run([sys.executable,'-m','efospec','night',NIGHT,'--stage','report',
+                           '--project-root',str(fresh)],capture_output=True,text=True)
+    view=result.stdout+result.stderr
+    assert result.returncode==int(partial),view
+    layout=resolve_night(fresh,NIGHT)
+    assert read(layout.current)['science_selection']==state['generation']
+    assert str(latest_log(layout)) in view and read(layout.current)['generation'] in view
+    assert ('Result: Partial' if partial else 'Result: Complete') in view
+    if partial:
+        assert 'Missing acquisitions' in view
+
+
+def test_recover_stale_log(fresh):
+    import os
+    from efospec.night_recovery import recover_night
+    from efospec.night_publish import atomic,encode,PENDING
+    state=nightly.run_epoch(NIGHT,project_root=fresh,stage='log')
+    root=Path(state['output_dir']).parent
+    pending=fresh/'runs'/NIGHT/PENDING
+    atomic(pending,encode(dict(night=NIGHT,stage='running',parent=None)))
+    (root/'.running').write_text(str(os.getpid()))
+    with pytest.raises(ValueError,match='active'):
+        recover_night(fresh,NIGHT)
+    (root/'.running').write_text('99999999')
+    plan=recover_night(fresh,NIGHT)
+    assert plan['action']=='abandon-preflight' and pending.exists()
+    with pytest.raises(ValueError,match='preview'):
+        recover_night(fresh,NIGHT,apply='stale')
+    recover_night(fresh,NIGHT,apply=plan['digest'])
+    assert not pending.exists() and not (root/'.running').exists()
+    assert Path(state['output_dir']).exists()
+    nightly.run_epoch(NIGHT,project_root=fresh,stage='log')
+
+
+def test_record_interruption_over_success(fresh,monkeypatch):
+    from efospec.night_recovery import recover_night
+    from efospec.night_records import selected_night
+    worker(monkeypatch)
+    nightly.run_epoch(NIGHT,project_root=fresh)
+    def interrupt(*args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(nightly,'_invoke',interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        nightly.run_epoch(NIGHT,project_root=fresh,rerun_all=True)
+    plan=recover_night(fresh,NIGHT)
+    assert plan['action']=='record-failure'
+    result=recover_night(fresh,NIGHT,apply=plan['digest'])
+    assert result['status']=='failed'
+    assert not selected_night(resolve_night(fresh,NIGHT))['deliverable']
+
+
+def test_resume_failed_publication(fresh,monkeypatch):
+    from efospec import night_workflow
+    from efospec.night_recovery import recover_night
+    worker(monkeypatch)
+    with monkeypatch.context() as m:
+        def full(*args):
+            raise OSError('disk full')
+        m.setattr(night_workflow,'publish',full)
+        with pytest.raises(OSError):
+            nightly.run_epoch(NIGHT,project_root=fresh)
+    plan=recover_night(fresh,NIGHT)
+    assert plan['action']=='publish'
+    result=recover_night(fresh,NIGHT,apply=plan['digest'])
+    assert latest_log(resolve_night(fresh,NIGHT))==Path(result['daily_log'])
+
+
+def test_initial_commit_interruption_can_be_republished(fresh,monkeypatch):
+    from efospec import night_publish
+    from efospec.night_recovery import recover_night
+    from efospec.night_records import selected_night
+    worker(monkeypatch)
+    current=fresh/'runs'/NIGHT/night_publish.CURRENT
+    replace=night_publish.os.replace
+    def interrupt(src,dst):
+        if dst==current:
+            raise OSError('stopped before commit')
+        return replace(src,dst)
+    with monkeypatch.context() as m:
+        m.setattr(night_publish.os,'replace',interrupt)
+        with pytest.raises(OSError):
+            nightly.run_epoch(NIGHT,project_root=fresh)
+    plan=recover_night(fresh,NIGHT)
+    assert plan['action']=='publish'
+    recover_night(fresh,NIGHT,apply=plan['digest'])
+    layout=resolve_night(fresh,NIGHT)
+    assert selected_night(layout)['status']=='complete'
+    assert 'manual_pessto.html' in latest_log(layout).read_text()
+    (layout.date_root/'efospec/index.html').write_text('external change')
+    with pytest.raises(ValueError,match='index'):
+        selected_night(layout)
+
+
+def test_resume_after_reduction_and_verify_pointer(fresh,monkeypatch):
+    from efospec.night_recovery import recover_night
+    from efospec.night_publish import atomic,encode
+    worker(monkeypatch)
+    nightly.run_epoch(NIGHT,stage='log',project_root=fresh)
+    result=nightly.run_epoch(NIGHT,stage='reduce',project_root=fresh)
+    plan=recover_night(fresh,NIGHT)
+    assert plan['action']=='resume-report'
+    pointer=Path(result['output_dir']).parent/'current.json'
+    original=pointer.read_bytes()
+    atomic(pointer,encode(dict(night=NIGHT,revision='wrong')))
+    with pytest.raises(ValueError,match='pointer changed'):
+        recover_night(fresh,NIGHT,apply=plan['digest'])
+    atomic(pointer,original)
+    assert '--stage report' in recover_night(fresh,NIGHT,apply=plan['digest'])['next']
+    assert nightly.run_epoch(NIGHT,stage='report',project_root=fresh)['status']=='complete'
+
+
+def test_reusing_all_spectra_preserves_partial_host_review(fresh,monkeypatch):
+    from efospec.night_publish import atomic,encode
+    worker(monkeypatch)
+    reason='No matching acquisition'
+    monkeypatch.setattr(nightly,'_host_review',lambda *a: dict(status='partial',errors=[reason]))
+    first=nightly.run_epoch(NIGHT,project_root=fresh,flux_calibration='archive')
+    def reuse(args,output,log):
+        assert args[0]=='reduce-rapid'
+        plan=read(output/'incremental-plan.json')
+        assert len(plan['reuse'])==1 and not plan['process']
+        atomic(output/'reduction/run.json',encode(dict(execution_status='complete',results=[],
+               errors=[],skipped=[],reused_exposures=plan['reuse'])))
+        return 0
+    monkeypatch.setattr(nightly,'_invoke',reuse)
+    monkeypatch.setattr(nightly,'_host_review',lambda *a: pytest.fail('must not launch host worker'))
+    again=nightly.run_epoch(NIGHT,project_root=fresh,flux_calibration='archive')
+    assert first['status']==again['status']=='partial'
+    assert again['stages']['report']['host_review']['errors']==[reason]
+    assert reason in Path(again['daily_log']).read_text()
+
+
+def test_interrupted_inventory_cannot_be_redirected_to_older_worker(fresh,monkeypatch):
+    from efospec.night_recovery import recover_night
+    from efospec.night_publish import atomic,encode
+    worker(monkeypatch)
+    first=nightly.run_epoch(NIGHT,project_root=fresh)
+    root=Path(first['output_dir']).parent
+    original=(root/'current.json').read_bytes()
+    def interrupt(*args):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(nightly,'_log',interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        nightly.run_epoch(NIGHT,project_root=fresh)
+    interrupted=read(root/'current.json')
+    atomic(root/'current.json',original)
+    with pytest.raises(ValueError,match='pointer changed'):
+        recover_night(fresh,NIGHT)
+    atomic(root/'current.json',encode(interrupted))
+    plan=recover_night(fresh,NIGHT)
+    recover_night(fresh,NIGHT,apply=plan['digest'])
+    assert read(root/'current.json')['revision']==Path(first['output_dir']).name

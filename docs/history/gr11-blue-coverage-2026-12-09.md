@@ -43,15 +43,15 @@ efospec coverage-review 2026-12-08 \
   --target SN2026akcg --wavelength-coverage detector-review
 ```
 
-- [7 December manifest](../../runs/2026-12-07/efospec/coverage/20261209T223429.950570Z/run.json):
+- 7 December manifest (local evidence `runs/2026-12-07/efospec/coverage/20261209T223429.950570Z/run.json`):
   `complete_review_only`, two standard transfers, no errors, protected inputs unchanged.
-- [8 December manifest](../../runs/2026-12-08/efospec/coverage/20261209T223622.521541Z/run.json):
+- 8 December manifest (local evidence `runs/2026-12-08/efospec/coverage/20261209T223622.521541Z/run.json`):
   `complete_review_only`, two standard transfers, no errors, protected inputs unchanged.
 - The selected-standard products are under each revision's
   `response-comparisons/EFOSC.2026-12-08T05:03:19.772/products/` and
   `response-comparisons/EFOSC.2026-12-09T07:10:25.037/products/`, respectively.
-- Selected-standard two-column ASCII: [7 December](../../runs/2026-12-07/efospec/coverage/20261209T223429.950570Z/response-comparisons/EFOSC.2026-12-08T05:03:19.772/products/tSN2026akcg_20261207_Gr11_Free_slit1.0_1_f.asci),
-  [8 December](../../runs/2026-12-08/efospec/coverage/20261209T223622.521541Z/response-comparisons/EFOSC.2026-12-09T07:10:25.037/products/tSN2026akcg_20261208_Gr11_Free_slit1.0_1_f.asci).
+- Selected-standard two-column ASCII: 7 December (local evidence `runs/2026-12-07/efospec/coverage/20261209T223429.950570Z/response-comparisons/EFOSC.2026-12-08T05:03:19.772/products/tSN2026akcg_20261207_Gr11_Free_slit1.0_1_f.asci`),
+  8 December (local evidence `runs/2026-12-08/efospec/coverage/20261209T223622.521541Z/response-comparisons/EFOSC.2026-12-09T07:10:25.037/products/tSN2026akcg_20261208_Gr11_Free_slit1.0_1_f.asci`).
   The FITS and quality ASCII are beside each primary ASCII.
 - Each revision contains PDF and 300 dpi JPG comparison plots under `plots/`.
   `FitBlueRecovery_SN2026akcg_DATE` compares the original selected standard;

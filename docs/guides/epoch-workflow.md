@@ -1,29 +1,63 @@
 # One observing epoch at a time
 
-Always name the observing date. One invocation processes one date only. For the next epoch, change the date; there is no automatic multi-night loop.
+Use one observing date at a time, from noon UTC up to the next noon. Start
+with the [installation and input checks](../../README.md#install-from-a-checkout).
+For hands-on extraction and calibration see the [cookbook](reduction-cookbook.md).
 
-For practical extraction, flux-calibration and report-refresh steps, use the
-[reduction cookbook](reduction-cookbook.md).
-
-The user-approved **2026-10-29** page is the final daily-log template for both October nights and future epochs. Keep its approved section structure and use the masthead **Nightly LOG - NTT/EFOSC2 (ePESSTO+)**. Calibration checks appear in AT, SN, then other-source order; failed or unvalidated checks are red. The optional `$webpage-spectralatlas` coding-agent skill is installed in the user's agent configuration, outside this repository. The pipeline does not require a skill installation to generate its report.
-
-Activate the existing EFOSpec Python environment and run from the EFOSpec checkout:
+From the checkout, run one of these equivalent commands.
 
 ```sh
-efospec night 2026-10-28
-# Equivalent checkout script:
-python scripts/reduce_epoch.py 2026-10-28
+efospec night 2024-11-14 --skip-lightcurves
+# Alternatively
+python scripts/reduce_epoch.py 2024-11-14 --skip-lightcurves
 ```
+
+For a staged run, use [01, 02 and 03](#separate-stages) instead. Check
+`observing-log.csv` in the revision printed by 01. Inspect object names and setups
+before 02. Finish with 03 after exit 0 or 1 from 02. A partial report can also
+return 1, for example when the acquisition checks have no matching images.
+An exit code of 2 requires investigation. Read the transcript before proceeding.
 
 ## New night folders
 
 - Run `efospec night DATE` for one night. The default retries missing or unsuccessful work. Use `--target OBJECT` to narrow the selection or `--rerun-all` to process every selected exposure again.
-- Open or copy `runs/DATE/NightlyLog_*.html`. The filename gives the UTC build time. The header also gives the reduction time. A partial run keeps its warnings and returns exit code 1. Check failed stages and logs on exit code 2.
+- Open `runs/DATE/NightlyLog_*.html`. New publications also maintain a relative link in `runs/DATE/efospec/index.html`. Keep that directory free of other files. Only the standalone log works independently. It can contain private data and downloads. The filename gives the UTC build time. The header also gives the reduction time. A partial run keeps its warnings and returns exit code 1. Check failed stages and logs on exit code 2.
 - Look in `extraction/` for spectrum, trace and profile plots and eligible spectra. Provisional and counts-only files stay in `QC/diagnostics/` with individual downloads in the report. An empty FITS selection can be expected when all spectra are provisional. Review [delivery requirements](wiserep-delivery.md) separately.
 - Use `wavelength_calib/` for arcs and sky checks, `flux_calib/` for responses, `host_search_2Dspec/` for host evidence and `acquisition_NEDCrossmatch/` for field and catalogue matches.
 - `QC/` also holds calibrations, PypeIt arrays, recipes, logs and metadata. Keep the private `runs/development/engine-DATE/` workspace. The native engine needs its original paths for replay and report updates.
 - Open `history/CHANGELOG.md` for earlier standalone logs. Each UTC folder includes an inventory. Superseded files move into the replacing generation's `superseded/` directory. Resolve saved inventory entries by checksum with `efospec.night_records.resolve_artifact`.
 - After separate log and reduce stages, finish with the report stage. While `QC/metadata/pending.json` exists the selection is unsettled. Keep interrupted work for review. Legacy cleanup refuses flat nights.
+
+### Recover an interrupted night
+
+Correct a rejected target or inventory, then restart with 01 or the full
+command. Evidence from a failed preflight stays in the private engine. If a
+stage is pending and its inputs are unchanged, continue with 02 after 01 or
+03 after 02. To inspect an interruption, stop the worker and run
+
+```sh
+efospec recover-night 2024-11-14
+```
+
+Read the date, revision, action and affected raw paths. If they match your
+intent, replace `DIGEST` with the exact returned digest.
+
+```sh
+efospec recover-night 2024-11-14 --apply DIGEST
+```
+
+- `abandon-preflight` releases an unstarted selection. Start again with 01.
+- `resume-report` prepares a completed reduction for 03. Run the printed command.
+- `publish` finishes the saved report. Check its status and warnings.
+- `record-failure` preserves an interrupted manifest and records the planned
+  attempts as failed. Expect exit 2. Inspect the new log, then retry the night.
+  This prevents an older success from replacing a newer failed attempt.
+
+Keep `pending.json`, the worker and its logs intact. A live worker, changed
+parent or inconsistent evidence blocks recovery. If publication stopped during
+a file swap, the writer first reconciles the journal against the saved hashes.
+If it reports no unfinished stage, inspect the current log before retrying.
+Historical reductions use [their own layout](#output-layout).
 
 ### Repeat one step
 
@@ -43,8 +77,9 @@ A report refresh uses saved data. For an isolated compatibility copy with
 with `layout = efospec.night_layout.resolve_night(project, night)` and a new
 directory under `runs/publication/`. No upload is performed.
 
-Existing dates with `efospec/` keep their original commands and paths.
-The dated examples below refer to those historical reductions.
+Historical dates with `efospec/nightly/current.json` use the original layout.
+Examples below containing that tree or `efospec/QC/` refer to historical dates.
+Never create those paths inside a new night.
 
 ### Daily spectrum collage
 
@@ -154,8 +189,11 @@ python scripts/reduce_epoch.py 2026-12-08 --rerun-all
   raw exposure identity and checksum, not target name. A late exposure of an
   already reduced target is still processed.
 - Successful FITS and ASCII products must have verified recorded checksums.
-  Missing, changed, count-only, provisional or failed results are retried;
-  a newer unsuccessful attempt prevents reuse of an older success.
+  A completed same-night detector-wide calculation can be reused after checks
+  on the raw inputs, setup, response, sky policy, images, spectra and quality
+  sidecar. It stays **provisional** and excluded from delivery. Missing,
+  counts-only, rescue and failed calculations require a retry. Damaged evidence
+  may block a run. A newer failure always takes precedence over an older success.
 - Matching saved same-night standard responses are reused only after checking
   their response, extinction, raw/calibration and saved-count dependencies.
   Missing or unusable standard responses are rebuilt. New standards still run.

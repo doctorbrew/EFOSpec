@@ -1,11 +1,11 @@
-<header><strong>ePESSTO+ / EFOSC2</strong><span>NTT reduction manual · updated 25 November 2026</span></header>
-<h1>Reduction Manual</h1>
-<p>Choose a workflow and follow its numbered steps. Replace example dates and filenames with your observing night and exposures.</p>
+<header><strong>ePESSTO+ / EFOSC2</strong><span>NTT reduction manual · updated 26 December 2026</span></header>
+<h1>NTT/EFOSC2 reduction manual</h1>
+<p>For the experimental native pipeline, go to <a href="#efospec">EFOSpec with PypeIt</a>. The two IRAF workflows use a separate environment. Replace example dates and filenames with your observing night and exposures.</p>
 <nav aria-label="Reduction workflows"><a href="#environments">Start here</a><a href="#fast">1 · IRAF fast</a><a href="#full">2 · IRAF full</a><a href="#efospec">3 · EFOSpec</a><a href="#delivery">4 · WISeREP delivery</a></nav>
 <div class="table"><table><thead><tr><th>Workflow</th><th>Input</th><th>Result</th></tr></thead><tbody><tr><td>IRAF fast</td><td>One raw science exposure; archived calibrations</td><td>Rapid extracted, wavelength- and flux-calibrated spectrum</td></tr><tr><td>IRAF full</td><td>Science, standards, bias, flats and arcs</td><td>2D reduction, extraction and standard-based calibration</td></tr><tr><td>EFOSpec</td><td>One dated raw-data directory and matching calibrations</td><td>PypeIt extraction, saved QA, desktop review and nightly log</td></tr></tbody></table></div>
 <section id="environments"><h2>Start here</h2>
 <h3>Activate the right environment</h3>
-<p>Activate once per new terminal or when switching pipelines—not for each spectrum or reduction stage.</p>
+<p>Activate the appropriate environment once in each new terminal. Install EFOSpec using <a href="#install-efospec">the checkout instructions</a> below.</p>
 <div class="table"><table><thead><tr><th>Workflow</th><th>Shell command</th></tr></thead><tbody>
 <tr><td>IRAF/PyRAF reduction and PESSTOWISE</td><td><code>conda activate pessto</code></td></tr>
 <tr><td>PypeIt, desktop review and EFOSpec delivery</td><td><code>conda activate efospec</code></td></tr>
@@ -13,10 +13,10 @@
 <ul><li><code>pessto</code> sets the IRAF path automatically. Do not also activate <code>.venv-pyraf</code> or export the path manually. If the old virtualenv is active, start a fresh terminal.</li>
 </ul>
 <h3>Put data in the right place</h3>
-<p>Store raw files in <code class="folder-path">data/DATE/</code> inside the EFOSpec project. On this Mac: <code class="folder-path"><span class="local-prefix">/Users/avinash/Work/Reduction/</span>EFOSpec/data/DATE/</code>. Replace the red path prefix with your local location and <code>DATE</code> with the observing night in <code>YYYY-MM-DD</code> format. Reduction folders under <code class="folder-path">runs/</code> are also inside EFOSpec.</p>
+<p>Run project commands from the EFOSpec checkout. Store raw FITS in <code>data/DATE/</code> for a single observing night. Use the UTC date of the start of the night, from noon inclusive to the next noon exclusive.</p>
 <ul><li><strong>Download or copy raw data into <code class="folder-path">data/DATE/</code>:</strong> science, standards, matching bias/flat/arc frames and acquisition images. Keep original filenames and raw files unchanged. IRAF preparation requires uncompressed <code>EFOSC*.fits</code>.</li>
-<li><strong>IRAF fast or full reductions:</strong> <code class="folder-path">EFOSpec/runs/DATE/pyraf/iraf-full-NN/</code></li>
-<li><strong>PypeIt reduction:</strong> <code class="folder-path">EFOSpec/runs/DATE/efospec/</code></li></ul>
+<li><strong>IRAF fast or full reductions:</strong> <code class="folder-path">runs/DATE/pyraf/iraf-full-NN/</code></li>
+<li><strong>PypeIt reduction:</strong> <code class="folder-path">runs/DATE/NightlyLog_*.html</code></li></ul>
 <details id="environment-troubleshooting"><summary>Startup checks and troubleshooting</summary>
 <p>After <code>conda activate pessto</code>, check:</p>
 <pre><code>command -v python
@@ -26,8 +26,7 @@ python -c 'import sys, platform, os; print(sys.executable); print(platform.machi
 python -m pip check
 PESSTOFASTSPEC --version
 PESSTOEFOSC1dSPEC -h</code></pre>
-<p>On this Mac: executables under <code>/Users/avinash/Softwares/miniconda3/envs/pessto/bin/</code>, architecture <code>arm64</code>, Python 3.11, PyRAF 2.2.4 and lowercase <code>iraf=/usr/local/lib/iraf/</code>. Intel Python 3.7 is obsolete.</p>
-<ul><li><strong>Conda unavailable:</strong> open a fresh terminal. If shell initialization is missing, run <code>source /Users/avinash/Softwares/miniconda3/etc/profile.d/conda.sh</code>, then activate.</li>
+<ul><li><strong>Conda unavailable</strong> — initialize the shell with your Conda installation, start a new terminal and activate the required environment.</li>
 <li><strong>Lowercase iraf missing:</strong> reactivate. If still missing, check <code>etc/conda/activate.d/pessto-iraf.sh</code> inside the environment. Uppercase <code>IRAF</code> is not equivalent; the matching deactivation hook restores the previous value.</li>
 <li><strong>PyRAF launch fails:</strong> compare with <code>conda run --no-capture-output -n pessto pyraf</code>. Inside PyRAF, load spectroscopy with:</li></ul>
 <pre><code>noao
@@ -35,7 +34,7 @@ imred
 specred</code></pre>
 <ul><li><strong>No graphics after batch work:</strong> after the batch finishes, run <code>unset PYRAF_NO_DISPLAY</code> and <code>unset MPLBACKEND</code> in the shell, then use the wrapper's <code>-i</code> option.</li>
 <li><strong>Still failing:</strong> save the command, working directory, full error and checks above. Do not overwrite a run or existing <code>mkiraf</code> configuration to retry.</li></ul>
-<p class="muted">Verified on this ARM Mac, 25 November 2026: PyRAF/package startup, Tk window creation, 11 regression tests and two full 2026-10-28 reductions. Source identity, absolute flux accuracy and physical cursor/DS9 operation remain separate checks; AT2026aeul's automatic aperture needs review.</p>
+<p class="muted">Historical checks on an ARM Mac on 25 November 2026 covered PyRAF/package startup, Tk window creation, 11 regression tests and two full 2026-10-28 reductions. Source identity, absolute flux accuracy and physical cursor/DS9 operation remain separate checks; AT2026aeul's automatic aperture needs review.</p>
 </details></section>
 <section id="fast"><h2>1 / IRAF — fast reduction</h2>
 <p>Use for an optical classification quick look. The pipeline uses archived calibration and does not perform the full bias/flat, fringing or telluric corrections.</p>
@@ -56,7 +55,7 @@ PESSTOFASTSPEC --version</code></pre><p>Resolve startup or graphics failures usi
 <ol class="steps">
 <li><strong>Activate IRAF.</strong><pre><code>conda activate pessto</code></pre><p>Skip if already active. Run the following commands in the terminal; the IRAF path is set automatically.</p></li>
 <li id="prepare-iraf"><strong>Prepare a new reduction attempt.</strong>
-<pre><code>python <span class="local-prefix">/Users/avinash/Work/Reduction/</span>EFOSpec/scripts/prepare_iraf.py 2024-11-14</code></pre>
+<pre><code>python scripts/prepare_iraf.py 2024-11-14</code></pre>
 <ul><li><strong>Input:</strong> uncompressed <code class="folder-path">data/2024-11-14/EFOSC*.fits</code>. Use your actual observing date.</li>
 <li><strong>Output:</strong> the next unused <code class="folder-path">runs/2024-11-14/pyraf/iraf-full-NN/</code>, containing raw copies and the list helper. Preparation does not start reduction.</li>
 <li><strong>Next:</strong> run the printed <code>cd</code> command.</li>
@@ -125,29 +124,59 @@ PESSTOEFOSC1dSPEC list2D -A</code></pre><p>These are alternative rerun commands,
 PESSTOEFOSC1dSPEC list2D -i -s sensitivity.list -a atmosphere.list</code></pre><p><code>-a</code> means arc selection in the 2D command, but atmospheric correction input in the 1D command.</p></li>
 <li><strong>Inspect and save the full reduction.</strong><ul><li>Check 1D/2D products, sky/telluric residuals, calibration edges and flux consistency where setups overlap.</li><li>Retain standards, response/atmosphere files, arc solutions, <code>database/</code>, logs and tarballs.</li><li>Confirm target identity and calibration quality; successful execution alone does not establish absolute flux accuracy.</li></ul></li>
 </ol><p class="muted">Sources: supplied pipeline manual, “EFOSC SPECTROSCOPY” and “Extraction and calibration”; local PESSTOEFOSC2dSPEC / PESSTOEFOSC1dSPEC scripts; <a href="https://iraf.readthedocs.io/en/latest/tasks/noao/onedspec/identify.html">IRAF identify</a> and <a href="https://iraf.readthedocs.io/en/doc-autoupdate/tasks/noao/imred/kpnocoude/sensfunc.html">sensfunc</a>.</p></section>
-<section id="efospec"><h2>3 / EFOSpec — PypeIt reduction</h2>
-<p>Use one observing date per invocation. The example below is <code>2024-11-14</code>; replace it everywhere with the required night. The observing night spans noon UTC to noon the next day.</p>
+<section id="efospec"><h2>3 / EFOSpec with PypeIt</h2>
+<p><strong>Experimental workflow for ePESSTO+ observers.</strong> Compare a familiar Gr13/Free night with your usual reduction. The native engine works without IRAF. Fresh reductions keep the usable detector range and produce provisional flux spectra by default. A successful extraction still needs identity, wavelength and flux review.</p>
+<p>For 2×2 binning the nightly pipeline accepts Gr11 and Gr13 with Free or GG495, and Gr16 with OG530, at 1.0″ or 1.5″. Gr18/Free requires 1.0″. Check Gr16 against an independent flux reference. Default processing does not correct slit losses, tellurics or second-order light.</p>
 <ol class="steps">
-<li><strong>Activate EFOSpec and check the commands.</strong><pre><code>conda activate efospec
-cd <span class="local-prefix">/Users/avinash/Work/Reduction/</span>EFOSpec
-efospec night -h
-efospec gui -h</code></pre><details><summary>Only if EFOSpec is not installed</summary><p>Install in <code>efospec</code>, never in <code>pessto</code>:</p><pre><code>python -m pip install -c constraints.txt -e '.[rapid,plots,desktop]'</code></pre></details></li>
-<li><strong>Prepare the raw night directory.</strong><ul><li>Copy existing science, standards and matching calibrations into <code class="folder-path">data/2024-11-14/</code>; retain acquisition images.</li><li>If downloading from ESO, inspect the selection first:</li></ul><pre><code>efospec download 2024-11-14 --with-calibrations --dry-run
-efospec download 2024-11-14 --with-calibrations</code></pre><p>Repeat the same command to check for late archive uploads: existing FITS files are verified and reused, and only missing files are downloaded. Add <code>--dry-run</code> to preview the archive/local difference. Proprietary data require authorized ESO access.</p></li>
-<li><strong>Make the observing log and check the inventory.</strong><pre><code>efospec night 2024-11-14 --stage log</code></pre><p>Check target names, times, exposure durations, grism/filter/slit and frame roles. Resolve missing calibrations and wrong-night science frames before reducing. The current default uses native raw calibration and same-night standards matched to the setup.</p></li>
-<li><strong>Run the reduction and report.</strong><pre><code>efospec night 2024-11-14 --stage reduce --flux-calibration same-night
-efospec night 2024-11-14 --stage report</code></pre><p>Alternatively, run all stages with one command instead of steps 3–4:</p><pre><code>python scripts/reduce_epoch.py 2024-11-14</code></pre><p>To process only a specific target, use its exact FITS OBJECT value:</p><pre><code>efospec night 2024-11-14 --target EXACT_OBJECT --flux-calibration same-night</code></pre><p>Matching standards remain part of the native calibration route. An explicit <code>--flux-calibration archive</code> selects archived-reference replay; it is a different calibration policy. Missing same-night responses do not silently fall back to archives.</p></li>
-<li><strong>Read the report and identify failures.</strong><pre><code># macOS: open the saved nightly log
-open runs/2024-11-14/efospec/index.html</code></pre><p>On Linux, open that file in your browser. Inspect spectra, 2D images, trace/background diagnostics and calibration checks. Exit code <code>0</code> means requested stages completed, <code>1</code> partial failure and <code>2</code> an input/operational error. Run the report stage after a partial reduction so the failures are visible.</p><figure class="single"><button type="button" aria-label="Enlarge EFOSpec PypeIt trace diagnostic"><img src="figures/FitManual_vma2_saved_traces.jpg" alt="Three saved PypeIt candidate traces across spectral pixels in the house plot style"></button><figcaption>Saved EFOSpec/PypeIt QA: standard vma2, Gr13/Free, exposure EFOSC.2026-10-30T03:07:16.495, observing night 2026-10-29, revision 20261110T171353Z-aa76fb. The three stored candidate traces are replotted directly from saved arrays with the canonical plot style; no fit was recomputed. Coordinates are local extraction-window pixels. These are candidate-stage traces; the final extraction can retrace the selected source. Centroid measurements and rejection flags from the older diagnostic are not reconstructed. Trace smoothness alone does not validate source identity. <a href="figures/FitManual_vma2_saved_traces.pdf" download>PDF</a> · <a href="figures/FitManual_vma2_saved_traces.jpg" download>300-dpi JPG</a>.</figcaption></figure></li>
-<li><strong>Review or change the extraction in the desktop application.</strong><pre><code>efospec gui runs/2024-11-14/efospec</code></pre><p>Select the exposure and inspect the spectrum, 2D image and spatial profiles. Confirm the intended source using the acquisition/finder evidence. Use <strong>Inspect / Pan / Zoom</strong> for navigation; edit the source selector and centre/FWHM/radius controls for geometry. Positions are zero-based raw detector pixels after binning; radius is the boxcar half-width.</p><p>For manual background selection, turn off automatic selection and drag bands on the spatial profile. Review both sides, exclude contaminating traces and save the polynomial degree. The normal bounded policy prefers 30 pixels per side, allows narrowing to 15 and widths up to 50; do not copy another exposure's bands.</p><p>Click <strong>Save recipe</strong>, then <strong>Extract new revision</strong>. Expand <strong>Revisions &amp; activity</strong>, open the completed revision and inspect its diagnostics. Invalid controls disable extraction. Failed-exposure Source review may produce count-level boxcar experiments; do not treat those as flux-calibrated science spectra.</p></li>
+<li id="install-efospec"><strong>Install in a separate environment.</strong> Use Git, Conda, gzip and LaTeX with dvipng, type1cm and cm-super. Keep the editable checkout in place.
+<pre><code>git clone --depth 1 --single-branch https://github.com/doctorbrew/EFOSpec.git
+cd EFOSpec
+git rev-parse --short HEAD
+conda env create -f environment.yml
+conda activate efospec
+python -m pip check
+efospec night --help
+latex --version
+dvipng --version
+kpsewhich type1cm.sty
+kpsewhich type1ec.sty</code></pre>
+<p>Both TeX lookups should print paths. If the environment name is taken, use <code>conda env create -n efospec-pilot -f environment.yml</code> and activate that name. Check <a href="https://github.com/doctorbrew/EFOSpec/blob/master/docs/guides/desktop.md">Qt libraries on Linux</a>. Allow tens of GB for raw files, processing and history.</p>
+<details><summary>Test with synthetic data</summary><p>In a separate test environment built from the same file, run</p>
+<pre><code>python -m pip install -c constraints.txt 'pytest&gt;=7,&lt;9'
+python -m pytest -q tests/test_native_end_to_end.py::test_full_raw_reduction_without_legacy_access</code></pre>
+<p>One test should pass. It generates three biases, three flats, an arc, a standard and a science exposure. It checks flux and replay in the paired engine. It does not create an observing-night report.</p></details></li>
+<li><strong>Choose one input route.</strong> Copy uncompressed raw spectra, a matching standard, biases, flats, arcs and acquisition images to <code>data/2024-11-14/</code>. Alternatively, use the ESO archive. Export <code>ESO_TOKEN</code> or both <code>ESO_USERNAME</code> and <code>ESO_PASSWORD</code> privately. Protected metadata requires a token. Only download authorized data. Add <code>--programme YOUR_PROGRAMME_ID</code> to both commands to restrict the default whole-night search. Inspect the preview first.
+<pre><code>efospec download 2024-11-14 --with-calibrations --dry-run
+efospec download 2024-11-14 --with-calibrations</code></pre>
+<p>A download manifest controls which files enter the inventory. Repeat to verify saved frames and retrieve missing files. Resolve incomplete downloads before reduction. Narrowing a query can retain previous downloads.</p></li>
+<li><strong>Reduce the night.</strong>
+<pre><code>efospec night 2024-11-14 --skip-lightcurves</code></pre>
+<p>The pipeline builds calibration frames, fits He–Ar arcs, masks cosmic rays, measures the sky and extracts optimal and boxcar spectra. It seeks a same-night standard matching grism, filter, slit, binning and readout. Acquisition matching uses Astrometry.net with local indexes and online catalogues. Standard references can also require the network. Omit <code>--skip-lightcurves</code> to try optional <a href="https://github.com/doctorbrew/EFOSpec/blob/master/docs/guides/lightcurves.md">ARGUS photometry</a>. The flag skips only ARGUS.</p>
+<details><summary>Run in three stages instead</summary><pre><code>python scripts/01_log_epoch.py 2024-11-14
+python scripts/02_reduce_epoch.py 2024-11-14
+python scripts/03_report_epoch.py 2024-11-14</code></pre>
+<p>Run separately. Inspect <code>observing-log.csv</code> in the revision printed by 01. Check times, setups, targets and standards. The published metadata copy appears after 03. Continue to 03 after exit 0 or 1 from 02.</p></details></li>
+<li><strong>Check the result and read the log.</strong> Exit 0 means the requested stages completed. Exit 1 means partial completion. Even 03 can return 1 and write a useful log, for example when acquisitions are missing. On exit 2 stop and inspect the transcript.
+<p>Open <code>runs/2024-11-14/NightlyLog_*.html</code> in a browser. The UTC filename marks the build time. Where available, <code>runs/2024-11-14/efospec/index.html</code> opens the latest report. Historical nights with <code>efospec/nightly/current.json</code> use that index directly. Do not mix the layouts.</p>
+<p>Use <strong>Jump to target</strong>. Compare the trace with the acquisition, the 2D spectrum before and after sky subtraction and both background bands. A nearby peak may belong to a host or neighbour. Check arc support, responses and residuals. The nightly optical check uses full-spectrum and regional sky agreement. The 6363 Å line is a separate diagnostic. Gr16 needs red sky checks for both science and standard.</p>
+<figure class="single"><button type="button" aria-label="Enlarge EFOSpec PypeIt trace diagnostic"><img src="figures/FitManual_vma2_saved_traces.jpg" alt="Three saved PypeIt candidate traces across spectral pixels in the house plot style"></button><figcaption>Saved EFOSpec/PypeIt QA: standard vma2, Gr13/Free, exposure EFOSC.2026-10-30T03:07:16.495, observing night 2026-10-29, revision 20261110T171353Z-aa76fb. The three stored candidate traces are replotted directly from saved arrays with the canonical plot style; no fit was recomputed. Coordinates are local extraction-window pixels. These are candidate-stage traces; the final extraction can retrace the selected source. Centroid measurements and rejection flags from the older diagnostic are not reconstructed. Trace smoothness alone does not validate source identity. <a href="figures/FitManual_vma2_saved_traces.pdf" download>PDF</a> · <a href="figures/FitManual_vma2_saved_traces.jpg" download>300-dpi JPG</a>.</figcaption></figure></li>
+<li><strong>Find spectra and quality flags.</strong> Look first in <code>QC/diagnostics/</code> for provisional FITS, ASCII, quality files and review counts. <code>extraction/</code> contains plots and eligible spectra. An all-provisional night can have an empty delivery list. Inspect <code>wavelength_calib/</code>, <code>flux_calib/</code>, <code>host_search_2Dspec/</code> and <code>acquisition_NEDCrossmatch/</code> for supporting evidence.
+<p>Check <code>VALID</code> and <code>CALIBRATION_FLAGS</code> together. Finite, valid bins can still be flagged. A passing sky measurement can coexist with <code>WAVEVAL=False</code> across the detector. Native counts use vacuum Å and exported flux uses topocentric air Å. Errors exclude response uncertainty, slit losses and resampling covariance.</p>
+<p>Keep <code>QC/metadata/current.json</code>, <code>history/</code> and <code>runs/development/engine-DATE/</code> intact. A standalone HTML log can exceed 1 GB and contain downloads, other targets, logs and local paths. Confirm release permission before sharing. A private delivery selection cannot protect a public report.</p></li>
+<li><strong>Review or change the extraction in the desktop application.</strong><pre><code>efospec gui runs/2024-11-14</code></pre><p>Select the exposure and inspect the spectrum, 2D image and spatial profiles. Confirm the intended source using the acquisition/finder evidence. Use <strong>Inspect / Pan / Zoom</strong> for navigation; edit the source selector and centre/FWHM/radius controls for geometry. Positions are zero-based raw detector pixels after binning; radius is the boxcar half-width.</p><p>For manual background selection, turn off automatic selection and drag bands on the spatial profile. Review both sides, exclude contaminating traces and save the polynomial degree. The normal bounded policy prefers 30 pixels per side, allows narrowing to 15 and widths up to 50; do not copy another exposure's bands.</p><p>Click <strong>Save recipe</strong>, then <strong>Extract new revision</strong>. Expand <strong>Revisions &amp; activity</strong>, open the completed revision and inspect its diagnostics. Invalid controls disable extraction. Failed-exposure Source review may produce count-level boxcar experiments; do not treat those as flux-calibrated science spectra.</p></li>
 <li><strong>Use a reviewed extraction in a new nightly revision, when needed.</strong><p>A GUI extraction does not automatically replace the nightly result. Prepare the exposure-bound reviewed-sources JSON using <code>src/efospec/reviewed_sources.py</code> and <code>docs/guides/epoch-workflow.md</code>: exact raw basename/hash and OBJECT, parent run and recipe paths, recipe hash, and operator identity/background evidence. Then run:</p><pre><code>efospec night 2024-11-14 --reviewed-sources /absolute/path/reviewed-sources.json</code></pre><p>This re-extracts using validated native geometry and creates a new workflow revision. Old archive-grid geometry cannot simply be promoted into the native route. Review the new result before accepting it.</p></li>
-<li><strong>Refresh a saved report or add an IRAF comparison.</strong><pre><code># Refresh the selected result without re-extracting
-python -m efospec.epoch_report 2024-11-14
-# Optional read-only comparison with matched legacy spectra
-efospec night 2024-11-14 --stage report --iraf-comparison</code></pre><p>The comparison looks recursively under the date's data directory for header-identified IRAF flux spectra and matches exposures using provenance and metadata. It does not normalize, shift or replace either spectrum. Inspect ambiguous or missing matches in the report.</p></li>
-<li><strong>Locate the saved products and finish the review.</strong><p><code class="folder-path">runs/DATE/efospec/nightly/current.json</code> selects the workflow revision. Use its saved product/QA paths. Retain native spec1d/spec2d files, recipes, calibrations and earlier revisions. The delivered <code>_f.fits</code> contains primary flux, alternate extraction, sky and statistical uncertainty with validity masks; read BANDID/EXTRPRI to identify the chosen extraction.</p><p>Native PypeIt wavelengths are vacuum; the legacy-compatible flux product is air/topocentric. Do not convert it twice. Review wavelength validation, response support and actual correction history. Experimental/provisional flags and limitations in absolute flux, slit losses, telluric correction or response uncertainty remain meaningful even when the report is complete.</p></li>
-</ol><p class="muted">Commands checked against the local CLI and scripts. Workflow references: <code>docs/guides/epoch-workflow.md</code>, <code>docs/guides/desktop.md</code>, <code>src/efospec/nightly.py</code>. The example plots illustrate inspection steps; their apertures and calibration choices are not reusable defaults.</p><details id="cleanup-night"><summary>Clean restart after a corrupt PypeIt reduction</summary>
-<p>From the EFOSpec project directory, stop pipeline jobs and close desktop reduction workers. Preview the date first; add <code>--apply</code> to archive its outputs:</p>
+<li><strong>Repeat only what you need.</strong> Inspect older native rescue products without replay if they lack the processed mask or variance. Start a fresh revision from raw data to restore those inputs. Use the following command to refresh a settled report from saved results.
+<pre><code>efospec night 2024-11-14 --stage report</code></pre>
+<p>For a new reduction, <code>--target OBJECT</code> restricts selection and <code>--rerun-all</code> forces recomputation. To request an IRAF comparison include <code>--iraf-comparison</code> on a new full run with matched legacy spectra. Verified detector-wide calculations can be reused by updated versions while remaining provisional. Earlier versions may reprocess them. Review affected exposures and the digest before applying a scoped rerun.</p>
+<pre><code>efospec rerun 2024-11-14 --step extraction --exposure RAW_BASENAME
+efospec rerun 2024-11-14 --step extraction --exposure RAW_BASENAME --apply DIGEST</code></pre></li>
+<li><strong>Recover a stopped run.</strong> Correct preflight errors and try again. Continue a valid log with 02 or a completed reduction with 03. If blocked, check <code>efospec --help</code> for <code>recover-night</code>. On older checkouts without that command, keep the pending record and seek maintainer help. Never remove the marker by hand.
+<pre><code>efospec recover-night 2024-11-14
+efospec recover-night 2024-11-14 --apply DIGEST</code></pre>
+<p>Inspect the first result before replacing <code>DIGEST</code>. Check the night, revision and raw paths. Abandoning a preflight allows a fresh log. Resuming a report prepares 03. Publishing finishes the saved selection. Recording an interrupted extraction as failed preserves evidence and returns exit 2. Inspect failures before retrying.</p></li>
+</ol>
+<details id="cleanup-night"><summary>Historical layout only — archive an old reduction</summary>
+<p>Cleanup refuses new flat nights. For a historical night, stop pipeline jobs and close desktop reduction workers. Preview the date first; add <code>--apply</code> to archive its outputs:</p>
 <pre><code># Show which PypeIt outputs would be moved, without changing any files.
 python scripts/cleanup_epoch.py 2024-11-14
 # Move all PypeIt outputs for this date into a recovery folder, preserving raw data and IRAF reductions.
@@ -160,7 +189,7 @@ python scripts/reduce_epoch.py 2024-11-14</code></pre>
 <li>To undo: stop workers, archive any replacement run, then move the saved <code>efospec/</code> folder back to its original path in <code>cleanup.json</code>. Restore before using saved manifests; their absolute paths are unchanged.</li></ul></details>
 </section>
 <section id="delivery"><h2>4 / Package EFOSpec products for WISeREP</h2>
-<p>Prepare one explicitly reviewed observing night. Keep public classification spectra and private follow-up spectra in separate packages, as specified in the PESSTO Handbook v1.39 (pp. 35–36). Choose the accepted flux products from the exact reduction revision.</p>
+<p>Prepare one explicitly reviewed observing night. Keep public classification spectra and private follow-up spectra in separate packages, as specified in the PESSTO Handbook v1.39 (pp. 35–36). Choose reviewed science exposures from noon UTC inclusive to the next noon exclusive. Exclude standards, counts, provisional spectra and failed checks. Keep raw inputs and selected worker revisions available. A detached FITS needs independent provenance review.</p>
 <h3>Before sending: calibrated spectra and one consistent identity</h3>
 <p><strong>The handbook already specifies these naming norms.</strong> PESSTO Handbook v1.39, pp. 35–36, asks for reduced <code>_f.fits</code>, the full SN/AT or survey designation, separate public/private tarballs, and notice to the upload team if a corrected TXT is outside the tarball. The pipeline draft recommends <code>PESSTOWISE listspectra -c listcandidates</code>. The missing local check was agreement between the TXT, FITS headers and filenames.</p>
 <ol><li><strong>Select calibrated products.</strong> Never send raw <code>EFOSC.*.fits</code>, extracted <code>_ex.fits</code> counts or native PypeIt spec1d/spec2d as the science upload. A name ending in <code>_f</code> alone does not prove calibration. Check wavelength in Å and flux in erg s⁻¹ cm⁻² Å⁻¹, the source/aperture, wavelength residuals and response coverage.</li>
@@ -175,23 +204,31 @@ python scripts/reduce_epoch.py 2024-11-14</code></pre>
 <p><strong>Legacy limitation / TODO:</strong> PESSTOWISE interactive name changes can still affect only the table; its coordinate-list correction can edit supplied FITS in place. Work on disposable delivery copies, reconcile header/name/table and review all products before packaging. A common immutable legacy identity adapter remains TODO. The new PypeIt correction is implemented in the CLI; old standalone HTML logs retain their old embedded exporter. Regenerate logs for current checks and use the CLI for name corrections.</p>
 <p class="muted">Checked 25 November 2026 against the supplied PDFs, code and <a href="https://www.wis-tns.org/node/20752">official TNS naming guidance</a>. WISeREP direct documentation returned HTTP 403; the tar contract remains the supplied, locally validated PESSTOWISE examples, not a newly verified server API.</p>
 <h3>From the nightly HTML log</h3>
-<ul><li>Open <strong>Science delivery</strong> below the observing log. Choose <strong>Public</strong>, <strong>Private</strong> or <strong>Do not export</strong> per target; check <strong>Object / Host</strong>. All eligible setups shown are included. Standards, count-only and failed products are excluded.</li>
-<li>Enter observer/reducer names and the UTC reduction date. Source and private associated groups default to <strong>ePESSTO+</strong>; edit if needed. Private selections require a future embargo end.</li>
+<ul><li>Open <strong>Science Products (for TNS uploads)</strong> below the observing log. Choose <strong>Public</strong>, <strong>Private</strong> or <strong>Do not export</strong> per target; check <strong>Object / Host</strong>. All eligible setups shown are included. Standards, count-only and failed products are excluded.</li>
+<li>Check the prefilled observer and reducer names for this night and enter the UTC reduction date. Source and private associated groups default to <strong>ePESSTO+</strong>; edit if needed. Private selections require a future embargo end.</li>
 <li>Confirm review, click <strong>Prepare public / private tarballs</strong>, and download each populated archive. Names/date enter the headers and table; science arrays are preserved and checksums recalculated.</li>
-<li>Use the CLI for name corrections, plots, calibrated 2D attachments or a saved audit record. The browser adds no attachments automatically.</li></ul>
-<p>Controls work offline and never upload. Reloading or clearing removes personal entries and restores group defaults. Private settings do not encrypt files or protect a public log; keep unpublished data local or access-controlled.</p>
+<li>The report allows reviewed AT/SN prefix changes. Use the CLI for other name corrections, plots, calibrated 2D attachments or a saved audit record. The browser adds no attachments automatically.</li></ul>
+<p>Controls work offline and never upload. Reloading or resetting restores the saved defaults. Check them again for each night. Private settings do not encrypt files or protect a public log; keep unpublished data local or access-controlled.</p>
 <details><summary>Source-group defaults</summary><p>The handbook identifies ePESSTO+ (p. 1), but specifies neither group-field values nor embargo duration. The spelling matches <a href="https://www.wiserep.org/object/28770">WISeREP EFOSC2 records</a>; no embargo date is assumed.</p></details>
-<h3>From the command line</h3>
-<p>For EFOSpec products, activate <code>efospec</code>. Legacy IRAF products use PESSTOWISE in <code>pessto</code>.</p>
-<pre><code>conda activate efospec
-cd <span class="local-prefix">/Users/avinash/Work/Reduction/</span>EFOSpec</code></pre>
-<ol><li><strong>Create the review manifest.</strong><pre><code>python scripts/package_wiserep.py init 2026-11-10 \
-  runs/2026-11-10/efospec/nightly/REVISION/reduction/products/SELECTED_f.fits \
-  --output runs/2026-11-10/efospec/delivery-review.json</code></pre><p>Add more explicit product paths before <code>--output</code> as needed. Initialization records hashes and leaves visibility unset and review flags false. Source group is prefilled with ePESSTO+; <code>private_defaults.associated_groups</code> supplies ePESSTO+ to private entries without their own group list. Public entries retain an empty group list.</p></li>
-<li><strong>Review each selected spectrum.</strong><ul><li>Complete observer/reducer names, reduction date, reviewer notes, source group and quality.</li><li>Verify identity, wavelength and flux; authorize only the selected hashed product.</li><li>Choose public/private. Private entries need explicit or default groups and a future proprietary end time.</li><li>Leave unknown classification/redshift null. List optional plot/2D attachments with their hashes.</li></ul></li>
-<li><strong>Build the packages.</strong><pre><code>python scripts/package_wiserep.py build \
-  runs/2026-11-10/efospec/delivery-review.json \
-  runs/2026-11-10/efospec/delivery/review-001</code></pre><p>The destination contains separate <code>pessto_YYYYMMDD_HH_MM_Rapid_upload_public.tgz</code> and <code>pessto_YYYYMMDD_HH_MM_Rapid_upload_private.tgz</code> for the populated classes. The timestamp is UTC packaging time. Each flat tarball contains the example-matched metadata header/defaults line, primary-only four-band FITS, tab-separated two-column ASCII and explicitly referenced attachments. Full masked FITS, error sidecars, JSON and checksums remain in the local audit folders. Original products are unchanged.</p></li>
-<li><strong>Inspect and ingest.</strong><p>ASCII wavelengths are air Angstrom, topocentric observed frame; flux is erg s⁻¹ cm⁻² Å⁻¹ with coefficient 1. Do not convert wavelengths twice. Run <code>python scripts/package_wiserep.py validate --strict runs/2026-11-10/efospec/delivery/review-001/*.tgz</code> and share the separate tarballs with the intended collaborators for their existing PESSTOWISE ingestion. The format is checked against the four supplied October examples, including the defaults line and filter-in-Grating column convention. Optional calibrated 2D images occupy Related-file2; native PypeIt spec2d is not relabelled as a calibrated 2df product. Archive access settings still need to be applied by the ingest team. Private tarballs are not encrypted. The script performs no upload.</p></li></ol>
+<h3>Prepare a PESSTO package from the command line</h3>
+<p>Use the EFOSpec environment from the project root. The PESSTO profile requires a calibrated 2D attachment for <strong>every</strong> spectrum. The browser exporter cannot assemble this profile. Use the reviewed CLI workflow. Check that your checkout supports flat-night products before proceeding. Never create an old delivery tree inside a new night.</p>
+<ol class="steps"><li><strong>Choose eligible products and a new staging folder.</strong> Replace the date, selected filename and example processing-run MJD. Keep original headers, files and checksums intact.
+<pre><code>python scripts/package_wiserep.py init 2026-12-08 \
+  runs/2026-12-08/extraction/SELECTED_f.fits \
+  --profile pessto --run-mjd 61383 \
+  --output runs/publication/2026-12-08/pessto-review.json</code></pre></li>
+<li><strong>Generate and inspect each calibrated 2D image.</strong>
+<pre><code>python scripts/package_wiserep.py make-2d \
+  runs/2026-12-08/extraction/SELECTED_f.fits \
+  runs/publication/2026-12-08/delivery/attachments-001/SELECTED_2df.fits</code></pre>
+<p>Check the wavelength grid, spatial window, flux scale and sky. A native electron-valued spec2d diagnostic cannot substitute for this file. Copy the provenance JSON’s <code>related_file</code> entry into that spectrum’s <code>related_files</code> list.</p></li>
+<li><strong>Review the manifest.</strong> Verify each identity, wavelength, flux and raw association. Complete observer, reducer, reduction date, reviewer, group and quality fields. Select public or private explicitly. For private spectra set approved groups and a future embargo end. Leave unknown classification and redshift null.</li>
+<li><strong>Build and validate.</strong>
+<pre><code>python scripts/package_wiserep.py build \
+  runs/publication/2026-12-08/pessto-review.json \
+  runs/publication/2026-12-08/delivery/pessto-001
+python scripts/package_wiserep.py validate --strict \
+  runs/publication/2026-12-08/delivery/pessto-001/*.tgz</code></pre>
+<p>Inspect each populated archive, its table, 1D and 2D files and access settings with a second reviewer. The tools work offline and perform no upload. Archive access still requires action by the ingest team.</p></li></ol>
 <p>See <code>docs/guides/wiserep-delivery.md</code> in the checkout for the complete manifest contract, header mapping and validation limits, or open the <a href="https://github.com/doctorbrew/EFOSpec/blob/master/docs/guides/wiserep-delivery.md">delivery guide on GitHub</a>. Legacy IRAF products still use <code>PESSTOWISE</code>; the new exporter requires EFOSpec four-band flux products with validity masks.</p></section>
 <footer><p>Sources: the two supplied PESSTO PDFs, the EFOSpec checkout and <a href="https://www.wiserep.org/content/wiserep-getting-started">WISeREP documentation</a>. Original manuals and scientific products remain unchanged. This page opens offline; click a plot to enlarge, then Close or Escape to return.</p></footer>

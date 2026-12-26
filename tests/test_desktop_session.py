@@ -114,3 +114,52 @@ def test_historical_report_uses_original_reductions_and_rechecks_products(tmp_pa
     product.write_bytes(b'changed')
     with pytest.raises(ValueError,match='unverified'):
         session.check_generation()
+
+
+@pytest.mark.parametrize('reverse',[False,True])
+def test_backup_flux_and_parent_review_keep_separate_origins_and_metadata(tmp_path,reverse):
+    from argparse import Namespace
+    from types import SimpleNamespace
+    from efospec.inventory import sha256
+    from efospec.retained_reductions import save_report_products
+    from efospec.typing_metadata import command, save as save_metadata, skeleton
+    root=tmp_path/'2026-12-03'/'efospec'
+    revision=root/'nightly'/'current'
+    parent=revision/'reduction'
+    backup=revision/'QC'/'backup'
+    save(root/'nightly/current.json',dict(night=root.parent.name,revision=revision.name))
+    save(revision/'night.json',dict(night=root.parent.name))
+    raw=tmp_path/'SN.fits'
+    raw.write_bytes(b'raw')
+    frame=dict(path=str(raw),sha256=sha256(raw))
+    save(revision/'observing-log.json',dict(frames=[frame]))
+    groups=[]
+    for run in (parent,backup):
+        product=run/'products'/('SN_f.fits' if run==backup else 'SN_counts.fits')
+        product.parent.mkdir(parents=True)
+        for file in (product,product.with_suffix('.asci')):
+            file.write_bytes(run.name.encode())
+        row=dict(raw=str(raw),raw_sha256=frame['sha256'],product=str(product),role='science',object='SN')
+        manifest=dict(night=root.parent.name,input_dir=str(root.parent),errors=[],results=[])
+        if run==parent:
+            manifest.update(review_counts=[row],errors=[dict(path=str(raw),object='SN')])
+        else:
+            manifest['results'].append(row)
+        save(run/'run.json',manifest)
+        groups.append((run,manifest))
+    save_report_products(SimpleNamespace(root=root),revision,groups[::-1] if reverse else groups)
+    session=resolve_session(root)
+    assert session.source_run(raw)==backup and session.review_run(raw)==parent
+    assert len(session.manifest['review_counts'])==len(session.manifest['errors'])==1
+    doc=skeleton(backup)
+    doc['spectra'][0]['host_name']='Galaxy'
+    save_metadata(backup,doc,'Observer')
+    view=command(Namespace(path=root,action='show'))
+    assert len(view['spectra'])==1
+    assert view['spectra'][0]['host_name']=='Galaxy'
+    assert view['spectra'][0]['reduction_manifest_path']==str(backup/'run.json')
+    from efospec.__main__ import main
+    assert main(['typing-metadata','edit',str(root),'--reviewer','Observer',
+                 '--spectrum','SN_f.asci','--set','host_name=Reviewed galaxy'])==0
+    assert command(Namespace(path=root,action='show'))['spectra'][0]['host_name']=='Reviewed galaxy'
+    assert not (parent/'typing-metadata.json').exists()

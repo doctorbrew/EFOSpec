@@ -398,7 +398,9 @@ class BackgroundEditor(QtWidgets.QWidget):
     def load_completed_spectrum(self,output,manifest,record, *, just_extracted=False):
         product=Path(record['product'])
         if not product.is_absolute():product=Path(output)/product
-        try:spectrum=self.final_view.load_product(product)
+        from .desktop_spectrum import wavelength_summary, flux_summary
+        sky = record.get('sky_flexure')
+        try:spectrum=self.final_view.load_product(product, sky=sky)
         except (OSError,ValueError,KeyError) as exc:
             self.message.setText('Cannot display final spectrum: '+str(exc));return False
         self.final_product=product
@@ -406,8 +408,8 @@ class BackgroundEditor(QtWidgets.QWidget):
         try:self.result_inputs=deepcopy(self.recipe()) if just_extracted else None
         except (ValueError,KeyError,TypeError):self.result_inputs=None
         h=spectrum['header']
-        self.wave_status.setText('Wavelength solution: complete — '+('checks passed.' if h.get('WAVEVAL',False) else 'quality checks failed; wavelengths are provisional.'))
-        self.flux_status.setText('Flux calibration: applied — '+('with wavelength warnings.' if not h.get('WAVEVAL',False) else 'spectrum ready.'))
+        self.wave_status.setText('Wavelength solution: '+wavelength_summary(h, sky))
+        self.flux_status.setText('Flux calibration: applied — '+flux_summary(h))
         self.message.setText('Saved spectrum: '+str(product)+'\n'+self.final_view.status.text())
         self.record_log('Saved spectrum calibration measurements:\n'+json.dumps(dict(
             product=str(product),wavelength=record.get('sky_flexure',{}),

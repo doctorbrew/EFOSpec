@@ -17,7 +17,7 @@ records the earlier debugging state.
 The full reruns now use native raw calibrations and **same-night 2026 standard
 responses**. The 28 October report (historical file unavailable: `../../runs/2026-10-28/index.html`) contains four
 science flux spectra, six standard flux spectra and two additional optical
-review-count spectra. The [29 October report](../../runs/2026-10-29/index.html)
+review-count spectra. The 29 October report (local evidence `runs/2026-10-29/index.html`)
 contains all six Free-filter science flux spectra and six standard flux spectra.
 All seven filtered-standard and five Gr16 exposures also extract into separate
 counts products. Original raw files, accepted revisions and archived reports

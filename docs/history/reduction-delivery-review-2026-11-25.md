@@ -31,7 +31,7 @@ uncommitted changes, rather than a branch diff.
   PESSTOWISE on disposable copies for legacy delivery, or implement an explicit
   legacy adapter with its own uncertainty and wavelength validation.
 - **Scientific acceptance remains separate from execution.** The retained
-  [PyRAF validation](../../../pessto/docs/pyraf-validation.md) reports suspect
+  PyRAF validation (separate checkout, `../pessto/docs/pyraf-validation.md`) reports suspect
   automatic apertures, wavelength-dependent Gr11 residuals and invalid Gr11
   uncertainties. The environment repair does not resolve those findings.
   PypeIt's archive bridge explicitly uses archived IRAF calibration products;

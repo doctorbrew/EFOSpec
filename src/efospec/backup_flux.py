@@ -102,6 +102,7 @@ def apply_backup(parent, standard_run, raw, output, *, night):
     from pypeit.core.wave import vactoair
     from pypeit.specobjs import SpecObjs
     from .native_calibrations import load_calibrations, validate_associations
+    from .extraction import saved_processed_planes
     from .products import PreparedExposure, export_spectrum
     from .run_record import snapshot_sources
     parent = Path(parent).resolve(); standard_run = Path(standard_run).resolve()
@@ -193,7 +194,8 @@ def apply_backup(parent, standard_run, raw, output, *, night):
         sky = counts['sky_flexure']
         context = PreparedExposure(frame, output, objects[0].DETECTOR, arrays['data'], arrays['waveair'],
             counts['raw_spatial_origin']-99, counts['raw_spectral_origin'], 548.-99,
-            hint_info, arc, Path(response['path']), sky['shift_angstrom'], sky, calibration)
+            hint_info, arc, Path(response['path']), sky['shift_angstrom'], sky, calibration,
+            saved_processed_planes(arrays))
         basename = Path(counts['product']).name.removesuffix('_counts.fits')
         result = export_spectrum(context, engine, 'primary', output, basename)
         if result['valid_flux_fraction'] <= 0:raise ValueError('No supported flux samples')

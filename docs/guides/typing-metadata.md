@@ -4,6 +4,12 @@ EFOSpec edits annotations separately from reduction and classification. The
 selected reduction's `typing-metadata.json` follows Spectypus's
 `efospec-typing-metadata/1` contract. Saved metadata does not change a completed fit.
 
+Run `efospec typing-metadata show runs/2024-11-14` to see the selected
+science spectra. A selection spanning multiple reductions returns
+`efospec-typing-selection/1` with the originating manifest for each spectrum.
+For edits select a unique `--spectrum`. Open the original reduction for a full
+document edit or an evidence import.
+
 ## TNS discovery dates in classification reports
 
 Spectypus `night` and `run` fetch discovery metadata by default when
@@ -48,9 +54,11 @@ reviewed measurement records keep their original science-file bindings until
 resaved as chosen fit inputs. Optional uncertainty, frame and method remain
 under **Measurement details**; no frame conversion is inferred.
 
-If the browser cannot save to a folder, it downloads the JSON. Replace
-`runs/YYYY-MM-DD/efospec/spectypus-selection.json` with the downloaded file before
-the next run. Downloads alone are not applied. For older reports, **Load saved
+If the browser cannot save to a folder, it downloads the JSON. Use the matching folder containing
+`spectypus-selection-context.json`. For a new night this is normally
+`runs/development/engine-DATE/runs/DATE/efospec/`. Historical nights use
+`runs/DATE/efospec/`. Check the context and preserve the previous selection
+before replacing `spectypus-selection.json` there. Downloads alone are not applied. For older reports, **Load saved
 choices** reads the current JSON first. Direct folder saves reject stale edits
 and keep prior snapshots under `spectypus-selection-revisions/`; manual download
 replacement requires selecting the current file yourself.

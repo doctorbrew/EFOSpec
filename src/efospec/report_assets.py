@@ -171,6 +171,9 @@ def compact_existing_report(night, *, project_root='.'):
     from datetime import date,datetime,timezone
     from shutil import copy2
     if date.fromisoformat(night).isoformat()!=night:raise ValueError('invalid observing night')
+    from .night_layout import resolve_night
+    if resolve_night(project_root, night).mode != 'legacy':
+        raise ValueError('Only historical logs can be compacted. Keep the published standalone report intact.')
     root=efospec_root(project_root, night);path=root/'index.html'
     html=path.read_text()
     if 'data-report-assets="local"' in html:raise ValueError('report is already compact')

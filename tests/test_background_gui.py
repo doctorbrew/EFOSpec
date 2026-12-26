@@ -209,7 +209,8 @@ def test_completed_flux_opens_final_view_without_hiding_warning_or_invalid_mask(
     assert editor.final_product==product
     assert 'wavelength unvalidated' in editor.final_view.status.text()
     assert '0.668' in editor.final_view.status.text()
-    assert 'quality checks failed' in editor.wave_status.text()
+    assert 'sky evidence unavailable' in editor.wave_status.text()
+    assert 'failed' not in editor.wave_status.text()
     assert 'applied' in editor.flux_status.text()
     line=editor.final_view.figure.axes[0].lines[0]
     np.testing.assert_array_equal(line.get_xdata(),[4000,4005,4010,4015,4020])
@@ -290,3 +291,23 @@ def test_selections_update_both_panels_without_fitting(editor,monkeypatch):
     w.clear_bands()
     assert not any(getattr(p,'_efospec_background',False) for ax in (image_ax,profile_ax) for p in ax.patches)
     assert len(w.selectors)==2
+
+
+def test_flagged_valid_intervals_do_not_hide_flux_or_imply_failed_sky(editor,tmp_path):
+    from astropy.io import fits
+    product=flux_product(tmp_path/'detector.fits')
+    with fits.open(product,mode='update') as hdus:
+        hdus[0].header.update(COVPOL='detector-review', FLXVALID=False)
+        flags=np.zeros((4,5),np.uint16)
+        flags[0]=[4,4,1,0,8]
+        hdus.append(fits.ImageHDU(flags,name='CALIBRATION_FLAGS'))
+    record=dict(product=str(product),sky_flexure=dict(held_out_6363_pass=True))
+    assert editor.load_completed_spectrum(tmp_path,{},record)
+    assert 'sky check passed' in editor.wave_status.text()
+    assert 'detector coverage' in editor.wave_status.text()
+    assert 'flux unvalidated' in editor.flux_status.text()
+    assert '3 valid bins flagged' in editor.final_view.status.text()
+    ax=editor.final_view.figure.axes[0]
+    assert len(ax.patches)==2
+    np.testing.assert_array_equal(ax.lines[0].get_ydata(),[1,2,np.nan,4,5])
+    np.testing.assert_array_equal(editor.final_view.spectrum['flagged'],[True,True,False,False,True])

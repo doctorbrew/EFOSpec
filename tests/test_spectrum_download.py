@@ -6,6 +6,8 @@ import shutil
 import subprocess
 import zipfile
 
+from astropy.io import fits
+import numpy as np
 import pytest
 from efospec.epoch_report import EpochPage
 from efospec.spectrum_download import collect_downloads, digest, render_spectrum_download, safe_name
@@ -61,12 +63,24 @@ def test_changed_2d_rejected(saved):
     with pytest.raises(ValueError, match='checksum changed'): collect_downloads(*saved)
 
 
-def test_acquisition_name_and_coverage_flags(saved):
+@pytest.mark.parametrize('bad_sidecar', [None, 'wavelength', 'flags'])
+def test_acquisition_name_and_coverage_flags(saved, bad_sidecar):
     page, revision, groups, cards = saved
     result = groups[0][1]['results'][0]
-    quality = Path(result['product']).with_suffix('.quality.asci')
+    product = Path(result['product'])
+    old = link(product.name, product.read_bytes())
+    h = fits.Header(dict(CRVAL1=4000., CDELT1=4.))
+    fits.HDUList([fits.PrimaryHDU(np.ones((4, 1, 1)), h),
+        fits.ImageHDU(np.full((4, 1), 4), name='CALIBRATION_FLAGS')]).writeto(product, overwrite=True)
+    cards = cards.replace(old, link(product.name, product.read_bytes()))
+    quality = product.with_suffix('.quality.asci')
     quality.write_bytes(b'# flags\n4000 4 4 4 4\n')
     result['calibration_coverage'] = {'quality_ascii': str(quality)}
+    if bad_sidecar:
+        quality.write_text('4001 4 4 4 4' if bad_sidecar == 'wavelength' else '4000 4 4 4 8')
+        with pytest.raises(ValueError, match='Quality sidecar differs'):
+            collect_downloads(page, revision, groups, cards)
+        return
     cards += ('<article><h3>AT2026a / Acquisition catalogues</h3>' +
               link('FitQC_AT2026a_catalogues.jpg', b'acquisition') + '</article>')
     target = collect_downloads(page, revision, groups, cards)['targets'][0]

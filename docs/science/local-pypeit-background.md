@@ -3,7 +3,7 @@
 New nightly reductions and the desktop editor use bounded, two-sided PypeIt
 backgrounds. The confirmed unit is spatial detector pixels: prefer 30 pixels
 per side, narrowing to 15 when crowded. GUI widths can be set from 15 to 50.
-The default spatial model is quadratic; degrees 1–3 are selectable. Existing
+The nightly fit selects a spatial degree automatically. Manual fits offer degrees 1–3. Existing
 `automatic` recipes retain the old algorithm through explicit legacy replay.
 New automatic recipes use `bounded`; anchored recipes use `pypeit_local`.
 
@@ -18,10 +18,10 @@ New automatic recipes use `bounded`; anchored recipes use `pypeit_local`.
   establish that it is a galaxy. Compare residuals before accepting an order.
 - Nightly reductions choose the width and spatial degree automatically; see
   [automatic selection](#automatic-width-and-degree-selection).
-- The actual fit uses PypeIt 1.14.0 `bspline_profile`: spectral B-splines times
-  `degree+1` spatial Legendre terms, followed by PypeIt optimal extraction with
-  `no_local_sky=True`. This mode is distinct from the existing NumPy polynomial
-  boxcar experiment.
+- The bounded fit uses PypeIt 3.0.0 `iterative_bspline_fit` with spectral
+  B-splines (spacing 1.0) and `degree+1` spatial Legendre terms. EFOSpec
+  supplies this sky model to extraction with `no_local_sky=True` to prevent
+  a second local fit. The NumPy polynomial boxcar experiment is separate.
 - No silent constant-order fallback or positive log-sky prefit. The latter's
   constant spatial model can reject a real gradient. Non-convergence stops the
   trial and records the requested degree and PypeIt exit code.

@@ -129,7 +129,8 @@ def export_counts(prepared, directory, *, wavelength_coverage='arc-bracket'):
     np.savez_compressed(image, data=prepared['data'], sky=arrays[0], object_model=arrays[1],
         ivar=arrays[2], mask=arrays[3].mask, waveair=prepared['waveair'],
         trace=spectrum.TRACE_SPAT, raw_x_origin=prepared['xlo'], raw_y_origin=prepared['ylo'],
-        **engine['selection'])
+        **engine['selection'],
+        **{'processed_'+k:v for k,v in (prepared.get('processed') or {}).items()})
     files = [native, table, ascii_path, Path(two_d), image]
     if prepared.get('cosmic_evidence'):
         mask=Path(prepared['cosmic_evidence']['mask_file'])

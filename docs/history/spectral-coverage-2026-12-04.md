@@ -18,15 +18,15 @@ sigma by about 11%; the wide coverage and standard disagreement remain.
 
 The science exposure is `EFOSC.2026-12-04T05:36:13.910.fits`, 2000.039 s.
 The original reduction is
-[`20261204T082800Z-4e24b6`](../../runs/2026-12-03/efospec/nightly/20261204T082800Z-4e24b6/reduction/run.json).
+`20261204T082800Z-4e24b6` (local evidence `runs/2026-12-03/efospec/nightly/20261204T082800Z-4e24b6/reduction/run.json`).
 All ranges below are finite primary flux-bin centers in observed **air**
 wavelength, on a 4 Angstrom grid. They are not detector-edge boundaries.
 
 | Product | Finite coverage (Angstrom) | Interpretation |
 | --- | --- | --- |
 | Original saved spectrum | 4016–7364 | Saved grid 3884–7372; 35 edge NaNs |
-| [Response-only review](../../runs/2026-12-03/efospec/coverage/20261204-response-review-01/run.json) | 3888–7368 | Retains shifted science and standard arc brackets; 33 response-extrapolated bins |
-| [Detector-range review](../../runs/2026-12-03/efospec/coverage/20261204-detector-review-03/run.json) | 3364–7476 | 3 response-extrapolated bins, 157 science-wavelength and 158 standard-wavelength extrapolation flags |
+| Response-only review (local evidence `runs/2026-12-03/efospec/coverage/20261204-response-review-01/run.json`) | 3888–7368 | Retains shifted science and standard arc brackets; 33 response-extrapolated bins |
+| Detector-range review (local evidence `runs/2026-12-03/efospec/coverage/20261204-detector-review-03/run.json`) | 3364–7476 | 3 response-extrapolated bins, 157 science-wavelength and 158 standard-wavelength extrapolation flags |
 
 Both reviews used fractional response bounds of 0.05 on each side and generated
 two independently calibrated science products, one per standard. Counts in the
@@ -103,13 +103,13 @@ reduction, backup-flux and revision suites. Tests include recovery of a known
 synthetic photon spectrum, unchanged strict replay, internal response gaps,
 bounded extrapolation, invalid-pixel preservation, shifted brackets, conservative
 flag resampling and FITS/ASCII correspondence.
-The [test log](../../runs/development/AT2026akcg-coverage-20261204/final-tests.log)
+The test log (local evidence `runs/development/AT2026akcg-coverage-20261204/final-tests.log`)
 records the run. This is not a claim that the entire repository suite passed.
 
-- Detector review: [science comparison PDF](../../runs/2026-12-03/efospec/coverage/20261204-detector-review-03/plots-checked/FitCoverageSpectrum_AT2026akcg_air.pdf)
-  and [standard-transfer PDF](../../runs/2026-12-03/efospec/coverage/20261204-detector-review-03/plots-checked/FitCoverageTransfer_AT2026akcg_air.pdf).
-- Response-only review: [science comparison PDF](../../runs/2026-12-03/efospec/coverage/20261204-response-review-01/plots-checked/FitCoverageSpectrum_AT2026akcg_air.pdf)
-  and [standard-transfer PDF](../../runs/2026-12-03/efospec/coverage/20261204-response-review-01/plots-checked/FitCoverageTransfer_AT2026akcg_air.pdf).
+- Detector review: science comparison PDF (local evidence `runs/2026-12-03/efospec/coverage/20261204-detector-review-03/plots-checked/FitCoverageSpectrum_AT2026akcg_air.pdf`)
+  and standard-transfer PDF (local evidence `runs/2026-12-03/efospec/coverage/20261204-detector-review-03/plots-checked/FitCoverageTransfer_AT2026akcg_air.pdf`).
+- Response-only review: science comparison PDF (local evidence `runs/2026-12-03/efospec/coverage/20261204-response-review-01/plots-checked/FitCoverageSpectrum_AT2026akcg_air.pdf`)
+  and standard-transfer PDF (local evidence `runs/2026-12-03/efospec/coverage/20261204-response-review-01/plots-checked/FitCoverageTransfer_AT2026akcg_air.pdf`).
 - Each run manifest links both standards' FITS, primary ASCII, quality ASCII,
   extracted counts, response files, holdouts and transfer arrays. PDF figures
   have 300-dpi JPG companions; all use the canonical LaTeX plot style.

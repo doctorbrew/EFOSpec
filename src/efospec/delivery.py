@@ -11,6 +11,7 @@ import numpy as np
 from astropy.io import fits
 from astropy import units as u
 from astropy.time import Time
+from .delivery_source import check_destination, check_night, delivery_source
 from .delivery_identity import reviewed_name, apply_identity
 
 
@@ -30,6 +31,8 @@ def inspect_product(source, *, object_name=None):
             raise ValueError('Expected EFOSpec four-band FITS with VALID masks')
         if h.get('FILETYPE') != 22208 or h.get('WAVEMED') != 'air' or h.get('SPECSYS') != 'TOPOCENT':
             raise ValueError('Unsupported product or wavelength convention')
+        if str(h.get('ESO DPR TYPE', 'OBJECT')).strip().upper() != 'OBJECT':
+            raise ValueError('Only science exposures are eligible for delivery')
         if h.get('EPSTATUS') == 'PROVISIONAL' or h.get('QUALITY') == 'Provisional' or h.get('WAVEVAL') is False or h.get('FLXVALID') is False:
             raise ValueError('Provisional or failed calibration is not release ready')
         for key in ('DATE-OBS','MJD-OBS','EXPTIME','RA','DEC','OBJECT','INSTRUME','GRISM','FILTER','SLIT','BUNIT','CRVAL1','CRPIX1','CDELT1'):
@@ -72,29 +75,20 @@ def inspect_product(source, *, object_name=None):
 
 def delivery_generation(source):
     """Gate flat products at draft time and again before committing any package."""
-    from .night_layout import resolve_night
-    from .night_records import selected_night
-    from .paths import dated_root
-    try:
-        root = dated_root(source)
-    except ValueError:
-        return None
-    if (root/'QC').is_symlink() or not (root/'QC/metadata').exists():
-        return None
-    current = selected_night(resolve_night(root.parents[1],root.name))
-    key = str(source.relative_to(root))
-    if not any(key in current['artifacts'][job]['files'] for job in current['deliverable']):
-        raise ValueError('Spectrum is not eligible for delivery')
-    return current.get('science_selection',current['generation'])
+    return delivery_source(source).selection
 
 
-def check_generation(source,row):
-    if delivery_generation(source) != row.get('science_selection'):
+def check_generation(source, row):
+    saved = delivery_source(source)
+    if saved.selection != row.get('science_selection'):
         raise ValueError('Reviewed science selection changed')
+    if saved.selection and row.get('raw_sha256') and row['raw_sha256'] != saved.raw['sha256']:
+        raise ValueError('Reviewed raw differs from selected exposure')
 
 
 def prepare(manifest, destination):
     manifest, destination = Path(manifest).resolve(), Path(destination).resolve()
+    check_destination(destination)
     if destination.exists():
         raise ValueError('Destination exists; use a new delivery revision')
     config = json.loads(manifest.read_text())
@@ -135,6 +129,8 @@ def prepare(manifest, destination):
             raise ValueError('Duplicate spectrum, including across access classes')
         seen.add(source)
         copied, wave, flux, sigma, good, metadata = inspect_product(source, object_name=row['object'])
+        if 'observing_night' in config:
+            check_night(metadata['DATE-OBS'], config['observing_night'])
         if digest(source) != row['sha256']:
             raise ValueError('Source changed while packaging')
         name = reviewed_name(row, copied[0].header)

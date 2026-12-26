@@ -224,3 +224,15 @@ raise SystemExit(1)
     assert b'\r' not in log and b'0/2' not in log
     assert b'2/2' in log and b'Unavailable' in log
     assert b'; command [' in log and b'Exit 1' in log
+
+
+def test_nested_project_keeps_transcript_out_of_previous_night(tmp_path):
+    night = '2026-12-07'
+    previous = tmp_path/'runs'/night/'efospec'
+    previous.mkdir(parents=True)
+    project = tmp_path/'runs/development/example'
+    folder = project/'runs'/night
+    folder.mkdir(parents=True)
+    assert supervised([sys.executable,'-c','pass'], ['gui',str(folder)]) == 0
+    assert len(list((project/'runs/development/logs').glob('*.log'))) == 1
+    assert not list(previous.iterdir())

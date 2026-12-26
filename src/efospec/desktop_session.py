@@ -15,6 +15,11 @@ class DesktopSession:
     generation: str | None = None
     origins: dict | None = None
     snapshot: str | None = None
+    review_origins: dict | None = None
+
+    def review_run(self, raw):
+        """Review packets and failed attempts belong to their own parent reduction."""
+        return (self.review_origins or {}).get(Path(raw).name, self.source_run(raw))
 
     def source_run(self,raw):
         return (self.origins or {}).get(Path(raw).name,self.run)
@@ -123,16 +128,20 @@ def _report_session(session, revision):
     root = revision.parents[1]
     page = SimpleNamespace(root=root, read=lambda path: json.loads(path.read_text()))
     manifest = dict(session.manifest, **{key: [] for key in GROUPS})
-    origins, reviews = {}, []
+    origins, review_origins, reviews = {}, {}, []
+    parts = []
     frames = {f['path']: f for f in page.read(revision/'observing-log.json')['frames']}
     for folder, group, checks in saved_groups(page, revision, session.manifest):
-        part = resolve_session(folder)
+        parts.append(resolve_session(folder))
         for key in GROUPS:
             for row in group[key]:
                 raw = raw_key(row)
                 name = Path(raw).name
-                if origins.setdefault(name, folder) != folder:
-                    raise ValueError(f'Conflicting report entries for {name}')
+                # An adopted flux backup can coexist with its parent's counts and
+                # error. Only one origin per raw is safe within either workflow.
+                mapping = origins if key == 'results' else review_origins
+                if mapping.setdefault(name, folder) != folder:
+                    raise ValueError(f'Conflicting {key} report entries for {name}')
                 if key in ('results', 'review_counts'):
                     expected = frames.get(raw, {}).get('sha256')
                     if not expected or row.get('raw_sha256', expected) != expected or sha256(Path(raw)) != expected:
@@ -142,6 +151,12 @@ def _report_session(session, revision):
                         if sha256(path) != checks.get(str(path)):
                             raise ValueError(f'Changed or unverified report product: {path.name}')
                 manifest[key].append(row)
-        reviews.extend(p for p in part.reviews if origins.get(page.read(p)['raw_name']) == folder)
-    return replace(session, manifest=manifest, origins=origins, reviews=tuple(reviews),
+    # Prefer the displayed flux result regardless of report group order.
+    origins = {**review_origins, **origins}
+    for part in parts:
+        for packet in part.reviews:
+            name = page.read(packet)['raw_name']
+            if review_origins.get(name, origins.get(name)) == part.run:
+                reviews.append(packet)
+    return replace(session, manifest=manifest, origins=origins, review_origins=review_origins, reviews=tuple(reviews),
                    snapshot=sha256(revision/'report-products.json'))

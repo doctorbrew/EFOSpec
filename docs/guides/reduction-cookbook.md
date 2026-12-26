@@ -4,6 +4,12 @@ Run from the checkout in the dedicated EFOSpec environment. Process one observin
 date at a time. The examples use **2026-11-25** and **AT2026afvu**. An exposure
 after midnight can belong to the preceding observing night.
 
+For a new date open `runs/DATE/NightlyLog_*.html`. Start in
+`QC/diagnostics/` for provisional products. Commands below using
+`efospec/nightly/`, `efospec/rescue/` or `efospec/coverage/` are examples for
+historical layouts only. For new nights use the [scoped rerun](epoch-workflow.md#repeat-one-step)
+or the desktop workflow. Keep the worker tree and dated products intact.
+
 ## Choose the next step
 
 | What you have | What to do next |
@@ -181,11 +187,11 @@ wavelength solution. Do not relabel it `Final` merely because flux units exist.
 After changing a selected product or saved diagnostic, rebuild presentation only:
 
 ```sh
-python -m efospec.epoch_report 2026-11-25
+efospec night 2026-11-25 --stage report
 ```
 
-- Open `runs/2026-11-25/efospec/index.html`. For a new in-app link, use the
-  returned `viewer_path`, `NightlyLog-YYYY-MM-DDTHH-MM-SS.ffffffZ.html`, to avoid an old cached page.
+- Open the printed report path. New nights keep immutable timestamped copies
+  under `history/`. Historical nights use `runs/2026-11-25/efospec/index.html`.
 - Every new report includes unchanged earlier same-night FITS/ASCII products,
   spectrum/trace/profile plots and original warnings. They appear in the main
   log, not just the Reduction Archive. This is a standing workflow rule.

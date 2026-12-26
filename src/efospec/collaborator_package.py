@@ -3,7 +3,7 @@
 Unlike WISeREP ingestion, this permits provisional spectra and retains all saved
 bands and flags. Checks establish file consistency, not scientific validation.
 """
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 import io
 import json
 from pathlib import Path
@@ -14,7 +14,8 @@ from astropy import units as u
 from astropy.io import fits
 import numpy as np
 
-from .spectrum_download import digest, safe_name, sharing_name
+from .delivery_source import check_night
+from .spectrum_download import check_quality_sidecar, digest, safe_name, sharing_name
 
 
 def _spectrum(product, payloads, target, night):
@@ -30,12 +31,7 @@ def _spectrum(product, payloads, target, night):
         h, data = hdus[0].header, hdus[0].data
         if h.get('OBJECT') != target:
             raise ValueError('FITS OBJECT differs from selected target: '+product.name)
-        observed = datetime.fromisoformat(h['DATE-OBS'].replace('Z', '+00:00'))
-        if observed.tzinfo is None:
-            observed = observed.replace(tzinfo=timezone.utc)
-        start = datetime.combine(night, datetime.min.time(), timezone.utc) + timedelta(hours=12)
-        if not start <= observed < start + timedelta(days=1):
-            raise ValueError('FITS exposure is outside the selected observing night')
+        check_night(h['DATE-OBS'], night.isoformat())
         if not u.Unit(h.get('BUNIT', '')).is_equivalent(u.erg/u.s/u.cm**2/u.AA):
             raise ValueError('Expected flux density, not count-level data')
         if data is None or data.ndim != 3 or data.shape[:2] != (4, 1):
@@ -57,13 +53,7 @@ def _spectrum(product, payloads, target, night):
         if (has_flags or declared_flags) and quality_name not in payloads:
             raise ValueError('Missing coverage quality sidecar: '+quality_name)
         if quality_name in payloads:
-            q = np.loadtxt(io.BytesIO(payloads[quality_name]), ndmin=2)
-            if not has_flags or q.shape != (len(wave), 5):
-                raise ValueError('Quality sidecar has no matching FITS flags')
-            flags = np.asarray(hdus['CALIBRATION_FLAGS'].data)
-            if (not np.allclose(q[:, 0], wave, rtol=1e-7, atol=0) or
-                    flags.shape != (4, len(wave)) or not np.array_equal(q[:, 1:].T, flags)):
-                raise ValueError('Quality sidecar differs from FITS flags')
+            check_quality_sidecar(io.BytesIO(payloads[product.name]), payloads[quality_name])
         return dict(product=product.name, object=target, date_obs=h['DATE-OBS'],
                     status=h.get('EPSTATUS', 'not recorded'),
                     flux_validated=h.get('FLXVALID'), wavelength_validated=h.get('WAVEVAL'))

@@ -58,6 +58,7 @@ def rectify_counts(data, variance, wave, good, grid):
 
 def fit_exposure(exposure, recipe):
     """Fit the observed window; source identity and profile widths are operator inputs."""
+    exposure.require_replay_inputs(joint=True)
     recipe=validate_joint_recipe(recipe,exposure.window,exposure.hashes)
     context=exposure.context;data=context.data;wave=context.waveair
     if context.processed:
@@ -106,6 +107,7 @@ def reextract_joint(run, product, recipe, output, reference_root=None, *, render
     from .revisions import Exposure
     from .products import export_spectrum
     exposure=Exposure(run,product,reference_root)
+    exposure.require_replay_inputs(joint=True)
     recipe=validate_joint_recipe(recipe,exposure.window,exposure.hashes)
     output=Path(output).resolve();output.mkdir(parents=True,exist_ok=False)
     for sub in ('products','native','qa','QA/PNGs'):(output/sub).mkdir(parents=True)

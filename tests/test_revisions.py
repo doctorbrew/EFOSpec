@@ -170,3 +170,22 @@ def test_changed_raw_and_unknown_exposure_are_rejected(saved_exposure):
         hdus[0].header['OBJECT'] = 'changed'
     with pytest.raises(ValueError, match='raw'):
         Exposure(run,'test_f.fits',reference)
+
+
+def test_detached_backup_requires_verified_products_and_cannot_replay(saved_exposure):
+    from efospec.revisions import Exposure
+    run,reference,_=saved_exposure
+    manifest=json.loads((run/'run.json').read_text())
+    row=manifest['results'][0]
+    row['calibration']=dict(raw_inputs={},flux_policy='provisional_offnight_standard')
+    row['product_sha256']={row[key]:sha256(Path(row[key])) for key in ('product','native_spec1d')}
+    (run/'run.json').write_text(json.dumps(manifest))
+    Path(row['sensitivity']['path']).unlink()
+    with pytest.raises(FileNotFoundError):
+        Exposure(run,'test_f.fits',reference)
+    view=Exposure(run,'test_f.fits',reference,inspect_backup=True)
+    with pytest.raises(ValueError,match='off-night standard response is missing'):
+        view.require_replay_inputs()
+    Path(row['product']).write_bytes(b'tampered')
+    with pytest.raises(ValueError,match='unverified backup'):
+        Exposure(run,'test_f.fits',reference,inspect_backup=True)

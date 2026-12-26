@@ -5,6 +5,71 @@ Keep this experimental step opt-in while its validation is developed. The code
 and `efospec telluric` command remain available; science copies require
 `--apply-science`, and report attachment separately requires `--attach-to-report`.
 
+## Trial on a new night
+
+After 03, work from the checkout with one completed native reduction. In the
+example below, replace the date with the observing night. Check that the selected
+`run.json` contains the target in `results` and at least two usable exposures
+of standards in `standards` for the same setup. One exposure can supply a fit,
+but cannot test transfer to itself.
+
+```sh
+night=2024-11-14
+run="runs/$night/QC/metadata/run.json"
+```
+
+On an incremental run, the current manifest may only list reused exposures.
+To find the original reduction of each selected raw frame, run this read-only
+lookup on the settled night.
+
+```sh
+python - "$night" <<'PY'
+from pathlib import Path
+import sys
+from efospec.night_layout import resolve_night
+from efospec.night_records import selected_night
+
+record = selected_night(resolve_night(Path.cwd(), sys.argv[1]))
+for raw in sorted(record["raw"]):
+    entry = record["artifacts"]["extraction/" + raw]
+    print(record["targets"][raw], raw, Path(entry["source"]) / "run.json")
+PY
+```
+
+For a retained exposure, set `run` to the printed path for that target.
+Use a single native manifest with both the target and the required standard
+observations. Leave the spectrum uncorrected if those inputs are unavailable.
+Keep the raw files and original worker tree in place.
+
+```sh
+# Fit standards and test transfer. No science files are corrected.
+efospec telluric "$night" --run "$run" \
+  --config configs/telluric_efosc.par \
+  --output "runs/development/telluric-$night-01"
+```
+
+Review `fits`, `fit_errors` and `transfers` in the new trial's `run.json`.
+Inspect the residuals for each band. If the evidence supports a transfer, request
+science copies in a **new** directory.
+
+```sh
+efospec telluric "$night" --run "$run" \
+  --config configs/telluric_efosc.par \
+  --output "runs/development/telluric-$night-02" --apply-science
+```
+
+Check `products` and `skipped`. Exit 0 can accompany zero corrected spectra.
+Compare the original and the corrected copy. Review the transmission and
+`APPLIED` mask in the `TELLURIC` extension. Corrected `.asci` exports have
+five columns (air Å, flux density, total sigma, validity and correction applied).
+The ordinary nightly `_f.asci` contains only wavelength and primary flux density.
+
+These trials are separate from the published night. Leave `--attach-to-report`
+off for this layout. The report attachment and removal examples below refer to
+the historical dated reduction tree.
+
+## Historical report selection
+
 To return an already attached report to its original spectra:
 
 ```sh
@@ -23,9 +88,8 @@ Those checks do not establish the absolute flux scale or correct slit losses.
 Switching telluric correction off leaves atmospheric absorption in the original
 spectrum and does not change the separate flux-calibration limitations.
 
-New processing outputs belong in `runs/DATE/efospec/`; IRAF attempts belong in
-`runs/DATE/pyraf/`. Concrete historical paths below are retained evidence,
-not relocated products. See [current output layout](../guides/epoch-workflow.md#output-layout).
+See [new night folders](../guides/epoch-workflow.md#new-night-folders)
+for the current layout. The IRAF/PyRAF workflow uses `runs/DATE/pyraf/`.
 
 Implemented as `efospec telluric`: PypeIt 3.0.0 atmospheric PCA, fitted on native
 samples with a physical stellar reference, separate-exposure transfer tests,
@@ -36,10 +100,10 @@ downloads. The original reduction remains the default scientific product.
 ## Configuration and method
 
 [The EFOSC configuration](../../configs/telluric_efosc.par) uses PypeIt's actual
-`teltype = pca` and `resln_guess = 500.` keys. The attached ALFOSC file's `method`
-and `resln` keys are rejected by the installed version. Resolving power means
+`teltype = pca` and `resln_guess = 500.` keys. This standard-star workflow requires
+`objmodel = star` and rejects unsupported keys such as `method` and `resln`. Resolving power means
 lambda/FWHM: a 10 Angstrom FWHM at 7600 Angstrom corresponds to R about 760,
-not R=10. Do not copy an ALFOSC instrumental resolution into EFOSC calibration.
+not R=10. Use the resolving power appropriate to the EFOSC2 setup.
 
 - Model: `TellPCA_3000_26000_R10000.fits`, SHA256
   `10d56a6cf5774a352507a69c5cae9a11f158866e47e962ed682bb6e39e2901df`.
@@ -158,7 +222,7 @@ checks, or additional independent transfers can close that gap. Simply
 allowing extrapolation cannot. No new slit-loss or second-order correction is
 included. No accepted nightly spectrum, pointer or legacy data was changed.
 
-## Run and verify
+## Historical reduction commands and verification
 
 Use the EFOSpec/PypeIt 3.0.0 environment; one named observing date per invocation.
 Outputs must be fresh directories. The run's night must match the requested date.
@@ -186,8 +250,8 @@ python -m efospec telluric 2026-10-28 \
   --review-extrapolation --attach-to-report
 ```
 
-The concrete `20261110T170405Z-b97078` revision is this night's selected run;
-use the actual dated selection for another invocation. No multi-night loop is implied.
+The `20261110T170405Z-b97078` revision records a historical selection.
+For a new reduction use [the current trial instructions](#trial-on-a-new-night).
 
 ## Critical review and paired delivery
 

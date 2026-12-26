@@ -95,6 +95,25 @@ def validated_candidate_packet(selection, found, evidence):
                 candidate_evidence_json=np.array(json.dumps(evidence))), keep
 
 
+def saved_processed_planes(arrays):
+    """Only original input arrays can reproduce native extraction, never the fitted sky outputs."""
+    return {key.removeprefix('processed_'): value for key, value in arrays.items()
+            if key.startswith('processed_')} or None
+
+
+def validate_processed_planes(processed, data):
+    if not processed:
+        raise ValueError('missing processed variance and bad-pixel input planes')
+    required = {'ivar', 'rn2img', 'base_var', 'img_scale', 'bad_pixels'}
+    if set(processed) != required or any(np.shape(processed[k]) != data.shape for k in required):
+        raise ValueError('processed variance and mask planes must match the image')
+    if any(np.any(~np.isfinite(processed[k])) or np.any(processed[k] < 0)
+           for k in required - {'bad_pixels'}):
+        raise ValueError('processed variance planes must be finite and nonnegative')
+    if processed['bad_pixels'].dtype.kind != 'b':
+        raise ValueError('processed bad-pixel mask must be boolean')
+
+
 @native_qa_context()
 def extract_spectra(data, waveair, detector, *, exposure_time, read_noise,
                     output, basename, target_position=None, manual=None, sky_input_mask=None, processed=None,
@@ -154,12 +173,7 @@ def extract_spectra(data, waveair, detector, *, exposure_time, read_noise,
                          detector=detector, exptime=exposure_time, noise_floor=0., shot_noise=True,
                          bpm=~np.isfinite(data))
     else:
-        required = {'ivar', 'rn2img', 'base_var', 'img_scale', 'bad_pixels'}
-        if set(processed) != required or any(np.shape(processed[k]) != data.shape for k in required):
-            raise ValueError('processed variance and mask planes must match the image')
-        if any(np.any(~np.isfinite(processed[k])) or np.any(processed[k] < 0)
-               for k in required - {'bad_pixels'}):
-            raise ValueError('processed variance planes must be finite and nonnegative')
+        validate_processed_planes(processed, data)
         sci = PypeItImage(data, ivar=processed['ivar'], rn2img=processed['rn2img'],
                          base_var=processed['base_var'], img_scale=processed['img_scale'],
                          bpm=processed['bad_pixels'], detector=detector, exptime=exposure_time,

@@ -44,7 +44,8 @@ def test_reextracted_standard_must_replace_its_original_response():
     assert response_for_replay('a',scope,[]) is original
 
 
-def test_failed_science_rerun_uses_only_current_matching_standard(tmp_path, monkeypatch):
+@pytest.mark.parametrize('outcome', ['errors', 'review_counts'])
+def test_failed_science_rerun_uses_only_current_matching_standard(tmp_path, monkeypatch, outcome):
     import json
     from efospec.inventory import sha256
     from efospec.rerun_steps import selection
@@ -67,7 +68,7 @@ def test_failed_science_rerun_uses_only_current_matching_standard(tmp_path, monk
     entry = dict(source=str(tmp_path), run_sha256=sha256(manifest), setup=setup)
     current = dict(raw={'s':standard, 't':target}, dependencies={'response/s':['extraction/s']},
                    artifacts={'extraction/s':dict(entry), 'extraction/t':entry},
-                   outcomes={'extraction/s':dict(status='results'), 'extraction/t':dict(status='errors')})
+                   outcomes={'extraction/s':dict(status='results'), 'extraction/t':dict(status=outcome)})
     plan = dict(affected=['t'], jobs=['extraction/t'], step='extraction')
     assert selection(plan, current)['responses'] == {target['path']:saved}
     current['outcomes']['extraction/s']['status'] = 'failed'
@@ -76,6 +77,37 @@ def test_failed_science_rerun_uses_only_current_matching_standard(tmp_path, monk
     current['artifacts']['extraction/s']['setup'] = dict(setup, slit='slit1.5')
     assert not selection(plan, current)['responses']
     current['artifacts']['extraction/s']['setup'] = setup
+    if outcome == 'review_counts':
+        other_raw = tmp_path/'other'
+        other_raw.write_text('other standard')
+        other = dict(standard, path=str(other_raw), sha256=sha256(other_raw), metadata={'MJD-OBS':61382.0})
+        alternate = dict(response, standard_raw=other['path'], standard_sha256=other['sha256'])
+        second = dict(saved, frame=other, fit=dict(saved['fit'], response=alternate))
+
+        def bind(selected):
+            manifest.write_text(json.dumps(dict(results=[], standards=[saved, second],
+                review_counts=[dict(raw=target['path'], selected_response=selected)])))
+            for source in current['artifacts'].values():
+                source['run_sha256'] = sha256(manifest)
+
+        # A first association cannot break a tie, but a recorded match can.
+        current['dependencies']['response/other'] = ['extraction/other']
+        current['raw']['other'] = other
+        current['artifacts']['extraction/other'] = entry
+        current['outcomes']['extraction/other'] = dict(status='results')
+        bind(None)
+        with pytest.raises(ValueError, match='tied'):
+            selection(plan, current)
+        bind(dict(response, sha256='wrong'))
+        with pytest.raises(ValueError, match='Selected response changed'):
+            selection(plan, current)
+        setup.update(grism='Gr16', filter='OG530')
+        bind(response)
+        with pytest.raises(ValueError, match='no successful same-night'):
+            selection(plan, current)
+        setup.update(grism='Gr11', filter='Free')
+        bind(response)
+        assert selection(plan, current)['responses'] == {target['path']:saved}
     paths['counts'].write_text('changed')
     with pytest.raises(ValueError, match='dependency changed'):
         selection(plan, current)

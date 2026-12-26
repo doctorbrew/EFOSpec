@@ -8,10 +8,11 @@ target names.
 
 ## Export from the observing log
 
-Open `runs/YYYY-MM-DD/efospec/index.html` or its portable HTML copy. Newly generated
-reports include **Science Products (for TNS uploads)** immediately below the observing log. The
-[2026-11-10 published log](https://doctorbrew.github.io/EFOSpec/2026-11-10/#delivery)
-also includes these controls.
+Open `runs/YYYY-MM-DD/efospec/index.html` or the standalone
+`runs/YYYY-MM-DD/NightlyLog_*.html` for a flat night. Newly generated
+reports include **Science Products (for TNS uploads)** immediately below the observing log.
+Always generate a fresh report for the reviewed selection. Older standalone logs
+retain the exporter and validation rules embedded when they were written.
 
 1. Select **Public** or **Private** for each reviewed target. **Do not export** is
    the default; targets without an eligible flux product are disabled. Every
@@ -55,26 +56,36 @@ local or on access-controlled hosting. The ingest team applies server permission
 ## Prepare one observing night
 
 Activate the installed `efospec` environment and run from the repository root.
-Select the accepted `_f.fits` files from the exact reduction revision, not a
-recursive glob over older reductions, failed extractions and standard stars.
+Select individual reviewed science `_f.fits` files from `runs/DATE/extraction/`.
+This folder can be empty. Fresh detector-wide reductions are provisional and
+appear under `QC/diagnostics/`. Keep their flags and coverage intact.
+For historical nights only, select the exact
+`runs/DATE/efospec/nightly/REVISION/reduction/products/` file.
+Stage manifests, attachments and packages under `runs/publication/DATE/`.
+Only the latest-log shortcut belongs under `efospec/` in a flat night.
 
 ```sh
 python scripts/package_wiserep.py init 2026-11-10 \
-  runs/2026-11-10/efospec/nightly/REVISION/reduction/products/SELECTED_f.fits \
-  --output runs/2026-11-10/efospec/delivery-review.json
+  runs/2026-11-10/extraction/SELECTED_f.fits \
+  --output runs/publication/2026-11-10/delivery-review.json
 
 # Edit delivery-review.json and complete the review below, then:
 python scripts/package_wiserep.py build \
-  runs/2026-11-10/efospec/delivery-review.json \
-  runs/2026-11-10/efospec/delivery/review-001
+  runs/publication/2026-11-10/delivery-review.json \
+  runs/publication/2026-11-10/delivery/review-001
 ```
 
 Both commands also work as `python -m efospec.wiserep init …` / `build …`.
 Initialization records exact paths, SHA-256 hashes, object names and source
 quality. It leaves visibility unset and all review/release flags false. Neither
 command overwrites an existing manifest or delivery directory. The night is the
-start date of the observing night; exposure UTC dates must be that date or the
-following day. Each invocation handles one night.
+start date of the observing night. The exposure must start at or after 12:00 UTC
+on that date and before 12:00 UTC the next day. Each invocation handles one night.
+
+For flat nights the CLI verifies the selected generation, observing-log science
+role, raw identity and original reduction manifest, including retained exposures.
+A changed science selection requires a new review. Detached FITS files lack this
+generation check. Verify their science role and provenance before selecting them.
 
 New manifests prefill the same observer/reducer names and `source_group: "ePESSTO+"`, and include
 `private_defaults: {"associated_groups": ["ePESSTO+"]}`. A private spectrum with
@@ -92,15 +103,18 @@ previous naming. The new profile does not change raw data or source products.
 
 ```sh
 python scripts/package_wiserep.py init 2026-12-08 \
-  runs/2026-12-08/efospec/nightly/REVISION/reduction/products/SELECTED_f.fits \
+  runs/2026-12-08/extraction/SELECTED_f.fits \
   --profile pessto --run-mjd 61383 \
-  --output runs/2026-12-08/efospec/pessto-review.json
+  --output runs/publication/2026-12-08/pessto-review.json
 
-# Complete the existing review/access fields, then:
+# Run make-2d as shown below, review each attachment and complete the manifest.
 python scripts/package_wiserep.py build \
-  runs/2026-12-08/efospec/pessto-review.json \
-  runs/2026-12-08/efospec/delivery/pessto-001
+  runs/publication/2026-12-08/pessto-review.json \
+  runs/publication/2026-12-08/delivery/pessto-001
 ```
+
+Verify the result with
+`python scripts/package_wiserep.py validate --strict runs/publication/2026-12-08/delivery/pessto-001/*.tgz`.
 
 The manifest persists `export_profile: "pessto"` and the explicit `run_mjd`.
 `61383` is the legacy **processing-run MJD** in the supplied examples; it happens
@@ -149,9 +163,13 @@ To create a reviewable calibrated image from a selected native reduction:
 
 ```sh
 python scripts/package_wiserep.py make-2d \
-  runs/2026-12-08/efospec/nightly/REVISION/reduction/products/SELECTED_f.fits \
-  runs/2026-12-08/efospec/delivery/attachments-001/SELECTED_2df.fits
+  runs/2026-12-08/extraction/SELECTED_f.fits \
+  runs/publication/2026-12-08/delivery/attachments-001/SELECTED_2df.fits
 ```
+
+For a flat product, this follows the verified selection back to its original
+worker revision. Keep `runs/development/engine-DATE/` intact. The native
+`spec2d` diagnostic in a report ZIP cannot replace this attachment.
 
 This verifies the saved raw image, extraction-image bundle, response and extinction
 file hashes; applies the same native response to the saved electron image; and
@@ -288,7 +306,7 @@ there is exactly one `.txt` metadata file. macOS `._*` files are not generated.
 
 ```sh
 python scripts/package_wiserep.py validate --strict \
-  runs/2026-11-10/efospec/delivery/review-001/*.tgz
+  runs/publication/2026-11-10/delivery/review-001/*.tgz
 
 # Optional: verify the supplied reference examples locally
 python scripts/package_wiserep.py validate data/reference-deliveries/*.tgz

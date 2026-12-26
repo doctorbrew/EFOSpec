@@ -113,8 +113,15 @@ class ExposureWorkflow:
         if index == 6:
             try:
                 parent = result['product']
+                sky = result.get('sky_flexure')
+                revision_sky = None
+                if self.comparison:
+                    run = json.loads((self.comparison.parent.parent/'run.json').read_text())
+                    revision_sky = next((r.get('sky_flexure') for r in run['results']
+                                         if Path(r['product']).name == self.comparison.name), None)
                 self.final_view.load_product(self.comparison or parent,
-                                             parent_product=parent if self.comparison else None)
+                                             sky=revision_sky if self.comparison else sky,
+                                             parent_sky=sky, parent_product=parent if self.comparison else None)
                 self.pages.setCurrentWidget(self.final_view)
             except (OSError, ValueError, KeyError) as exc:
                 self.pages.setCurrentWidget(self.editor_page)

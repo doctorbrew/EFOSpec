@@ -17,7 +17,7 @@ from astropy.io import fits
 from .archive_calibration import fit_arc
 from .reduction_checks import check_flexure, setup_checks
 from .inventory import inventory, sha256
-from .naming import science_stem, product_name
+from .naming import science_stem, exposure_basenames, product_name
 from .setup_support import archive_setup_issue, setup_support
 
 
@@ -80,7 +80,7 @@ def select_archive(frame, reference_root):
 
 
 def extract_frame(frame, reference_root, output, hint, hint_info, waveair, arc_qa,
-                  sensitivity, shift, sky_qa, *, reviewed_source=None, spatial_half_width=70):
+                  sensitivity, shift, sky_qa, *, basename=None, reviewed_source=None, spatial_half_width=70):
     import pypeit
     from .pypeit_adapter import EFOSpecEFOSC2Spectrograph
 
@@ -88,10 +88,11 @@ def extract_frame(frame, reference_root, output, hint, hint_info, waveair, arc_q
         raise ValueError('this runner is tested only with PypeIt 3.0.0')
     path = Path(frame['path'])
     h, setup = frame['metadata'], frame['setup']
-    stem = science_stem(h['OBJECT'], h['DATE-OBS'], setup['grism'], setup['filter'], setup['slit'])
-    registry = {p.name: fits.getheader(p).get('DATE-OBS') for p in (output/'products').glob('*_f.fits')}
-    filename = product_name(stem, h['DATE-OBS'], registry, '_f')
-    basename = filename[:-7]
+    if basename is None:
+        stem = science_stem(h['OBJECT'], h['DATE-OBS'], setup['grism'], setup['filter'], setup['slit'])
+        registry = {p.name: fits.getheader(p).get('DATE-OBS') for p in (output/'products').glob('*_f.fits')}
+        basename = product_name(stem, h['DATE-OBS'], registry, '_f')[:-7]
+    filename = basename+'_f.fits'
     if (output/'products'/filename).exists():
         raise FileExistsError(f'product already exists: {filename}; use a fresh output directory')
     inst = EFOSpecEFOSC2Spectrograph()
@@ -160,6 +161,7 @@ def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include
     selections = load_reviewed_sources(reviewed_sources, frames)
     from .incremental import load_plan
     plan = load_plan(incremental_plan, report['frames'])
+    basenames = exposure_basenames(report['frames'], (plan or {}).get('reserved_basenames', {}))
     if plan is not None:
         if set(plan['input_sha256']) != {f['path'] for f in frames}:
             raise ValueError('incremental plan does not match archive exposure selection')
@@ -186,7 +188,7 @@ def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include
                          'Resampling covariance is not stored; output uncertainty is diagonal only.'],
            'methodology_checks':{'setup':'setup-checks.json','flexure':'checks',
                'correlation_policy':'PypeIt comparison only; existing line gates determine the applied correction'},
-           'targets':targets, 'reviewed_sources':selections,
+           'targets':targets, 'reviewed_sources':selections, 'product_basenames':basenames,
            'execution_status':'running', 'results':[],'errors':[],'skipped':[]}
     run['reused_exposures'] = [dict(raw=r['raw'], source_run=r['source_run'], product=r['product'])
                                for r in plan['reuse']] if plan else []
@@ -216,7 +218,8 @@ def reduce_night(input_dir, output_dir, reference_root, *, targets=None, include
             print(f"Reducing {f['metadata']['OBJECT']} {f['setup']['grism']}: shift {shift:.3f} A",file=sys.stderr,flush=True)
             stage = 'extraction_and_export'
             options = {'reviewed_source':selections[Path(f['path']).name]} if Path(f['path']).name in selections else {}
-            qa=extract_frame(f,reference_root,output,hint,hintinfo,wave,arcqa,sens,shift,skyqa,**options)
+            qa=extract_frame(f,reference_root,output,hint,hintinfo,wave,arcqa,sens,shift,skyqa,
+                             basename=basenames[f['path']],**options)
             run['results'].append(qa)
         except UnsupportedSetupError as exc:
             run['skipped'].append({'path':f['path'], 'object':f['metadata']['OBJECT'],

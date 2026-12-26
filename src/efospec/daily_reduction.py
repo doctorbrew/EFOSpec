@@ -82,6 +82,8 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     reviews = load_reviewed_sources(reviewed_sources, requested)
     from .incremental import load_plan
     plan = load_plan(incremental_plan, inv['frames'], night=night)
+    from .naming import exposure_basenames
+    basenames = exposure_basenames(frames, (plan or {}).get('reserved_basenames', {}))
     scope = (plan or {}).get('scope') or {}
     if scope:
         selected = {k:v for k,v in selected.items() if k in scope['raws']}
@@ -105,7 +107,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
         input_dir=str(Path(input_dir).resolve()), output_dir=str(output), targets=targets,
         excluded_associated_standards=excluded,
         python=sys.executable, pypeit_version=pypeit.__version__, source_sha256=snapshot_sources(output),
-        results=[], errors=[], skipped=[], standards=[], held_out=[], held_out_errors=[],
+        product_basenames=basenames, results=[], errors=[], skipped=[], standards=[], held_out=[], held_out_errors=[],
         counts=[], exposure_states=[], review_counts=[], review_counts_errors=[], automatic_recoveries=[],
         independent_flux_validation=False,
         limitations=['Same-night responses are experimental; absolute flux accuracy is unvalidated.',
@@ -117,7 +119,8 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
     save_json(output/'inputs.json', inv); save_json(output/'setup-checks.json', readiness)
     save_json(output/'run.json', run)
     cache = {}; fitted = []; objects = {}
-    run['reused_exposures'] = [dict(raw=r['raw'], source_run=r['source_run'], product=r['product'])
+    run['reused_exposures'] = [dict(raw=r['raw'], source_run=r['source_run'], product=r['product'],
+                                     status=r.get('status'))
                                for r in reused.values()]
     for raw, entry in reused.items():
         if selected[raw]['role'] == 'standard_candidate':
@@ -188,13 +191,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
             prepared['waveair'], prepared['xlo']-99, prepared['ylo'], 548.-99,
             identity, prepared['arc'],
             Path(response['path']), prepared['shift'], prepared['sky'], calibration, prepared['processed'])
-        from astropy.io import fits
-        from .naming import science_stem, product_name
-        h, setup = frame['metadata'], frame['setup']
-        registry = {p.name:fits.getheader(p).get('DATE-OBS') for p in (output/'products').glob('*_f.fits')}
-        stem = science_stem(h['OBJECT'],h['DATE-OBS'],setup['grism'],setup['filter'],setup['slit'])
-        basename = product_name(stem,h['DATE-OBS'],registry,'_f')[:-7]
-        row = export_spectrum(context, prepared['engine'], 'primary', output, basename)
+        row = export_spectrum(context, prepared['engine'], 'primary', output, prepared['basename'])
         if row['valid_flux_fraction'] <= 0:
             raise ValueError('response and extraction have no supported flux bins')
         attach_review(row, directory)
@@ -261,6 +258,7 @@ def reduce_daily(input_dir, output, *, night, targets=None, reviewed_sources=Non
                 policy = saved_coverage_policy(frame['setup'], coverage)
                 coverage_options = ({'wavelength_coverage': policy.wavelength}
                                     if policy.wavelength == 'detector-review' else {})
+                prepared['basename'] = basenames[frame['path']]
                 counts, spectra = export_counts(prepared, directory, **coverage_options)
                 workflow_event('exposure_step', step='Counts export')
                 prepared['engine']['objects']['primary'] = spectra

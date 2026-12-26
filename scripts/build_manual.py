@@ -31,7 +31,7 @@ dialog.querySelector('button').addEventListener('click',()=>dialog.close());
 dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});'''
 page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
-        '<title>Reduction Manual</title><style>'
+        '<title>NTT/EFOSC2 reduction manual — EFOSpec and IRAF</title><style>'
         +(ROOT/'guide.css').read_text()+'</style></head><body><main>'+content
         +'</main><dialog aria-label="Enlarged reduction diagnostic"><button type="button">Close</button>'
         '<img alt=""></dialog><script>'+script+'</script></body></html>')

@@ -36,7 +36,7 @@ def revision(tmp_path):
         response.write_bytes(bytes([i]))
         results.append(dict(raw=str(raw), object='SN2026aadx', raw_sha256=sha256(raw),
                             product=str(product), sensitivity=dict(path=str(response), sha256=sha256(response))))
-        frames.append(dict(path=str(raw), sha256=sha256(raw)))
+        frames.append(dict(path=str(raw), sha256=sha256(raw), role='science'))
     (rev/'night.json').write_text(json.dumps(dict(night='2026-10-29')))
     (rev/'observing-log.json').write_text(json.dumps(dict(frames=frames)))
     (folder/'run.json').write_text(json.dumps(dict(results=results)))
@@ -60,6 +60,44 @@ def test_wrong_raw(revision):
     (revision.parents[1]/'raw1.fits').write_bytes(b'bad')
     with pytest.raises(ValueError):
         collect(revision, 'g1')
+
+
+@pytest.mark.parametrize('role', ['standard_candidate', None])
+def test_only_science_roles_are_exported(revision, role):
+    log = revision/'observing-log.json'
+    data = json.loads(log.read_text())
+    data['frames'][0]['role'] = role
+    log.write_text(json.dumps(data))
+    record, files = collect(revision, 'g')
+    assert record['deliverable'] == ['flux/raw2.fits']
+    assert 'export/raw1.fits' not in record['dependencies']
+    assert any(p.startswith('QC/diagnostics/') and p.endswith('_1_f.fits') for p in files)
+
+
+def test_repeated_legacy_counts_and_failed_sky_diagnostics(revision):
+    manifest = revision/'reduction/run.json'
+    rows = json.loads(manifest.read_text())['results']
+    for row in rows:
+        raw = Path(row['raw']).stem
+        folder = manifest.parent/'wavelength-review/exposures'/raw
+        retry = folder/'arc-only-review'
+        retry.mkdir(parents=True)
+        for path in (folder, retry):
+            for name in ('pre-extraction.npz', 'cosmic-mask.json', 'cosmic-mask.npz'):
+                (path/name).write_text(str(path))
+        product = retry/'target_1_counts.fits'
+        native = retry/'spec1d_target_1.fits'
+        for path in (product, product.with_suffix('.asci'), native):
+            path.write_text(raw)
+        row.update(product=str(product), native_spec1d=str(native))
+    manifest.write_text(json.dumps(dict(results=[], review_counts=rows)))
+    record, files = collect(revision, 'g')
+    assert record['deliverable'] == []
+    for raw in ('raw1', 'raw2'):
+        assert files[f'QC/diagnostics/{raw}_target_1_counts.fits'].read_text() == raw
+        assert files[f'QC/pypeit/{raw}_spec1d_target_1.fits'].read_text() == raw
+        for attempt in ('', 'arc-only-review_'):
+            assert f'QC/pypeit/{raw}_{attempt}pre-extraction.npz' in files
 
 
 def test_conflicting_names(revision):

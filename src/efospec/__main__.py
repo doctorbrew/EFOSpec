@@ -7,7 +7,7 @@ from .inventory import inventory
 
 def main(argv=None):
     import os
-    if argv is None and sys.argv[1:2] != ['rerun'] and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
+    if argv is None and sys.argv[1:2] not in (['rerun'], ['recover-night']) and not os.environ.get('EFOSPEC_TRANSCRIPT_ACTIVE'):
         from .progress import supervised
         return supervised([sys.executable, '-u', '-m', 'efospec', *sys.argv[1:]], sys.argv[1:],
                           epoch=sys.argv[1:2] == ['night'])
@@ -49,6 +49,10 @@ def main(argv=None):
     typing = commands.add_parser('typing-metadata', help='Review revision-bound host and adopted-redshift metadata')
     from .typing_metadata import add_arguments as typing_arguments
     typing_arguments(typing)
+    recovery = commands.add_parser('recover-night', help='Preview or apply recovery of an interrupted nightly stage')
+    recovery.add_argument('night')
+    recovery.add_argument('--project-root',default='.')
+    recovery.add_argument('--apply',metavar='DIGEST')
     repeat = commands.add_parser('rerun', help='Preview a step or apply its reviewed digest')
     repeat.add_argument('night')
     repeat.add_argument('--project-root',default='.')
@@ -274,6 +278,12 @@ def main(argv=None):
         if args.command == 'cleanup-night':
             from .cleanup import run
             return run(args)
+        if args.command == 'recover-night':
+            from .night_recovery import recover_night
+            from .nightly import exit_code
+            result = recover_night(args.project_root,args.night,apply=args.apply)
+            print(json.dumps(result, indent=2))
+            return exit_code(result) if 'status' in result else 0
         if args.command == 'rerun':
             from .night_workflow import rerun
             from .nightly import exit_code

@@ -80,7 +80,7 @@ python -m efospec --help
 
 ## Upgrade an existing installation
 
-Use the [installation guide](../../README.md#1-install-efospec) in the EFOSpec
+Use the [installation guide](../../README.md#install-from-a-checkout) in the EFOSpec
 checkout. Keep the legacy PESSTO environment available for replay. Check
 `git remote -v` before updating an existing fork.
 

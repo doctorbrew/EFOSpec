@@ -43,9 +43,9 @@ class Workbench:
         self.job = self.process = self.log = None
         self.check_generation = session.check_generation if session else None
 
-    def exposure(self, product, job=None):
+    def exposure(self, product, job=None, *, inspect_backup=False):
         run = self.sources.get(product,self.run) if job is None else self.job_directory(job)/'result'
-        return Exposure(run,product,self.reference)
+        return Exposure(run,product,self.reference,inspect_backup=inspect_backup)
 
     def job_directory(self, identity):
         if not re.fullmatch(r'[0-9]{8}T[0-9]{6}-[0-9a-f]{12}', identity):
@@ -57,6 +57,7 @@ class Workbench:
 
     def validate(self, product, recipe):
         exposure = self.exposure(product)
+        exposure.require_replay_inputs(joint=recipe.get('schema_version') == 2)
         if recipe.get('schema_version') == 2:
             from .joint_revisions import validate_joint_recipe
             recipe = validate_joint_recipe(recipe,exposure.window,exposure.hashes)

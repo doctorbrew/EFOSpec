@@ -126,7 +126,9 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     record.setdefault('arcs',{})[identifier] = dict(path=path,sha256=digest)
                 graph[job] = [wave]
                 record['outcomes'][job] = dict(status=group, reason=row.get('error', row.get('reason')))
-                record['artifacts'][job] = dict(files={}, source=str(folder), raw=key,
+                role = frame.get('role')
+                science = role == 'science' and row.get('role', role) == role
+                record['artifacts'][job] = dict(files={}, source=str(folder), raw=key, role=role,
                     setup=frame.get('setup'), run_sha256=sha256(folder/'run.json'),
                     warnings=row.get('warnings', []), calibration=row.get('calibration'))
                 exposure_dir = folder/'wavelength-review/exposures'/Path(raw).stem
@@ -159,7 +161,8 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     if dest:
                         prefix = Path(raw).stem+'_'
                         for part in source.relative_to(exposure_dir).parts[:-1]:
-                            if part.startswith('window-half-') or part in ('automatic-background-retry', 'trace-padding-retry', 'red-sky'):
+                            if part.startswith('window-half-') or part in (
+                                    'arc-only-review', 'automatic-background-retry', 'trace-padding-retry', 'red-sky'):
                                 prefix += part+'_'
                         add(dest,source,wave if dest == 'wavelength_calib' else job,prefix)
                 if group in ('errors','skipped'):
@@ -167,7 +170,7 @@ def collect(revision, generation, *, saved=None, reselect=False):
                 result = 'flux/'+key
                 response = row.get('sensitivity') or row.get('selected_response') or {}
                 graph[result] = [job]
-                if row.get('role',frame.get('role')) == 'science':
+                if science:
                     graph['classification/'+key] = [result]
                     graph['export/'+key] = [result]
                 if response.get('standard_raw'):
@@ -189,7 +192,7 @@ def collect(revision, generation, *, saved=None, reselect=False):
                     review = 'oxygen/'+key
                     graph[review] = [result]
                     add('wavelength_calib', path, review, Path(raw).stem+'_', digest)
-                bulk = group == 'results' and not provisional
+                bulk = science and group == 'results' and not provisional
                 if bulk:
                     from .delivery import inspect_product
                     try:
@@ -201,13 +204,16 @@ def collect(revision, generation, *, saved=None, reselect=False):
                 category = 'extraction' if bulk else 'QC/diagnostics'
                 if bulk:
                     record['deliverable'].append(result)
+                # Older counts exports used _1 for every exposure. Qualify those
+                # diagnostics by raw ID, including their native PypeIt companions.
+                prefix = Path(raw).stem+'_' if group == 'review_counts' else ''
                 for path in (product, ascii_file):
                     if hashes and str(path) not in hashes:
                         raise ValueError(f'Unbound product: {path}')
-                    add(category, path, result, expected=hashes.get(str(path)))
+                    add(category, path, result, prefix, hashes.get(str(path)))
                 quality = row.get('calibration_coverage', {}).get('quality_ascii')
                 if quality:
-                    add(category, quality, result)
+                    add(category, quality, result, prefix, hashes.get(str(quality)))
                 plot = plots.get(product.name, {})
                 for path, digest in plot.get('output_sha256', {}).items():
                     if Path(path).suffix.lower() in ('.pdf', '.jpg'):
@@ -215,7 +221,8 @@ def collect(revision, generation, *, saved=None, reselect=False):
                                         Path(path), result, digest, Path(raw).stem))
                 for name in ('native_spec1d','native_spec2d','images'):
                     if row.get(name):
-                        add('QC/pypeit', row[name], job, expected=row.get(name+'_sha256'))
+                        expected = row.get(name+'_sha256') or hashes.get(row[name])
+                        add('QC/pypeit', row[name], job, prefix, expected)
                 if response.get('path') and Path(response['path']).is_relative_to(root):
                     src = Path(response.get('standard_raw', raw))
                     digest = response.get('sha256') or sha256(Path(response['path']))

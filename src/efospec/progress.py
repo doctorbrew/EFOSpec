@@ -1,4 +1,5 @@
 """Live worker output and local diagnostic tees; stdout stays machine readable."""
+from contextvars import ContextVar
 from contextlib import contextmanager, redirect_stdout, redirect_stderr
 from datetime import datetime, timezone
 import os
@@ -8,6 +9,9 @@ import signal
 import subprocess
 import sys
 import time
+
+
+writer_fd = ContextVar('night_writer_fd', default=None)
 
 
 def progress(message):
@@ -51,7 +55,8 @@ def streaming_run(command, *, stdout, stderr=None, env=None, check=False, heartb
     start=time.monotonic(); last=start
     progress('Starting '+ ' '.join(map(str, command)))
     process=subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             env=environment, start_new_session=True)
+                             env=environment, start_new_session=True,
+                             pass_fds=() if writer_fd.get() is None else (writer_fd.get(),))
     import codecs
     decoder=codecs.getincrementaldecoder('utf-8')(errors='replace')
     def forward(data, final=False):
@@ -131,12 +136,16 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
     explicit_project=next((v.split('=',1)[1] for v in args if v.startswith('--project-root=')),None)
     if '--project-root' in args:explicit_project=args[args.index('--project-root')+1]
     if explicit_project is not None:project=Path(explicit_project).resolve()
-    if explicit_project is None:
+    if explicit_project is None and project_root is None:
+        # A separate observing project can itself live under runs/development.
+        # Resolve the closest enclosing data/ or runs/ directory, so even a
+        # smoke test never appends transcripts to an unrelated historical night.
         for arg in args:
-            parts=Path(arg).parts
-            for anchor in ('data','runs'):
-                if anchor in parts and Path(arg).is_absolute():
-                    project=Path(*parts[:parts.index(anchor)])
+            path_arg = Path(arg)
+            if path_arg.is_absolute():
+                enclosing = next((p for p in path_arg.parents if p.name in ('data','runs')), None)
+                if enclosing is not None:
+                    project = enclosing.parent
                     break
     night=None
     for arg in args:
@@ -241,7 +250,11 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
                 os.write(1, footer)
     if flat and epoch and receipt.exists():
         from .night_workflow import finalize_transcript
-        state = finalize_transcript(project,night,receipt,path)
+        try:
+            state = finalize_transcript(project,night,receipt,path)
+        except (OSError,ValueError) as error:
+            progress(f'Publication failed: {error}. Inspect with efospec recover-night {night}')
+            return 2
         progress('Nightly log '+state['daily_log'])
     if night and not flat and code == 0:
         pointer=directory.parent/'nightly/current.json'

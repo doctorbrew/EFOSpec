@@ -6,6 +6,7 @@ import numpy as np
 from astropy.io import fits
 
 from .archive_calibration import rebin_density
+from .delivery_source import check_destination, delivery_source
 from .delivery import digest, inspect_product
 from .wiserep_pessto import OBSERVATIONAL_KEYS, raw_header
 
@@ -32,21 +33,22 @@ def rectify_columns(image, wave, ivar, good, factor, grid):
 def export_saved_2d(product, destination):
     """Create a reviewable attachment, never authorize release or replace saved products."""
     product, destination = Path(product).resolve(), Path(destination).resolve()
+    check_destination(destination)
+    if destination.suffix.lower() != '.fits':
+        raise ValueError('2D destination must be a FITS file')
     metadata_path = destination.with_suffix('.json')
     if destination.exists() or metadata_path.exists():
         raise ValueError('2D destination exists; choose a fresh revision')
+    saved = delivery_source(product)
+    if not saved.result:
+        raise ValueError('No unique saved reduction result for this product')
+    row = saved.result
+    sources = {product: digest(product), saved.manifest: saved.manifest_sha256}
     hd, grid, *_ = inspect_product(product)
     h = hd[0].header.copy()
     hd.close()
     if h.get('FLUXCAL') != 'NATIVE':
         raise ValueError('2D export currently requires a native saved response calibration')
-    manifest = product.parent.parent / 'run.json'
-    rows = json.loads(manifest.read_text()).get('results', [])
-    matches = [r for r in rows if Path(r.get('product', '')).resolve() == product]
-    if len(matches) != 1:
-        raise ValueError('No unique saved reduction result for this product')
-    row = matches[0]
-    sources = {product: digest(product), manifest: digest(manifest)}
 
     def checked(path, expected):
         path = Path(path).resolve()
@@ -55,7 +57,7 @@ def export_saved_2d(product, destination):
         sources[path] = expected
         return path
 
-    raw = checked(row['raw'], row['raw_sha256'])
+    raw = checked(saved.raw['path'], saved.raw['sha256'])
     raw_h = raw_header(raw, h)
     images = checked(row['images'], row['images_sha256'])
     sensitivity = row['sensitivity']
@@ -123,9 +125,14 @@ def export_saved_2d(product, destination):
     for path, expected in sources.items():
         if digest(path) != expected:
             raise ValueError('Saved input changed during 2D export')
+    if saved.selection:
+        record['science_selection'] = saved.selection
+        if delivery_source(product) != saved:
+            raise ValueError('Science selection changed during 2D export')
     destination.parent.mkdir(parents=True, exist_ok=True)
     fits.PrimaryHDU(flux, h).writeto(destination, checksum=True)
     record['sha256'] = digest(destination)
     record['related_file'] = dict(path=str(destination), role='2d', sha256=record['sha256'])
-    metadata_path.write_text(json.dumps(record, indent=2) + '\n')
+    with metadata_path.open('x') as stream:
+        stream.write(json.dumps(record, indent=2) + '\n')
     return destination

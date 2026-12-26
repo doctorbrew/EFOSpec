@@ -128,7 +128,7 @@ class EpochDisplay:
             self.line(f'\n{index}/{len(self.steps)}  {self.titles[self.stage]}')
         elif kind == 'plan':
             self.line(f'  To process: {event["process"]} exposures')
-            self.line(f'  Retained:   {event["retained"]} verified successes')
+            self.line(f'  Retained:   {event["retained"]} verified calculations')
         elif kind == 'exposure_start':
             self.warning_context = event['raw']
             self.line(f'\n  Exposure {event["index"]}/{event["total"]}: {event["object"]}')
@@ -148,6 +148,8 @@ class EpochDisplay:
                                ('unsupported', 'Unsupported exposures')]:
                 if key in result:
                     self.line(f'  {label}: {result[key]}')
+            for reason in result.get('host_review',{}).get('errors',[]):
+                self.line('  '+reason)
             if result.get('error'):
                 self.line('  Error: '+result['error'])
         elif kind == 'warning':

@@ -5,9 +5,9 @@ Detector units and saved-calibration compatibility follow the
 documents a corrected gain-convention error and evidence of changing throughput;
 correcting gain alone does not resolve that night's absolute scale.
 
-New processing outputs belong in `runs/DATE/efospec/`; IRAF attempts belong in
+New nightly publications live in `runs/DATE/`; IRAF attempts belong in
 `runs/DATE/pyraf/`. Concrete historical paths below are retained evidence,
-not relocated products. See [current output layout](../guides/epoch-workflow.md#output-layout).
+not relocated products. See [current output layout](../guides/epoch-workflow.md#new-night-folders).
 
 > Historical diagnostics: superseded QC outputs cited below were removed in the
 > authorized 11 November cleanup. Retained reductions and their dependencies remain.
@@ -47,8 +47,11 @@ New `efospec night DATE` revisions default to **same-night** responses. The
 `reduce-daily` worker builds native raw bias/flat/arc calibrations, extracts the
 standards with PypeIt, fits physical references through the existing native
 response code, and applies a selected response to native science extractions.
-The existing two-anchor plus held-out 6363 Å science wavelength gate and bounded
-two-sided background gate remain unchanged.
+The nightly optical default checks the full sky spectrum and regional agreement.
+The isolated 5577, 6300 and 6363 Å lines provide diagnostics where covered.
+A failed individual check warns after a passing global and regional solution.
+Older paired or reviewed recipes may explicitly use a three-line gate.
+Extraction always requires bounded two-sided background support for new fits.
 
 - Matching requires the same noon-to-noon observing night, grism, filter, slit,
   binning and readout. Select the nearest successful standard exposure in MJD;
@@ -58,8 +61,8 @@ two-sided background gate remain unchanged.
   rule with the current night's verified successful standards.
 - No archived sensitivity fallback. Both standard and science use native raw
   processing; no native response is applied to the old unflattened bridge counts.
-- Nightly native routes: Gr11/Gr13 Free or GG495, and Gr16/OG530, with validated
-  2x2 detector geometry and slit1.0/slit1.5 calibration paths. Spatial apertures
+- Nightly native routes: Gr11/Gr13 Free or GG495, and Gr16/OG530, with
+  2×2 binning and slit1.0/slit1.5. Gr18/Free supports 2×2 and slit1.0 only. Spatial apertures
   and background bands are measured per exposure, not selected by this setup list.
 - Extract and retain counts before selecting a response. Optical flux uses only
   a successful response with the identical setup and passing science wavelength
@@ -225,8 +228,8 @@ Four reproducible defects prevented contemporary nightly delivery:
   slit convolved with Gaussian blur. All interior calibrated slit columns, with
   bad pixels and the target core masked and spatial outliers clipped, contribute
   to wavelength measurement. This wider sky measurement does not change the
-  bounded source-background bands. The 5577/6300 agreement, centroid-error,
-  shift-size, S/N and independent 6363 residual limits remain unchanged.
+  bounded source-background bands. That historical reduction used 5577/6300
+  agreement, centroid-error, shift-size, S/N and independent 6363 residual limits.
 - **Gr11 arc sampling and IDs:** the restricted atlas omitted useful blue IDs;
   the full physical ESO/NIST He–Ar list is now used. PypeIt's default six-column
   arc extraction was unstable for weak blue lines. A fixed 30-pixel band about
@@ -278,7 +281,7 @@ the original reports are retained; these are no longer just isolated trials.
 | Observing night | Selected revision | Free-filter science flux | Standard flux | Additional optical review counts |
 | --- | --- | --- | --- | --- |
 | 2026-10-28 (historical file unavailable: `../../runs/2026-10-28/index.html`) | `20261108T180751Z-003407` | 4 of 8 | 6 | 2 |
-| [2026-10-29](../../runs/2026-10-29/index.html) | `20261108T175125Z-3b2c1f` | 6 of 6 | 6 | 0 |
+| 2026-10-29 (historical local report) | `20261108T175125Z-3b2c1f` | 6 of 6 | 6 | 0 |
 
 - All 22 delivered flux spectra use **2026 same-night responses** with exact
   setup matching. No archived 2014 response was substituted. The six standard

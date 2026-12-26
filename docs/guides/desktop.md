@@ -10,7 +10,7 @@ conda activate efospec
 python -m pip install -c constraints.txt -e '.[rapid,plots,desktop]'
 efospec gui
 # Or open a completed run directly:
-efospec gui runs/2024-11-14/efospec
+efospec gui runs/2024-11-14
 ```
 
 - Ubuntu/Debian display libraries, when absent:
@@ -20,7 +20,16 @@ sudo apt-get install libegl1 libopengl0 libxcb-cursor0 libxkbcommon-x11-0 \
   libxcb-icccm4 libxcb-keysyms1 libxcb-shape0
 ```
 
+Open the date folder for new nights. Older revisions may lack the managed
+index link. Never point a new reduction at the historical compatibility paths.
+
 ## Review a saved extraction
+
+Check the sky measurement, detector coverage, flagged intervals and flux
+validation separately. A usable bin can still have calibration flags. A native
+rescue missing the original processed variance and mask is inspection-only.
+Repeat the reduction from the raw exposure in a new revision to recover those
+inputs. Replaying a boxcar primary preserves that extraction choice.
 
 Run the [dated reduction](epoch-workflow.md) first. Use the navigation strip to revisit any step. A completed exposure opens on **Trace**.
 

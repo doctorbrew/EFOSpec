@@ -140,7 +140,7 @@ def _reduce(state, output):
                      incremental_summary=dict(process=len(plan['process']), reuse=len(plan['reuse'])))
         _save(output/'night.json', state)
         _progress(state['night'], output,
-                  f"Reduction plan: {len(plan['process'])} exposures to process; {len(plan['reuse'])} verified successes retained.")
+                  f"Reduction plan: {len(plan['process'])} exposures to process; {len(plan['reuse'])} verified calculations retained.")
         for warning in plan['warnings']:
             _progress(state['night'], output, warning)
             workflow_event('warning', message=warning)
@@ -239,9 +239,28 @@ def _report(state, output):
                 '-m','efospec.iraf_comparison',str(output)],stdout=log,stderr=subprocess.STDOUT,check=False).returncode
         comparison_error=comparison_code!=0
     if state.get('incremental_summary', {}).get('process') == 0:
-        return {'status':'partial' if comparison_error else 'complete',
-                'iraf_comparison_error':comparison_error,
-                'note':'No new extraction; retained products and plots are unchanged.'}
+        # No worker runs in this branch. Retain the review state of each
+        # original reduction instead of reporting unperformed checks as passed.
+        plan = json.loads((output/'incremental-plan.json').read_text())
+        origins = sorted({Path(item['source_run']).parent for item in plan['reuse']})
+        errors = []
+        for origin in origins:
+            if origin.parent != output.parent or not (origin/'night.json').is_file():
+                continue
+            original = json.loads((origin/'night.json').read_text())
+            report = original.get('stages', {}).get('report', {})
+            review = report.get('host_review', {})
+            if review.get('status') in ('partial','failed'):
+                errors.extend(review.get('errors') or ['Host review incomplete in '+origin.name])
+
+        result = dict(status='partial' if comparison_error or errors else 'complete',
+                      iraf_comparison_error=comparison_error,
+                      note='No new extraction; retained products and plots are unchanged.')
+        if errors:
+            result['host_review'] = dict(status='partial', errors=list(dict.fromkeys(errors)),
+                                         reused_from=[str(p) for p in origins])
+            _save(output/'host-review.json', result['host_review'])
+        return result
     args=['report',str(run_dir)]
     if state.get('plot_python'):args+=['--plot-python',state['plot_python']]
     code=_invoke(args,output,state['night']+'-report.log')
@@ -343,7 +362,7 @@ def _index(state, output):
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
               iraf_comparison=False, skip_lightcurves=False, argus_repo=None, argus_python=None,
-              rerun_all=None, wavelength_coverage=None, gr11_coverage=None, worker=False, flat_selection=None):
+              rerun_all=None, wavelength_coverage=None, gr11_coverage=None, worker=False, flat_selection=None, on_revision=None):
     night=_date(night)
     if not worker:
         from .night_layout import resolve_night
@@ -415,6 +434,8 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 if reviewed_sources:
                     state['explicit_review_raws'] = [s['raw_name'] for s in json.loads(selection.read_text())['sources']]
             _save(root/'current.json',{'night':night,'revision':token})
+            if on_revision is not None:
+                on_revision(output)
         else:
             pointer=json.loads((root/'current.json').read_text());output=(root/pointer['revision']).resolve()
             if pointer.get('night')!=night or output.parent!=root:raise ValueError('invalid dated revision pointer')
@@ -487,7 +508,7 @@ def add_arguments(parser):
     parser.add_argument('--verbose', action='store_true', help='Show the full live worker output (always saved in logs)')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--run-missing', dest='rerun_all', action='store_false', default=None,
-                      help='Default: process new or unsuccessful exposures; retain verified successes')
+                      help='Default: process new or unsuccessful exposures; retain verified calculations, including eligible provisional results')
     mode.add_argument('--rerun-all', dest='rerun_all', action='store_true',
                       help='Reprocess all selected exposures into a new revision; preserve earlier products')
     parser.add_argument('--skip-lightcurves',action='store_true',help='Skip automatic ARGUS retrieval in a full nightly run')

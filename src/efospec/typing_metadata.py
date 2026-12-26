@@ -248,19 +248,53 @@ def add_arguments(parser):
     parser.add_argument('--accept-redshift', action='store_true')
 
 
+def _selected_metadata(session):
+    """Read only the selected science spectra, each from its own validated document."""
+    documents = {}
+    rows = []
+    for item in session.manifest['results']:
+        if item.get('role') != 'science':
+            continue
+        run = session.source_run(item['raw'])
+        if run not in documents:
+            documents[run] = load(run) or skeleton(run)
+        doc = documents[run]
+        source = (run / item['product']).with_suffix('.asci').resolve()
+        matches = [r for r in doc['spectra'] if (run / r['path']).resolve() == source]
+        if len(matches) != 1 or matches[0]['object_id'] != item['object']:
+            raise ValueError(f'Cannot bind selected spectrum to its original reduction: {source}')
+        rows.append(dict(matches[0], reduction_manifest_path=doc['reduction_manifest_path'],
+                         reduction_manifest_sha256=doc['reduction_manifest_sha256'],
+                         revision_id=doc.get('revision_id')))
+    session.check_generation()
+    return dict(schema='efospec-typing-selection/1', night=session.night, spectra=rows)
+
+
 def command(args):
     if args.action == 'report':
         return refresh_report(args.path)
-    current = load(args.path)
+    session = resolve_session(args.path)
+    path = session.run
+    if session.origins and any(origin != path for origin in session.origins.values()):
+        selection = _selected_metadata(session)
+        if args.action == 'show':
+            return selection
+        matches = [r for r in selection['spectra']
+                   if args.spectrum in (r['path'], Path(r['path']).name)]
+        if len(matches) != 1 or args.input or args.evidence:
+            raise ValueError('Multiple reductions selected. Specify one unique --spectrum or open '
+                             'the original reduction from typing-metadata show for full-document edits.')
+        path = Path(matches[0]['reduction_manifest_path']).parent
+    current = load(path)
     if args.action == 'show':
-        return current or skeleton(args.path)
+        return current or skeleton(path)
     if args.action == 'init' and current:
         raise ValueError('Metadata already exists; use edit')
     if args.action == 'init' and (args.input or args.evidence or args.set or args.candidates or args.accept_host or args.accept_redshift):
         raise ValueError('init creates unreviewed records; use edit for annotations')
-    doc = read(args.input) if args.input else deepcopy(current or skeleton(args.path))
+    doc = read(args.input) if args.input else deepcopy(current or skeleton(path))
     if args.evidence:
-        doc = import_evidence(args.path, doc, args.evidence)
+        doc = import_evidence(path, doc, args.evidence)
     hosts = []; redshifts = []
     if args.set or args.candidates or args.accept_host or args.accept_redshift:
         matches = [r for r in doc['spectra'] if args.spectrum in (r['path'], Path(r['path']).name)]
@@ -280,7 +314,8 @@ def command(args):
             record['host_candidates'] = read(args.candidates)
         if args.accept_host: hosts.append(record['path'])
         if args.accept_redshift: redshifts.append(record['path'])
-    return save(args.path, doc, args.reviewer, accept_hosts=hosts, accept_redshifts=redshifts,
+    session.check_generation()
+    return save(path, doc, args.reviewer, accept_hosts=hosts, accept_redshifts=redshifts,
                 expected_revision=doc.get('revision_id'))
 
 

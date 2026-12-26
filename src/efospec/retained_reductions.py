@@ -130,6 +130,14 @@ def retained_reductions(page, revision, run, *, incremental=False, current_frame
                             if incremental and (not ascii_path.is_file() or
                                     not bindings.get(str(ascii_path))):
                                 raise ValueError('saved ASCII missing or lacks a recorded checksum')
+                            quality = row.get('calibration_coverage', {}).get('quality_ascii')
+                            if quality and quality in bindings and sha256(Path(quality)) != bindings[quality]:
+                                raise ValueError('saved quality ASCII changed')
+                            if incremental and group == 'results' and row.get('status') == 'PROVISIONAL':
+                                native = row.get('native_spec1d')
+                                # Keep the primary name reserved even if the native
+                                # dependency later disqualifies this row for reuse.
+                                row = dict(row, native_spec1d_sha256=bindings.get(native))
                         selected[group].append(row)
                     except (OSError, ValueError) as error:
                         page.warnings.append(f'{Path(raw).name}: earlier result withheld: {error}')
@@ -152,7 +160,13 @@ def save_report_products(page, revision, groups):
             entry[key] = [raw_key(row) for row in manifest.get(key, [])]
         for key in ('results', 'review_counts'):
             for row in manifest.get(key, []):
-                for path in product_paths(folder, row, key):
+                paths = product_paths(folder, row, key)
+                quality = row.get('calibration_coverage', {}).get('quality_ascii')
+                if quality:
+                    paths.append(Path(quality))
+                if key == 'results' and row.get('native_spec1d'):
+                    paths.append(Path(row['native_spec1d']))
+                for path in paths:
                     path.resolve().relative_to(page.root)
                     if path.is_file():
                         entry['product_sha256'][str(path)] = sha256(path)

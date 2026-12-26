@@ -247,3 +247,35 @@ def test_spectrum_quality_flags_are_independent():
     assert 'wavelength unvalidated' in text and 'flux unvalidated' in text
     text,warning=quality_summary(dict(WAVEVAL=True,FLXVALID=False))
     assert warning and 'wavelength checked' in text and 'flux unvalidated' in text
+
+
+def test_native_missing_planes_are_inspection_only_in_qt_worker_and_cli(qtbot,saved_exposure,tmp_path):
+    from efospec.desktop import ExtractionWindow
+    from efospec.__main__ import main
+    from efospec.inventory import sha256
+    run,reference,_=saved_exposure
+    manifest=json.loads((run/'run.json').read_text())
+    row=manifest['results'][0]
+    row['calibration']=dict(raw_inputs={},wavelength_policy='provisional_arc_only')
+    (run/'run.json').write_text(json.dumps(manifest))
+    before={p:sha256(p) for p in run.rglob('*') if p.is_file()}
+    w=ExtractionWindow(run,reference)
+    qtbot.addWidget(w)
+    w.show()
+    assert w.exposure and w.spectrum_ax.lines
+    assert not w.run_button.isEnabled() and not w.preview_button.isEnabled()
+    assert 'Inspection only' in w.notice.text()
+    recipe=w.exposure.default_recipe()
+    product=Path(row['product']).name
+    with pytest.raises(ValueError,match='Inspection only'):
+        w.backend.start(product,recipe)
+    request=tmp_path/'request.json'
+    request.write_text(json.dumps(recipe))
+    output=tmp_path/'new'
+    with pytest.raises(SystemExit) as failure:
+        main(['reextract',str(run),'--product',product,'--recipe',str(request),
+              '--output',str(output),'--skip-report'])
+    assert failure.value.code==2
+    assert not output.exists()
+    assert before=={p:sha256(p) for p in run.rglob('*') if p.is_file()}
+    w.close()

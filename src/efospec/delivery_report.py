@@ -1,6 +1,5 @@
 """Offline delivery controls for saved, eligible science products in an epoch log."""
 import base64
-from datetime import date, timedelta
 from html import escape
 from io import BytesIO, StringIO
 import json
@@ -9,6 +8,7 @@ import re
 
 import numpy as np
 
+from .delivery_source import check_night
 from .delivery import digest, inspect_product
 from .naming import source_order
 from .delivery_identity import delivery_filename
@@ -28,9 +28,11 @@ def product_payload(path, result, night):
     before = digest(path)
     hdus, wave, flux, sigma, good, meta = inspect_product(path, object_name=result['object'])
     header = hdus[0].header
-    if date.fromisoformat(header['DATE-OBS'][:10]) not in {
-            date.fromisoformat(night), date.fromisoformat(night) + timedelta(days=1)}:
-        raise ValueError('Product belongs to another observing night')
+    check_night(header['DATE-OBS'], night)
+    if result.get('role', 'science') != 'science':
+        raise ValueError('Only science exposures are eligible for delivery')
+    if 'provisional' in str(result.get('status')).lower() or result.get('wavelength_validated') is False:
+        raise ValueError('Provisional reduction is not release ready')
     if header.get('QUALITY') not in {'Rapid', 'Final', 'Low', 'Med', 'High'}:
         raise ValueError('Spectrum quality has not been recorded')
     filename = delivery_filename(path, header, header['OBJECT'])
@@ -61,7 +63,7 @@ def product_payload(path, result, night):
 
 def render_delivery(page, revision, run, manuals=()):
     frames = page.read(revision / 'observing-log.json').get('frames', [])
-    science = {Path(f['path']).name: f for f in frames if f.get('role') == 'science'}
+    science = {f['path']: f for f in frames if f.get('role') == 'science'}
     groups = {}
     for frame in science.values():
         name = frame.get('metadata', {}).get('OBJECT', 'Unknown')
@@ -69,14 +71,18 @@ def render_delivery(page, revision, run, manuals=()):
     selected = {}
     for folder, manifest in [(revision / 'reduction', run), *manuals]:
         for result in manifest.get('results', []):
-            raw = Path(result.get('raw', '')).name
+            raw = result.get('raw', '')
             if raw in science:
-                selected[raw] = (folder, result)
-    for raw, (folder, result) in selected.items():
+                selected[raw] = (folder, result, manifest)
+    for raw, (folder, result, manifest) in selected.items():
         target = science[raw].get('metadata', {}).get('OBJECT', 'Unknown')
         group = groups[target]
         path = folder / 'products' / Path(result.get('product', '')).name
         try:
+            if manifest.get('status') == 'PROVISIONAL':
+                raise ValueError('Provisional reduction is not release ready')
+            if result.get('raw_sha256', science[raw].get('sha256')) != science[raw].get('sha256'):
+                raise ValueError('Science exposure hash mismatch')
             path.resolve().relative_to(page.root)
             group['products'].append(product_payload(path, result, page.night))
         except (OSError, ValueError, KeyError, TypeError) as error:

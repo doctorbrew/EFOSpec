@@ -22,6 +22,7 @@ def project(epoch_page):
     import shutil
     shutil.copytree(root,engine/'runs'/NIGHT/'efospec')
     root=engine/'runs'/NIGHT/'efospec'
+    (root/'nightly/current.json').unlink()  # The worker selects its revision on launch.
     revision=root/'nightly/revision-1'
     folder=revision/'reduction'
     product=folder/'products/spectrum.fits'
@@ -46,6 +47,7 @@ def project(epoch_page):
 def fake_worker(night,project_root,worker,stage='all',**kwargs):
     assert worker
     revision=project_root/'runs'/night/'efospec/nightly/revision-1'
+    save(revision.parent/'current.json',dict(night=night,revision=revision.name))
     return dict(read(revision/'night.json'), output_dir=str(revision))
 
 

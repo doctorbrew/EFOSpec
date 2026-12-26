@@ -27,7 +27,9 @@ Nightly reports link these individual PDFs and the root HTML manual under
 **Reduction Archive → Reduction manuals**. Report generation snapshots the
 available files into the dated revision's `documentation/` directory and
 includes them in both the sibling asset bundle and portable HTML downloads.
-Missing local manuals are labelled unavailable; older snapshots are preserved.
+Flat workers can bundle the checkout HTML manual even when running in a separate
+project. They do not automatically import private reference PDFs from the checkout.
+Missing manuals are labelled unavailable. Earlier snapshots are preserved.
 IRAF preparation and list helpers live in `scripts/`.
 After editing, rebuild the root HTML, check internal anchors and embedded
 downloads, and verify command examples against the installed entry points.

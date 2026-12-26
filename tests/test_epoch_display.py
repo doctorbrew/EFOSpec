@@ -78,7 +78,7 @@ raise SystemExit(result.returncode)
         assert 'Building metadata' not in result.stdout
         assert 'saved worker JSON' not in result.stdout
         assert 'Exposure 1/7: Feige110' in result.stdout
-        assert 'Retained:   16 verified successes' in result.stdout
+        assert 'Retained:   16 verified calculations' in result.stdout
         assert result.stdout.count('Warning: Background needs review') == 1
         assert 'Warning: Flux response unavailable' in result.stdout
         assert 'Status: counts extracted' in result.stdout

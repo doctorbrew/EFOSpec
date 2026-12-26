@@ -6,7 +6,7 @@ bulk API schema. See docs/guides/wiserep-delivery.md for sources and ingestion s
 
 import argparse
 import csv
-from datetime import date, timedelta, timezone
+from datetime import date, timezone
 import json
 import math
 import os
@@ -21,7 +21,8 @@ from astropy import units as u
 from astropy.io import fits
 from astropy.time import Time
 
-from .delivery import digest, prepare, inspect_product, delivery_generation, check_generation
+from .delivery import digest, prepare, inspect_product, check_generation
+from .delivery_source import check_destination, check_night, delivery_source
 from .delivery_identity import reviewed_name, delivery_filename, apply_identity
 from .wiserep_tar import write_tar, validate_tar
 from . import wiserep_pessto
@@ -86,12 +87,14 @@ def init_manifest(night, products, output, *, profile='standard', run_mjd=None):
     if profile == 'pessto' and (type(run_mjd) is not int or run_mjd < 0):
         raise ValueError('PESSTO profile requires --run-mjd (legacy processing-run MJD)')
     output = Path(output).resolve()
+    check_destination(output)
     rows = []
     for product in products:
         product = Path(product).resolve()
-        generation = delivery_generation(product)
+        saved = delivery_source(product)
         hdus, *_ = inspect_product(product)
         h = hdus[0].header
+        check_night(h['DATE-OBS'], night)
         delivery_filename(product, h, h['OBJECT'])
         hdus.close()
         if h.get('FILETYPE') != 22208:
@@ -106,12 +109,11 @@ def init_manifest(night, products, output, *, profile='standard', run_mjd=None):
             quality=h.get('QUALITY', ''), iau_name=None, object_type_id=None,
             redshift=None, host=None, related_files=[],
         ))
-        if generation:
-            rows[-1]['science_selection']=generation
-            check_generation(product,rows[-1])
         if profile == 'pessto':
-            inputs = wiserep_pessto.saved_inputs(product)
-            rows[-1].update(inputs or dict(raw=None, raw_sha256=None))
+            rows[-1].update(wiserep_pessto.saved_inputs(product, saved=saved) or dict(raw=None, raw_sha256=None))
+        if saved.selection:
+            rows[-1]['science_selection'] = saved.selection
+            check_generation(product, rows[-1])
     if not rows:
         raise ValueError('Select at least one spectrum')
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -156,6 +158,7 @@ def package(manifest, destination, *, archive_format='tgz', timestamp=None,
     packaged_at = Time(timestamp, format='isot', scale='utc') if timestamp else Time.now()
     stamp = packaged_at.to_datetime(timezone=timezone.utc).strftime('%Y%m%d_%H_%M')
     manifest, destination = Path(manifest).resolve(), Path(destination).resolve()
+    check_destination(destination)
     if destination.exists():
         raise ValueError('Destination exists; use a new delivery revision')
     config = json.loads(manifest.read_text())
@@ -223,9 +226,7 @@ def package(manifest, destination, *, archive_format='tgz', timestamp=None,
         if pessto or required_wavelength_range is not None:
             coverage_records.append(wiserep_pessto.coverage(
                 source, row.get('required_wavelength_range', required_wavelength_range)))
-        obs_day = date.fromisoformat(str(h['DATE-OBS'])[:10])
-        if obs_day not in {night, night + timedelta(days=1)}:
-            raise ValueError('Spectrum is outside the specified observing night')
+        check_night(h['DATE-OBS'], night.isoformat())
         if row.get('quality') not in {'Rapid', 'Final', 'Low', 'Med', 'High'}:
             raise ValueError('Explicit spectrum quality required')
         if h.get('QUALITY') and h['QUALITY'] != row['quality']:
