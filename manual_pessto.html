@@ -7,7 +7,7 @@
 </style></head><body><main><header><strong>ePESSTO+ / EFOSC2</strong><span>NTT reduction manual · updated 26 December 2026</span></header>
 <h1>NTT/EFOSC2 reduction manual</h1>
 <p>For the experimental native pipeline, go to <a href="#efospec">EFOSpec with PypeIt</a>. The two IRAF workflows use a separate environment. Replace example dates and filenames with your observing night and exposures.</p>
-<nav aria-label="Reduction workflows"><a href="#environments">Start here</a><a href="#fast">1 · IRAF fast</a><a href="#full">2 · IRAF full</a><a href="#efospec">3 · EFOSpec</a><a href="#pypeit-steps">PypeIt steps</a><a href="#delivery">4 · WISeREP delivery</a></nav>
+<nav aria-label="Reduction workflows"><a href="#environments">Start here</a><a href="#fast">1 · IRAF fast</a><a href="#full">2 · IRAF full</a><a href="#efospec">3 · EFOSpec</a><a href="#delivery">4 · WISeREP delivery</a></nav>
 <div class="table"><table><thead><tr><th>Workflow</th><th>Input</th><th>Result</th></tr></thead><tbody><tr><td>IRAF fast</td><td>One raw science exposure; archived calibrations</td><td>Rapid extracted, wavelength- and flux-calibrated spectrum</td></tr><tr><td>IRAF full</td><td>Science, standards, bias, flats and arcs</td><td>2D reduction, extraction and standard-based calibration</td></tr><tr><td>EFOSpec</td><td>One dated raw-data directory and matching calibrations</td><td>PypeIt extraction, saved QA, desktop review and nightly log</td></tr></tbody></table></div>
 <section id="environments"><h2>Start here</h2>
 <h3>Activate the right environment</h3>
@@ -151,91 +151,17 @@ kpsewhich type1ec.sty</code></pre>
 <pre><code>python -m pip install -c constraints.txt 'pytest&gt;=7,&lt;9'
 python -m pytest -q tests/test_native_end_to_end.py::test_full_raw_reduction_without_legacy_access</code></pre>
 <p>One test should pass. It generates three biases, three flats, an arc, a standard and a science exposure. It checks flux and replay in the paired engine. It does not create an observing-night report.</p></details></li>
-<li id="efospec-input"><strong>Choose one input route.</strong> Copy uncompressed raw spectra, a matching standard, biases, flats, arcs and acquisition images to <code>data/2024-11-14/</code>. Alternatively, use the ESO archive. Export <code>ESO_TOKEN</code> or both <code>ESO_USERNAME</code> and <code>ESO_PASSWORD</code> privately. Protected metadata requires a token. Only download authorized data. Add <code>--programme YOUR_PROGRAMME_ID</code> to both commands to restrict the default whole-night search. Inspect the preview first.
+<li><strong>Choose one input route.</strong> Copy uncompressed raw spectra, a matching standard, biases, flats, arcs and acquisition images to <code>data/2024-11-14/</code>. Alternatively, use the ESO archive. Export <code>ESO_TOKEN</code> or both <code>ESO_USERNAME</code> and <code>ESO_PASSWORD</code> privately. Protected metadata requires a token. Only download authorized data. Add <code>--programme YOUR_PROGRAMME_ID</code> to both commands to restrict the default whole-night search. Inspect the preview first.
 <pre><code>efospec download 2024-11-14 --with-calibrations --dry-run
 efospec download 2024-11-14 --with-calibrations</code></pre>
 <p>A download manifest controls which files enter the inventory. Repeat to verify saved frames and retrieve missing files. Resolve incomplete downloads before reduction. Narrowing a query can retain previous downloads.</p></li>
-<li><strong>Reduce the night.</strong> Choose one route. Use this shortcut for the full night or follow the <a href="#pypeit-steps">individual PypeIt steps</a> below.
+<li><strong>Reduce the night.</strong>
 <pre><code>efospec night 2024-11-14 --skip-lightcurves</code></pre>
 <p>The pipeline builds calibration frames, fits He–Ar arcs, masks cosmic rays, measures the sky and extracts optimal and boxcar spectra. It seeks a same-night standard matching grism, filter, slit, binning and readout. Acquisition matching uses Astrometry.net with local indexes and online catalogues. Standard references can also require the network. Omit <code>--skip-lightcurves</code> to try optional <a href="https://github.com/doctorbrew/EFOSpec/blob/master/docs/guides/lightcurves.md">ARGUS photometry</a>. The flag skips only ARGUS.</p>
-<h3 id="pypeit-steps">PypeIt reduction steps</h3>
-<p>Use these three commands <strong>instead of the full run above</strong> when you want to inspect the inventory before extracting. Start in the checkout with the EFOSpec environment active. <a href="#efospec-input">Prepare the raw frames</a> for one observing night (noon UTC to the next noon UTC). Use the starting date. Run one command at a time in the same terminal. For a single target, use the <a href="#efospec-target">target selection example</a> in place of 01–03.</p>
-<pre><code>night=2024-11-14
-
-# 01 — Inventory the science, standard and calibration FITS in data/$night/.
-python scripts/01_log_epoch.py "$night"</code></pre>
-<p>Open <code>observing-log.csv</code> in the revision printed by 01. Check each <code>OBJECT</code>, UTC, exposure time, role, grism, filter and slit. Keep all raw standards and any download manifest intact.</p>
-<pre><code># 02 — Calibrate the detector and wavelength grid, then extract each exposure.
-# Fit the standards first. Apply the matching response and write FITS and ASCII.
-python scripts/02_reduce_epoch.py "$night"</code></pre>
-<p>On exit 0 or 1 continue to 03. If the worker exits 2, stop and inspect the transcript. A partial extraction can still yield useful counts and diagnostics.</p>
-<pre><code># 03 — Render the spectra, traces, spatial profiles and calibration checks.
-python scripts/03_report_epoch.py "$night"</code></pre>
-<p>Open <code>runs/2024-11-14/NightlyLog_*.html</code> and check the issues for each exposure. On a new night, list the exported spectra and flags after 03 with</p>
-<pre><code>out="runs/$night"
-find "$out/QC/diagnostics" "$out/extraction" -type f \
-  \( -name '*_f.fits' -o -name '*_f.asci' -o -name '*_f.quality.asci' \) -print</code></pre>
-<h3>From the ALFOSC scripts to EFOSC2</h3>
-<p>The left column identifies the steps in the earlier NOT/ALFOSC recipe. Run the EFOSpec commands above for NTT/EFOSC2. EFOSpec calls PypeIt directly from Python.</p>
-<div class="table"><table><thead><tr><th>ALFOSC reference</th><th>EFOSpec action</th><th>What to inspect after 03</th></tr></thead><tbody>
-<tr><td><code>create_datasets.py</code></td><td>01 inventories the dated raw folder and records file identities and checksums. There is no separate <code>.pypeit</code> file to edit for each target.</td><td><code>QC/metadata/observing-log.csv</code> lists the frames. Check the standard and arc coverage for every setup.</td></tr>
-<tr><td><code>run_pypeit</code> for one or many targets</td><td>02 builds bias and flat calibrations, processes the detector, masks cosmic rays, fits He–Ar arcs and checks the sky. It traces the source on the 2D frame, models the local background and extracts optimal and boxcar counts.</td><td>Compare the 2D views before and after sky subtraction. Review <code>wavelength_calib/</code> and the native <code>spec1d</code> counts and <code>spec2d</code> diagnostics in <code>QC/pypeit/</code>.</td></tr>
-<tr><td><code>create_sensfunc.py</code> and <code>plot_sens.py</code></td><td>02 processes standards before science. It fits the sensitivity function against a physical reference spectrum.</td><td>Inspect <code>flux_calib/</code> and the desktop <strong>Flux calibration</strong> panel. Check the standard identity, fit residuals, excluded regions and coverage at both ends.</td></tr>
-<tr><td><code>apply_fluxcal.py</code></td><td>02 applies the nearest successful same-night response matching grism, filter, slit, binning and readout. A tie or missing match leaves the extracted counts for review.</td><td>Inspect the selected response and the target's own wavelength checks. Keep the native counts intact. The calibrated flux files end in <code>_f.fits</code>.</td></tr>
-<tr><td><code>combine_spectra.py</code> or <code>combinenew_spectra.py</code></td><td><strong>EFOSpec keeps sub-exposures separate.</strong> The collage displays several spectra without combining their fluxes.</td><td>For two exposures of one target, verify the same source in both, compare line positions and flux scales, then check sky residuals, masks and uncertainties. Any coaddition needs a separate reviewed workflow.</td></tr>
-<tr><td><code>pypeit_tellfit</code> with <code>telluric_ALFOSC.par</code> and <code>--objmodel poly</code></td><td>Telluric correction is off by default. The optional EFOSC2 trial fits a physical standard and tests transfer to a separate standard exposure.</td><td>See <a href="#telluric-trial">the optional trial below</a>. A sensitivity fit alone leaves atmospheric absorption in the spectrum.</td></tr>
-<tr><td><code>convert_spec1d.py</code></td><td>02 writes the text spectrum directly. The default <code>_f.asci</code> contains air wavelength in Å and primary flux density in erg s⁻¹ cm⁻² Å⁻¹.</td><td>Keep the matching <code>_f.quality.asci</code> and FITS. The two-column text file omits errors. Read the FITS sigma band, <code>VALID</code> and <code>CALIBRATION_FLAGS</code> together.</td></tr>
-</tbody></table></div>
-<details id="efospec-target"><summary>One target, the full night or a new flux fit</summary>
-<p>For all targets use one dated job. Never launch parallel <code>xargs</code> workers on the same EFOSpec night. For one target use this alternative to the full run or 01–03. Replace <code>EXACT_OBJECT</code> with the FITS value, keeping the quotes. Matching standard candidates are included automatically.</p>
-<pre><code>night=2024-11-14
-efospec night "$night" --target "EXACT_OBJECT" --skip-lightcurves</code></pre>
-<p>After publication, replace the example basenames with actual raw filenames including <code>.fits</code>. These commands only preview work. Choose the first to reapply a saved response to one science extraction, or the second to refit a shared standard and see which spectra depend on it.</p>
-<pre><code>efospec rerun "$night" --step flux --exposure "SCIENCE_RAW.fits"
-efospec rerun "$night" --step flux --calibration "STANDARD_RAW.fits"</code></pre>
-<p>Check the affected exposures and blocked jobs. To proceed, repeat only the chosen command with <code>--apply DIGEST</code>, using its exact preview digest. Recheck all affected spectra.</p></details>
-<details><summary>Choosing the trace and background in strong host light</summary>
-<pre><code>efospec gui "runs/$night"</code></pre>
-<p>Check the acquisition and the spatial profile for each exposure. The earlier ALFOSC example used pixel 250 and <code>--objid</code>. EFOSpec looks for the strongest distinct positive peak within 15 spatial pixels of its expected position. A compact host nucleus can win that search. Select the intended trace explicitly if needed. A reviewed exposure-specific choice takes precedence.</p>
-<p>In <strong>Aperture &amp; sky</strong>, check the boxcar half-width and place one clean band on each side, outside the aperture and source wings. Start with 30 binned spatial pixels per band. Widths of 15–50 pixels and spatial degrees 1–3 are available. Inspect the residual 2D frame for oversubtraction and surviving host lines. If either side lacks support, stop for review. Save a recipe and extract a new revision. A smooth local fit cannot establish separation of overlapping SN and host light.</p>
-<p><strong>ALFOSC reference only.</strong> These settings illustrate the earlier crowded-field recipe. They are not EFOSpec configuration input.</p>
-<pre><code>[reduce]
-    [[skysub]]
-        no_local_sky = True
-        mask_by_boxcar = True
-        bspline_spacing = 0.3
-    [[extraction]]
-        boxcar_radius = 2.0</code></pre>
-<p>In EFOSpec, <code>no_local_sky=True</code> prevents a second fit after the bounded sky model has been supplied. The bounded fit uses spectral B-spline spacing 1.0 and a spatial polynomial. Adjust the aperture and band positions in detector pixels in the GUI. The ALFOSC radius and masking switch are specific to that recipe.</p></details>
-<details><summary>Checking the arc solution and sky shift</summary>
-<p><strong>ALFOSC reference only.</strong> The earlier wavelength recipe was</p>
-<pre><code>[calibrations]
-    [[wavelengths]]
-        method = holy-grail
-        lamps = HeI,NeI,ArI</code></pre>
-<p>EFOSpec identifies He–Ar lines using EFOSC2 grism constraints and fits the wavelength solution with PypeIt. Leave the ALFOSC lamp list and method out of the EFOSC2 run. In <strong>Wavelength</strong>, inspect the matched lines, residuals, outermost identifications and sky shift. Flagged detector edges can extend beyond the arc constraints. A passing sky check alone does not validate those edges.</p></details>
-<details id="telluric-trial"><summary>Optional telluric trial on a new night</summary>
-<p>For a fresh native reduction, check that <code>QC/metadata/run.json</code> contains the science results and at least two usable standard exposures of the same setup. If the night reused earlier spectra, use the original reduction manifest containing those exposures. A reuse-only manifest can have empty <code>standards</code> and <code>results</code> lists.</p>
-<pre><code>run="runs/$night/QC/metadata/run.json"</code></pre>
-<details><summary>Find the original manifest for a retained exposure</summary>
-<p>From the checkout, run this read-only lookup for a settled night. Set <code>run</code> to the printed <code>run.json</code> path for the target. Check for the science result and the required standards in that one native reduction. If unavailable, leave the spectrum uncorrected.</p>
-<pre><code>python - "$night" &lt;&lt;'PY'
-from pathlib import Path
-import sys
-from efospec.night_layout import resolve_night
-from efospec.night_records import selected_night
-
-record = selected_night(resolve_night(Path.cwd(), sys.argv[1]))
-for raw in sorted(record["raw"]):
-    entry = record["artifacts"]["extraction/" + raw]
-    print(record["targets"][raw], raw, Path(entry["source"]) / "run.json")
-PY</code></pre></details>
-<pre><code># Fit and test the standards only. Use a new output directory for each trial.
-efospec telluric "$night" --run "$run" \
-  --config configs/telluric_efosc.par \
-  --output "runs/development/telluric-$night-01"</code></pre>
-<p>The first fit may download the atmospheric model. Inspect <code>fits</code>, <code>fit_errors</code> and <code>transfers</code> in the trial's <code>run.json</code>. To request corrected copies, repeat with <code>--apply-science</code> and a fresh output directory. Review <code>products</code>, <code>skipped</code>, transmission and residuals. The routine checks individual bands, wavelength evidence, time and airmass. A completed command can yield no corrected spectra. Keep these trials separate from the published night.</p></details>
-</li>
+<details><summary>Run in three stages instead</summary><pre><code>python scripts/01_log_epoch.py 2024-11-14
+python scripts/02_reduce_epoch.py 2024-11-14
+python scripts/03_report_epoch.py 2024-11-14</code></pre>
+<p>Run separately. Inspect <code>observing-log.csv</code> in the revision printed by 01. Check times, setups, targets and standards. The published metadata copy appears after 03. Continue to 03 after exit 0 or 1 from 02.</p></details></li>
 <li><strong>Check the result and read the log.</strong> Exit 0 means the requested stages completed. Exit 1 means partial completion. Even 03 can return 1 and write a useful log, for example when acquisitions are missing. On exit 2 stop and inspect the transcript.
 <p>Open <code>runs/2024-11-14/NightlyLog_*.html</code> in a browser. The UTC filename marks the build time. Where available, <code>runs/2024-11-14/efospec/index.html</code> opens the latest report. Historical nights with <code>efospec/nightly/current.json</code> use that index directly. Do not mix the layouts.</p>
 <p>Use <strong>Jump to target</strong>. Compare the trace with the acquisition, the 2D spectrum before and after sky subtraction and both background bands. A nearby peak may belong to a host or neighbour. Check arc support, responses and residuals. The nightly optical check uses full-spectrum and regional sky agreement. The 6363 Å line is a separate diagnostic. Gr16 needs red sky checks for both science and standard.</p>
