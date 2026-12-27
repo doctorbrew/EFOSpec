@@ -27,7 +27,8 @@ export ESO_PASSWORD='your-eso-password'
 python -m efospec download 2026-10-29
 # Preview a programme-specific selection, including its raw calibration associations:
 python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibrations --dry-run
-# Run the same command without --dry-run to download it.
+# Download with the defaults of six concurrent transfers and two retries.
+python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibrations --workers 6 --retries 2
 ```
 
 - Open a new terminal after changing `.zshrc`; the downloader reads exported variables only.
@@ -35,6 +36,20 @@ python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibratio
 - Optional `ESO_TOKEN` takes precedence; it also enables searches for protected metadata.
 - Username/password authentication applies to file downloads; metadata queries remain anonymous.
 - Proprietary files require **Data Access** rights for their programme.
+- `--workers 1` through `--workers 6` sets simultaneous file downloads (default 6).
+  Each worker has its own ESO session. One coordinator saves the manifest
+  after each completed file. Archive searches and calibration lookups stay serial.
+- `--retries 0` through `--retries 5` sets additional file attempts (default 2).
+  Transient network errors and HTTP 408, 429, 500, 502, 503 or 504 can be
+  retried with backoff. HTTP 429 or a Retry-After header pauses new requests
+  across all workers. Delays over 60 seconds or date-based delays leave the
+  remaining files for a later invocation.
+  Invalid FITS, certificate and access errors need review.
+- After Ctrl-C, let active requests finish or time out before restarting.
+  Repeat the same command to reuse verified files and restart incomplete files.
+- The percentage counts files processed. MB and MB/s count completed downloads
+  before decompression. ETA extrapolates elapsed time per file. The next update
+  appears when a file succeeds or exhausts its retries.
 - Default selection: all raw EFOSC2 exposures from noon UTC to the following noon.
 - `--programme ID`: restrict the night query; no programme is hard-coded.
 - `--spectra-only`: omit imaging/acquisition frames from that query.

@@ -148,6 +148,7 @@ python -m pytest -q tests/test_native_end_to_end.py::test_full_raw_reduction_wit
 <li><strong>Choose one input route.</strong> Copy uncompressed raw spectra, a matching standard, biases, flats, arcs and acquisition images to <code>data/2024-11-14/</code>. Alternatively, use the ESO archive. Export <code>ESO_TOKEN</code> or both <code>ESO_USERNAME</code> and <code>ESO_PASSWORD</code> privately. Protected metadata requires a token. Only download authorized data. Add <code>--programme YOUR_PROGRAMME_ID</code> to both commands to restrict the default whole-night search. Inspect the preview first.
 <pre><code>efospec download 2024-11-14 --with-calibrations --dry-run
 efospec download 2024-11-14 --with-calibrations</code></pre>
+<p>EFOSpec downloads up to six files at once by default and retries temporary failures twice. Add <code>--workers 1</code> for serial downloads or <code>--retries 0</code> to disable retries.</p>
 <p>A download manifest controls which files enter the inventory. Repeat to verify saved frames and retrieve missing files. Resolve incomplete downloads before reduction. Narrowing a query can retain previous downloads.</p></li>
 <li><strong>Reduce the night.</strong>
 <pre><code>efospec night 2024-11-14</code></pre>

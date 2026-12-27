@@ -204,8 +204,11 @@ def main(argv=None):
     download.add_argument('--with-calibrations', action='store_true', help='Also retrieve associated raw calibrations, including other dates')
     download.add_argument('--dry-run', action='store_true', help='Compare fresh ESO selection with verified local files; save diff without downloading FITS')
     download.add_argument('--public-only', action='store_true', help='Ignore ESO credentials and attempt anonymous downloads')
+    from .download import DEFAULT_DOWNLOAD_WORKERS, positive_timeout
+    download.add_argument('--workers', type=int, choices=range(1, 7), default=DEFAULT_DOWNLOAD_WORKERS,
+                          help='Concurrent file transfers (default %(default)s)')
+    download.add_argument('--retries', type=int, choices=range(6), default=2, help='Retries per transient file failure (default 2)')
     download.add_argument('--json', action='store_true', help='Print the machine-readable result as JSON')
-    from .download import positive_timeout
     download.add_argument('--connect-timeout', type=positive_timeout, default=45, metavar='SECONDS',
                           help='Connection/TLS timeout per request (default: 45 seconds)')
     download.add_argument('--read-timeout', type=positive_timeout, default=90, metavar='SECONDS',
@@ -459,6 +462,7 @@ def main(argv=None):
                                         spectra_only=args.spectra_only, with_calibrations=args.with_calibrations,
                                         dry_run=args.dry_run, public_only=args.public_only,
                                         connect_timeout=args.connect_timeout, read_timeout=args.read_timeout,
+                                        workers=args.workers, retries=args.retries,
                                         progress=(lambda message: print(message, file=sys.stderr, flush=True)) if args.json else None,
                                         events=display.event if display else None)
             finally:

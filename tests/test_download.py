@@ -40,6 +40,16 @@ def response(payload, status=200):
     return result
 
 
+def file_responses(files):
+    """Match the requested exposure even when the calibration arrives first."""
+    def get(url, *, stream):
+        payload = files[url.removeprefix(FILES)]
+        if isinstance(payload, Exception):
+            raise payload
+        return response(payload)
+    return get
+
+
 def table_bytes(rows):
     stream = io.BytesIO()
     Table(rows=rows).write(stream, format='votable')
@@ -278,7 +288,7 @@ class DownloaderTests(unittest.TestCase):
         self.client.associations.return_value = [
             {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
             {'semantics': '#calibration', 'access_url': file_url(CAL)}]
-        self.client.get.side_effect = [response(raw()), response(raw(CAL, '2026-10-25T09:00:00'))]
+        self.client.get.side_effect = file_responses({ID: raw(), CAL: raw(CAL, '2026-10-25T09:00:00')})
         first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
         old = json.loads(Path(first['manifest']).read_text())['files'][1]
         self.client.get.reset_mock()
@@ -326,7 +336,7 @@ class DownloaderTests(unittest.TestCase):
         self.client.associations.return_value = [
             {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
             {'semantics': '#calibration', 'access_url': file_url(late)}]
-        self.client.get.side_effect = [response(raw()), response(raw(late))]
+        self.client.get.side_effect = file_responses({ID: raw(), late: raw(late)})
         first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
         original = Path(first['output_dir'])/'calibrations'/(late+'.fits')
         before = original.stat().st_mtime_ns
@@ -407,7 +417,8 @@ class DownloaderTests(unittest.TestCase):
             {'semantics': '#this', 'description': 'complete="true" certified="false" mode="Raw2Raw"'},
             {'semantics': '#calibration', 'access_url': file_url(CAL), 'eso_category': 'BIAS'},
             {'semantics': '#calibration', 'access_url': file_url(CAL), 'eso_category': 'BIAS'}]
-        self.client.get.side_effect = [DownloadError('ESO access denied'), response(raw(CAL, '2026-10-25T09:00:00'))]
+        self.client.get.side_effect = file_responses({
+            ID: DownloadError('ESO access denied'), CAL: raw(CAL, '2026-10-25T09:00:00')})
         result = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
         self.assertEqual((result['status'], result['selected'], result['complete'], result['failed']),
                          ('incomplete', 2, 1, 1))
@@ -433,8 +444,10 @@ class DownloaderTests(unittest.TestCase):
         from efospec.__main__ import main
         with patch('efospec.download.download_night', return_value={'status': 'incomplete'}) as download, redirect_stdout(io.StringIO()):
             status = main(['download', '2026-10-29', '--json', '--programme', '117.29T8.002', '--with-calibrations',
-                           '--connect-timeout', '60', '--read-timeout', '120'])
+                           '--connect-timeout', '60', '--read-timeout', '120', '--workers', '4', '--retries', '0'])
         self.assertEqual(status, 1)
+        self.assertEqual(download.call_args.kwargs['workers'], 4)
+        self.assertEqual(download.call_args.kwargs['retries'], 0)
         self.assertTrue(download.call_args.kwargs['with_calibrations'])
         self.assertEqual(download.call_args.kwargs['programme'], '117.29T8.002')
         self.assertEqual(download.call_args.kwargs['connect_timeout'], 60)
@@ -455,6 +468,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('EFOSpec download · 2026-10-29', output)
         self.assertIn('Result: Files complete; calibration checks incomplete', output)
+        self.assertIn('MB/s · ETA', output)
         self.assertRegex(output, r'Files available:\s+1 / 1')
         self.assertRegex(output, r'Failed transfers:\s+0')
         self.assertRegex(output, r'Association warnings:\s+1')
@@ -504,7 +518,9 @@ class DownloaderTests(unittest.TestCase):
     def test_json_cli_preserves_machine_readable_summary(self):
         code, output = self.run_human_cli('--json')
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(output)['downloaded'], 1)
+        result = json.loads(output)
+        self.assertEqual(result['downloaded'], 1)
+        self.assertEqual(json.loads(Path(result['manifest']).read_text())['workers'], 6)
 
 
 class ESOClientForTest:
