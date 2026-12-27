@@ -361,7 +361,7 @@ def _index(state, output):
 
 def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_calibrations=None,
               targets=None, reviewed_sources=None, flux_calibration=None, calibration_groups=None,
-              iraf_comparison=False, skip_lightcurves=False,
+              iraf_comparison=False, skip_lightcurves=False, atlas_bin_nightly=False,
               rerun_all=None, wavelength_coverage=None, gr11_coverage=None, worker=False, flat_selection=None, on_revision=None):
     night=_date(night)
     if not worker:
@@ -372,7 +372,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                 plot_python=plot_python,native_calibrations=native_calibrations,targets=targets,
                 reviewed_sources=reviewed_sources,flux_calibration=flux_calibration,
                 calibration_groups=calibration_groups,iraf_comparison=iraf_comparison,
-                skip_lightcurves=skip_lightcurves,
+                skip_lightcurves=skip_lightcurves,atlas_bin_nightly=atlas_bin_nightly,
                 rerun_all=rerun_all,wavelength_coverage=wavelength_coverage,gr11_coverage=gr11_coverage))
     from .spectral_coverage import coverage_settings, saved_coverage_settings
     coverage=coverage_settings(wavelength_coverage,gr11_coverage)
@@ -413,7 +413,7 @@ def run_epoch(night, *, stage='all', project_root='.', plot_python=None, native_
                    **coverage,
                    'reduction_mode':'all' if rerun_all else 'missing',
                    'iraf_comparison':bool(iraf_comparison),
-                   'skip_lightcurves':bool(skip_lightcurves),
+                   'skip_lightcurves':bool(skip_lightcurves),'atlas_bin_nightly':bool(atlas_bin_nightly),
                    'stages':{},'status':'running'}
             if worker:
                 state['flat_worker'] = True
@@ -509,6 +509,8 @@ def add_arguments(parser):
                       help='Default: process new or unsuccessful exposures; retain verified calculations, including eligible provisional results')
     mode.add_argument('--rerun-all', dest='rerun_all', action='store_true',
                       help='Reprocess all selected exposures into a new revision; preserve earlier products')
+    from .atlas_photometry import add_bin_argument
+    add_bin_argument(parser)
     parser.add_argument('--skip-lightcurves',action='store_true',help='Skip automatic public photometry in a full nightly run')
     parser.add_argument('--iraf-comparison',action='store_true',
                         help='Compare matched IRAF flux products found recursively beside the raw data; no reduction changes')
@@ -544,5 +546,5 @@ def script_main(stage):
                                   reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                   calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
                                   rerun_all=args.rerun_all,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage,
-                                  skip_lightcurves=args.skip_lightcurves))
+                                  skip_lightcurves=args.skip_lightcurves,atlas_bin_nightly=args.atlas_bin_nightly))
     except (OSError,ValueError,ImportError) as exc:parser.exit(2,f'[{args.night}] {exc}\n')

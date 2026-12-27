@@ -312,7 +312,7 @@ def main(argv=None):
                                        reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                        calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
                                        rerun_all=args.rerun_all,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage,
-                                       skip_lightcurves=args.skip_lightcurves))
+                                       skip_lightcurves=args.skip_lightcurves,atlas_bin_nightly=args.atlas_bin_nightly))
         if args.command == 'background-gui':
             from .background_gui import launch
             return launch(args.packet)

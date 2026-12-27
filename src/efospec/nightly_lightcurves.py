@@ -84,7 +84,8 @@ def run_lightcurves(output):
         else:
             try:
                 path = fetch(state['night'], target, ra, dec, source,
-                             project_root=project, discovery=discoveries.get(canonical(target)))
+                             project_root=project, discovery=discoveries.get(canonical(target)),
+                             atlas_bin_nightly=state.get('atlas_bin_nightly', False))
             except Exception as exc:
                 # Never echo credential-bearing transport exception messages.
                 path = unavailable(output, state, target, exposures,

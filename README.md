@@ -113,7 +113,10 @@ efospec night "$night"
 This runs inventory, reduction and reporting with [public photometry](docs/guides/lightcurves.md).
 No photometry key is required. Fink supplies public ZTF alerts and Rubin
 detections and forced fluxes. Full TNS photometry and ZTF forced histories
-need matching public exports. Add `--skip-lightcurves` to skip photometry queries.
+need matching public exports. For [ATLAS c/o forced photometry](docs/guides/lightcurves.md#atlas-forced-photometry),
+place a difference-image export such as `data/2026-12-03/photometry/2026alet.atlas.txt`
+before the run. Use `.atlas.direct.txt` for direct images. Add `--atlas-bin-nightly`
+for nightly means or `--skip-lightcurves` to skip photometry imports and queries.
 Acquisition matching uses Astrometry.net with local indexes and online catalogues.
 Some standard references also need network access.
 

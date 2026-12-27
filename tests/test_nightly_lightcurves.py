@@ -126,3 +126,19 @@ def test_worker_uses_plot_python_and_failure_remains_optional(context, monkeypat
     monkeypatch.setattr(nightly, 'streaming_run', run)
     result = nightly._lightcurves(context.state, context.output)
     assert result['status'] == ('unavailable' if failed else 'complete')
+
+
+def test_nightly_import_uses_verified_ob_target_and_selected_binning(context, tmp_path):
+    directory = tmp_path / 'data/2026-12-03/photometry'
+    directory.mkdir()
+    (directory/'2026alet.atlas.txt').write_text(
+        '###MJD uJy duJy F RA Dec err Obs\n'
+        '61378.1 -10 2 c 48.76570 -2.53107 0 first\n'
+        '61378.2 4 2 c 48.76570 -2.53107 0 second\n')
+    context.state.update(atlas_bin_nightly=True)
+    lightcurves.write_json(context.output/'night.json', context.state)
+    result = nightly_lightcurves.run_lightcurves(context.output)
+    saved = json.loads(Path(result['targets']['AT2026alet']['path']).read_text())
+    assert saved['atlas']['bins'][0]['flux_ujy'] == -3
+    assert saved['points'][0]['survey'] == 'ztf'
+    assert 'atlas' not in json.loads(Path(result['targets']['ATother']['path']).read_text())

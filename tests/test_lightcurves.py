@@ -101,7 +101,8 @@ def test_attach_replaces_panel_from_normal_renderer():
 
 
 @pytest.mark.parametrize('status,expected', [('available', 0), ('unavailable', 1)])
-def test_pipeline_command_fetches_lightcurves_and_preserves_status(tmp_path, monkeypatch, status, expected):
+@pytest.mark.parametrize('binned', [False, True])
+def test_pipeline_command_fetches_lightcurves_and_preserves_status(tmp_path, monkeypatch, status, expected, binned):
     from efospec import lightcurves
     from efospec.__main__ import main
     saved = tmp_path/'lightcurve.json'
@@ -114,7 +115,7 @@ def test_pipeline_command_fetches_lightcurves_and_preserves_status(tmp_path, mon
     code = main(['lightcurves', '2026-12-03', '--target', 'AT2026alet',
                  '--ra', '12.5', '--dec', '-31.2', '--coordinate-source', 'TNS',
                  '--project-root', str(tmp_path),
-                 '--radius', '1.5'])
+                 '--radius', '1.5'] + (['--atlas-bin-nightly'] if binned else []))
     assert code == expected
     assert calls == [(('2026-12-03', 'AT2026alet', 12.5, -31.2, 'TNS'),
-                      {'project_root': str(tmp_path), 'radius': 1.5})]
+                      {'project_root': str(tmp_path), 'radius': 1.5, 'atlas_bin_nightly': binned})]

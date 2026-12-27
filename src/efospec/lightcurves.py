@@ -135,7 +135,8 @@ def discovery_context(root, night, target):
     return dict(record, mjd_utc=float(Time(stamp).utc.mjd))
 
 
-def fetch(night, target, ra, dec, coordinate_source, *, project_root='.', radius=2., discovery=None):
+def fetch(night, target, ra, dec, coordinate_source, *, project_root='.', radius=2., discovery=None,
+          atlas_bin_nightly=False):
     root = efospec_root(project_root, night)
     if not (0 <= ra < 360 and -90 <= dec <= 90 and 0 < radius <= 10):
         raise ValueError('Invalid coordinates or match radius (maximum 10 arcsec)')
@@ -166,13 +167,18 @@ def fetch(night, target, ra, dec, coordinate_source, *, project_root='.', radius
     except (ValueError, KeyError, TypeError, OverflowError) as exc:
         data = dict(points=[], tns=[], associations=[], warnings=['Unsupported broker response: '+type(exc).__name__])
     if raw.get('error_type'): data['warnings'].append('Public retrieval unavailable: '+raw['error_type'])
+    from .atlas_photometry import import_atlas
+    import_atlas(data, exports, folder, target, (ra, dec), radius, atlas_bin_nightly)
+    has_atlas = bool(data.get('atlas', {}).get('points'))
     data.update(night=night, target=target, generated_utc=stamp, spectrum_mjd_utc=stamps,
         coordinate_source=coordinate_source, ra_deg=ra, dec_deg=dec, radius_arcsec=radius,
         inventory_sha256=sha256(inventory), inventory_path=str(inventory),
         provider=raw.get('provider', 'Public photometry'), tns_catalogue=raw.get('tns_catalogue'),
         median_icrs=raw.get('surveys', {}).get('ztf', {}).get('median_icrs'),
         worker_sha256=sha256(worker), normalizer_sha256=sha256(Path(__file__)),
-        status='available' if data['points'] or data['tns'] else 'unavailable')
+        status='available' if data['points'] or data['tns'] or has_atlas else 'unavailable')
+    if has_atlas:
+        data['provider'] += ' · local ATLAS export'
     with (folder/'photometry.csv').open('w',newline='') as stream:
         fields=['survey','object_id','observation_id','band','kind','jd_original','time_scale_original',
                 'mjd_utc','flux_ujy','error_ujy','limit_ujy','quality']
@@ -235,8 +241,9 @@ def panel(page, target):
         data, folder = saved
         links=' · '.join(page.download(folder/name,label) for name,label in
             [('raw.json','Broker response'),('photometry.csv','ZTF/Rubin flux CSV'),
+             ('atlas.csv','ATLAS individual flux CSV'),('atlas-nightly.csv','ATLAS nightly flux CSV'),
              ('tns-photometry.json','TNS photometry'),('lightcurve.json','Photometry details'),
-             ('FitLightcurve.pdf','PDF')] if (folder/name).is_file())
+             ('FitLightcurve.pdf','PDF')] if (name == 'lightcurve.json' or name in data['files']) and (folder/name).is_file())
         notes = ''.join('<li>'+escape(w)+'</li>' for w in dict.fromkeys(data['warnings']))
         image=page.figure(folder/'FitLightcurve.jpg',target+' / Light curve') if (folder/'FitLightcurve.jpg').exists() else ''
         discovery = data.get('tns_catalogue')
@@ -245,6 +252,14 @@ def panel(page, target):
             note = ('<p class="tns-discovery">TNS discovery · '+escape(str(discovery['date']))+' · '
                     +str(float(discovery['magnitude']))+' mag '+escape(str(discovery['band']))
                     +' (reported system, excluded from the AB plot)</p>')
+        atlas = data.get('atlas', {})
+        if atlas.get('points'):
+            modes = ', '.join(f"{s['accepted']} {s['mode']}" for s in atlas['sources'] if s['accepted'])
+            display = ('Inverse-variance nightly means per filter and image type, noon to noon UTC. '
+                       'Errors assume independent measurements.' if atlas.get('bin_nightly')
+                       else 'Individual forced measurements.')
+            note += ('<p class="caption">ATLAS · '+escape(modes)+' exposures. '+display+
+                     ' Image type follows the filename. Direct flux may include the host.</p>')
         return ('<details class="lightcurve"><summary>Light curve — '+escape(data['status'])+'</summary>'
             '<p class="caption">'+escape(data.get('provider', 'Saved photometry'))+' · Retrieved '+escape(data['generated_utc'])+'</p>'
             + ('<ul class="qc-status-bad">'+notes+'</ul>' if notes else '') + note + image+'<p>'+links+'</p></details>')
@@ -256,6 +271,8 @@ def add_arguments(parser):
     parser.add_argument('night');parser.add_argument('--target', required=True)
     parser.add_argument('--ra',type=float,required=True);parser.add_argument('--dec',type=float,required=True)
     parser.add_argument('--coordinate-source',required=True)
+    from .atlas_photometry import add_bin_argument
+    add_bin_argument(parser)
     parser.add_argument('--radius',type=float,default=2.)
     parser.add_argument('--project-root',default='.')
     parser.add_argument('--attach-to-report',action='store_true',help='Append saved context while preserving existing nightly HTML')
@@ -272,11 +289,11 @@ def execute(args):
         with night_writer(layout) as work:
             selected_night(layout)
             path = fetch(args.night, args.target, args.ra, args.dec, args.coordinate_source,
-                         project_root=work, radius=args.radius)
+                         project_root=work, radius=args.radius, atlas_bin_nightly=args.atlas_bin_nightly)
         print(path)
         return 0 if json.loads(path.read_text())['status']=='available' else 1
     path=fetch(args.night,args.target,args.ra,args.dec,args.coordinate_source,
-        project_root=args.project_root,radius=args.radius)
+        project_root=args.project_root,radius=args.radius,atlas_bin_nightly=args.atlas_bin_nightly)
     print(path)
     if args.attach_to_report:
         print(json.dumps(attach(args.night,args.target,args.project_root)))
