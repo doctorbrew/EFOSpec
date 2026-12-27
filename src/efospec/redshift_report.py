@@ -146,7 +146,12 @@ def redshift_cells(record, *, standard=False, previous_revision=False):
         ned_text=(value+'; '+candidate['name']+f"; {candidate['separation_arcsec']:.1f} arcsec; candidate host")
     else:ned_text='Query unavailable' if ned['status']=='unavailable' else 'No galaxy within 30 arcsec'
     z=spectral.get('z_heliocentric');z_error=spectral.get('z_heliocentric_error')
-    if z is not None and math.isfinite(z):
+    if record.get('slit_review'):
+        review = record['slit_review']
+        text = f"≈ {review['z']:.4f} (tentative, topocentric)"
+        if review['atmospheric_overlap']:
+            text = f"≈ {review['z']:.3f} (tentative, topocentric, atmospheric overlap)"
+    elif z is not None and math.isfinite(z):
         detail='provisional wavelength' if not spectral['wavelength_validated'] else 'line-system candidate'
         if spectral.get('method')=='halpha_nii_complex':
             detail+='; Hα+[N II] complex, provisional'
@@ -159,6 +164,13 @@ def redshift_cells(record, *, standard=False, previous_revision=False):
         text={'reduction_unavailable':'Not measured: reduction failed','unsupported_setup':'Not measured: unsupported setup','no_host_lines':'No Host Lines Found',
               'no_reliable_line_system':'Insufficient matching lines','insufficient_data':'Insufficient data',
               'spatially_inconsistent':'Spatial check failed','ambiguous':'Ambiguous line system'}.get(spectral['status'],'No estimate')
+        review = record.get('_host_review') or {}
+        strips = review.get('offset_review', {}).get('strips', [])
+        if any(strip['hypotheses'] for strip in strips):
+            if spectral['status'] in ('no_host_lines', 'no_reliable_line_system'):
+                text = 'Tentative off-trace emission'
+            else:
+                text += ' · tentative off-trace emission'
     anchor='redshift-'+Path(record['raw']).stem
     return [escape(ned_text),f'<a href="#{escape(anchor)}">{escape(text)} ↓</a>']
 
@@ -210,7 +222,13 @@ def redshift_section(page, records, *, include_intro=True):
             content+='<div class="host-pair"><div class="host-primary">'
         content+=f'<h3>{escape(title)}</h3>'
         content+='<p>NED: '+cells[0]+'. Spectral: '+cells[1]+'.</p>'
-        if figures:
+        if record.get('slit_review'):
+            slit = record['slit_review']
+            content += '<p>'+escape(slit['description'])+'</p>'
+            content += ('<p class="qc-status-bad">Provisional wavelength calibration. '
+                        'Host association unconfirmed. Wavelengths are topocentric vacuum Å.</p>')
+            links[0] = page.download(Path(record['record_path']), 'Off-trace measurements')
+        elif figures:
             content+=extraction_caption(record)
         search=spectral.get('aperture_search',{})
         if len(search.get('trials',[]))>1:
@@ -242,6 +260,14 @@ def redshift_section(page, records, *, include_intro=True):
         content+='<p>'+ ' · '.join(links)+'</p>'
         if spectral['status']!='unsupported_setup':
             content+=page.figure(figures[0] if figures else None,title,full_width=True)
+        if record.get('centred_record'):
+            centred = record['centred_record']
+            content += '<details><summary>Original centred search</summary>'
+            content += page.download(Path(centred['record_path']), 'Centred measurements')
+            for name in centred['figures']:
+                if name.endswith('.jpg'):
+                    content += page.figure(Path(name),title+' / centred aperture',full_width=True)
+            content += review_section(page,centred)+'</details>'
         if review:
             content+='</div>'+review+'</div>'
         from .host_origin_report import origin_section

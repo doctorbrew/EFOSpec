@@ -9,6 +9,7 @@ import math
 from io import BytesIO
 from pathlib import Path
 from .paths import efospec_root
+from .trace_geometry import central_alternative
 
 from .inventory import sha256
 from .naming import source_order
@@ -197,6 +198,10 @@ class EpochPage:
                         ('uncorrected_ascii','Before telluric ASCII','_before_telluric'),
                         ('product','After telluric FITS','_after_telluric'),('ascii','After telluric ASCII','_after_telluric')])
             notes, issues = [], []
+            if run.get('slit_trace'):
+                pixel = result['target']['median_trace_trimmed_pixel']
+                issues.append(f"Reviewed {run['slit_trace']} extraction at trimmed pixel {pixel:.1f}. Residual galaxy light possible")
+                notes.append('The original extraction is preserved in the earlier nightly log.')
             recovery = result.get('processing', {}).get('background_fit', {}).get('automatic_recovery')
             if recovery:
                 issues.append('Automatic background recovery; review required')
@@ -217,6 +222,9 @@ class EpochPage:
             elif target.get('association') not in {'historical_aperture', 'operator_selected'}:
                 notes.append('Target identity unverified: the extracted trace has not been independently matched to the named target.')
                 issues.append('Target identity unverified')
+                alternative = central_alternative(target)
+                if alternative:
+                    issues.append(alternative)
             aperture_review = target.get('aperture_review', {})
             if aperture_review.get('status') == 'operator_confirmed':
                 notes.append(str(aperture_review['candidate'])+' aperture confirmed by operator')
@@ -332,6 +340,9 @@ class EpochPage:
         for j,(_,manual) in enumerate(manuals):
             for i,result in enumerate(manual['results']):
                 raw=Path(result['raw']).name
+                if manual.get('slit_trace'):
+                    outcomes[raw]=f'<a href="#manual-{j}-spectrum-{i}">Reviewed {_text(manual["slit_trace"])} spectrum ↓</a>'
+                    continue
                 if manual.get('method') == 'backup_offnight_flux':
                     outcomes[raw]=f'<a class="qc-status-bad" href="#backup-{j}-spectrum-{i}">Provisional flux; off-night standard ↓</a>'
                     continue
@@ -927,8 +938,12 @@ def build_epoch_page(night, project_root='.', *, revision_dir=None, worker=None)
             redshifts.pop(job.split('/',1)[1],None)
     from .redshift_refinement import apply_refinements
     redshifts=apply_refinements(page,redshifts)
+    from .slit_review_report import apply_slit_reviews
+    run, reviewed, redshifts = apply_slit_reviews(revision, run, redshifts)
+    manuals = [*manuals, *reviewed]
     page.redshift_records=redshifts
-    qc, background = page.qc(revision, run, retained)
+    qc_run = dict(run, results=run.get('results', []) + [r for _, m in reviewed for r in m['results']])
+    qc, background = page.qc(revision, qc_run, retained)
     from .spectral_checks_report import spectral_check_cards
     diagnostic_runs=retained+manuals+([(rescue_path,rescue)] if rescue else [])
     qc += spectral_check_cards(page, run, diagnostic_runs)

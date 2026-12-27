@@ -77,3 +77,16 @@ def test_background_curve_is_visible_when_it_varies_below_its_median():
     (low,high),info=background_limits(profile,model)
     assert low < model[3:-3].min() < 1100
     assert high > max(model[3:-3].max(),profile[3:-3].max())
+
+
+def test_identity_warning_uses_expected_trimmed_centre_and_validated_alternatives():
+    from efospec.trace_geometry import central_alternative
+    candidate = dict(name='second', peak=100., trace_evidence={'accepted': True})
+    target = dict(hint_trimmed_pixel=449., median_trace_trimmed_pixel=436.52, selected='first',
+                  selection_policy=dict(method='brightest_positive_central_peak', candidates=[candidate]),
+                  candidates=[dict(name='second', trimmed_spatial_pixel=449.16)])
+    assert '449.2' in central_alternative(target)
+    assert central_alternative(dict(target, identity={'method': 'operator_visual'})) is None
+    assert central_alternative(dict(target, median_trace_trimmed_pixel=449.)) is None
+    candidate['trace_evidence']['accepted'] = False
+    assert central_alternative(target) is None

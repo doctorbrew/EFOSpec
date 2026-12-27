@@ -20,6 +20,7 @@ def test_spatially_common_sky_cannot_produce_review_pair():
     from efospec.host_line_review import review_lines
     result=review_lines(extract_2d_line_spectrum(source_arrays(common_sky=True)),35.)
     assert not result['hypotheses'] and result['accepted_redshift'] is None
+    assert not any(s['hypotheses'] for s in result['offset_review']['strips'])
 
 
 def test_unsupported_resolution_keeps_features_but_never_fits(monkeypatch):
@@ -84,3 +85,61 @@ def test_spatially_separated_pair_is_retained_as_rejected_evidence():
     review=review_lines(extract_2d_line_spectrum(arrays),35.)
     assert not review['hypotheses']
     assert any(abs(h['z_hypothesis']-.024)<.001 for h in review['rejected_hypotheses'])
+
+
+@pytest.mark.parametrize('offset', [-24, 24])
+def test_offset_pair_in_same_strip_only(offset):
+    from efospec.host_line_review import review_lines
+    arrays = source_arrays()
+    arrays['data'] = np.roll(arrays['data'], offset, axis=1)
+    extracted = extract_2d_line_spectrum(arrays)
+    before = extracted['trace'].copy()
+    review = review_lines(extracted, 35.)
+    assert not review['hypotheses']
+    strips = review['offset_review']['strips']
+    recovered = [s['offset_pixels'] for s in strips
+                 if any(abs(h['z_hypothesis']-.024) < .001 for h in s['hypotheses'])]
+    assert offset in recovered and all(np.sign(d) == np.sign(offset) for d in recovered)
+    assert review['accepted_redshift'] is None
+    np.testing.assert_array_equal(before, extracted['trace'])
+
+
+def test_offset_search_never_combines_opposite_sides():
+    from efospec.offset_lines import review_offsets
+    arrays = source_arrays()
+    wave = arrays['waveair'][:, 0]
+    for region, shift in [(wave < 5500, -24), (wave >= 5500, 24)]:
+        arrays['data'][region] = np.roll(arrays['data'][region], shift, axis=1)
+    arrays['mask'][wave < 5050, 40:110] = 1
+    result = review_offsets(extract_2d_line_spectrum(arrays), 35.)
+    assert not any(s['hypotheses'] for s in result['strips'])
+
+
+def test_offset_atmospheric_peak_is_visible_but_excluded_from_pairs():
+    from efospec.offset_lines import review_offsets
+    arrays = source_arrays()
+    wave = arrays['waveair'][:, 0]
+    x = np.arange(151)
+    arrays['data'][:] = 500.
+    for rest in (5008.24, 6564.61):
+        arrays['data'] += (30*np.exp(-.5*((wave[:, None]-rest*1.058)/8)**2)
+                           * np.exp(-.5*((x-99)/2)**2))
+    strips = review_offsets(extract_2d_line_spectrum(arrays), 35.)['strips']
+    assert any(p['terrestrial_overlap'] for s in strips for p in s['peaks'])
+    assert not any(s['hypotheses'] for s in strips)
+
+
+def test_offset_report_labels_tentative_system_separately():
+    from efospec.host_review_report import review_section
+
+    class Page:
+        def download(self, path, label):
+            return label
+
+    system = dict(z_hypothesis=.03175, groups=[dict(group='OIII'), dict(group='Halpha_NII')])
+    strip = dict(status='review_only', offset_pixels=12, hypotheses=[system])
+    review = dict(resolution_fwhm_angstrom=35., status='review_only', hypotheses=[], features=[],
+                  arrays='review.npz', figures={}, offset_review=dict(strips=[strip]))
+    html = review_section(Page(), dict(_host_review=review, host_review=dict(path='review.json')))
+    assert 'Offset +12 px' in html and 'tentative z' in html and 'OIII' in html
+    assert 'No consistent line pair in the centred aperture' in html

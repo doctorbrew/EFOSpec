@@ -1,12 +1,13 @@
 """Bounded exploratory host-line review; never changes accepted redshifts.
 
-A fixed aperture and a finite seed budget prevent an open-ended search for a
+Fixed apertures and finite seed budgets prevent an open-ended search for a
 preferred answer. Local fit statistics are not global false-alarm probabilities.
 Catalogue information is deliberately absent from this interface.
 """
 import numpy as np
 from scipy.ndimage import gaussian_filter1d, median_filter
 from scipy.signal import find_peaks
+from .offset_lines import review_offsets
 from .host_redshift import ANCHORS, GROUPS, TERRESTRIAL_WINDOWS, fit_group, spatial_line_check, sum_trace_aperture
 
 
@@ -33,6 +34,7 @@ def review_lines(extracted, fwhm):
                      'Sky, wavelength and resampling systematics are not included.',
                      'Unsupported resolution: four-pixel display smoothing only; no line fits.' if fwhm is None else
                      'Independent free-amplitude line fits; inspect doublet ratios and atmospheric band edges.'])
+    result["offset_review"]=review_offsets(extracted, fwhm)
     good=np.isfinite(f)&np.isfinite(e)&(e>0)
     if good.sum()<100:
         result['status']='insufficient_data';return result

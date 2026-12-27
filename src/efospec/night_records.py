@@ -279,6 +279,13 @@ def collect(revision, generation, *, saved=None, reselect=False):
                 add('host_search_2Dspec',path,job,raw.stem+'_',digest)
             for path, digest in item.get('figures', {}).items():
                 add('host_search_2Dspec', path, job, raw.stem+'_', digest)
+            review = item.get('_host_review')
+            if review:
+                evidence = item['host_review']
+                add('host_search_2Dspec', evidence['path'], job, raw.stem+'_', evidence['sha256'])
+                add('host_search_2Dspec', review['arrays'], job, raw.stem+'_', review['arrays_sha256'])
+                for path, digest in review['figures'].items():
+                    add('host_search_2Dspec', path, job, raw.stem+'_', digest)
     record['sources'] = {name:str(path.relative_to(root)) for name,path in files.items()}
     verify(record, files)
     return record, files

@@ -154,19 +154,20 @@ def measure_night(night,output,*,project_root='.',rescue=None,raw_names=None,cac
     from .redshift_report import evidence_inside_night
     output=Path(output).resolve()
     if not evidence_inside_night(output,root):raise ValueError('redshift evidence must stay inside dated QC')
-    candidates = runs
+    from .slit_review_report import load_slit_selection
+    _, reviewed = load_slit_selection(parent.parent, run)
+    candidates = runs + reviewed
     if raw_names and (parent.parent/'report-products.json').is_file():
         from .epoch_report import EpochPage
         from .retained_reductions import saved_groups,attempted
-        candidates = list(runs)
-        already = {p for p,_ in runs}
+        already = {p for p,_ in candidates}
         for folder,group,hashes in saved_groups(EpochPage(root),parent.parent,run):
             if folder in already or not any(Path(raw).name in raw_names for raw in attempted(group)):
                 continue
             if any(sha256(Path(path)) != digest for path,digest in hashes.items()):
                 raise ValueError('Retained host-search product changed')
             candidates.append((folder,group))
-    selected,superseded=selected_science(candidates,[p for p,_ in manuals])
+    selected,superseded=selected_science(candidates,[p for p,_ in manuals + reviewed])
     output.mkdir(parents=True,exist_ok=False)
     manifest=dict(night=night,excluded_rescue=excluded_rescue,method='independent_2d_emission_line_redshifts',status='running',results=[],errors=[],
         parent_run_sha256={str(p/'run.json'):sha256(p/'run.json') for p,_ in runs},source_sha256=snapshot_sources(output),

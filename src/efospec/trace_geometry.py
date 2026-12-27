@@ -149,3 +149,25 @@ def background_limits(profile, model, mask=None):
     return (model_low-2*noise, max(model_high, float(np.max(profile[use])))+2*noise), dict(
         background_electrons=level, background_range_electrons=[model_low, model_high],
         sigma_electrons=noise, rule='full interior background curve minus 2 sigma to data/model peak plus 2 sigma')
+
+
+def central_alternative(target):
+    """Flag competing positive traces in the recorded trimmed spatial frame."""
+    policy = target.get('selection_policy', {})
+    if (policy.get('method') != 'brightest_positive_central_peak'
+            or target.get('identity_confirmed') or target.get('identity')):
+        return None
+    centre = target.get('hint_trimmed_pixel')
+    selected = target.get('median_trace_trimmed_pixel')
+    if centre is None or selected is None or abs(selected-centre) <= 5:
+        return None
+    accepted = {c['name'] for c in policy.get('candidates', [])
+                if (c.get('peak') or 0) > 0 and (c.get('trace_evidence') or {}).get('accepted')}
+    nearby = [c['trimmed_spatial_pixel'] for c in target.get('candidates', [])
+              if c.get('name') in accepted and c['name'] != target.get('selected')
+              and abs(c['trimmed_spatial_pixel']-centre) <= 5]
+    if nearby:
+        closest = min(nearby, key=lambda x: abs(x-centre))
+        return (f'Review source identity. Extracted at spatial pixel {selected:.1f}. '
+                f'Another positive trace at {closest:.1f} is closer to the expected centre '
+                f'({centre:.1f} on the trimmed detector).')

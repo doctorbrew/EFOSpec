@@ -37,7 +37,24 @@ def review_section(page,record):
             content+=f'<p><strong>Tentative z ≈ {h["z_hypothesis"]:.4f}</strong>: '+escape(', '.join(g['group'] for g in h['groups']))+'.</p>'
             content+='<p class="qc-status-bad">'+escape(' '.join(h['warnings']))+'</p>'
     else:
-        content+='<p>No consistent line pair.</p>' if review['resolution_fwhm_angstrom'] is not None else '<p>Peaks are retained for inspection without assigning line identities.</p>'
+        content+='<p>No consistent line pair in the centred aperture.</p>' if review['resolution_fwhm_angstrom'] is not None else '<p>Peaks are retained for inspection without assigning line identities.</p>'
+    offsets = review.get('offset_review', {})
+    if offsets.get('strips'):
+        content += '<h5>Off-trace emission</h5>'
+        content += ('<p>Strips of radius 3 pixels centred at offsets of 6 to 30 pixels on both sides. '
+                    'Overlapping signals can come from the same gas. No host identification.</p>')
+        found = False
+        for strip in offsets['strips']:
+            for system in strip['hypotheses']:
+                groups = ', '.join(g['group'] for g in system['groups'])
+                content += (f'<p>Offset {strip["offset_pixels"]:+d} px · tentative z ≈ '
+                            f'{system["z_hypothesis"]:.4f} · {escape(groups)}</p>')
+                found = True
+        if not found:
+            content += '<p>No qualifying off-trace pair. Single peaks and atmospheric overlaps are in Weak-line checks.</p>'
+        missing = [str(s['offset_pixels']) for s in offsets['strips'] if s['status']=='insufficient_data']
+        if missing:
+            content += '<p class="qc-status-bad">Insufficient data at offsets '+escape(', '.join(missing))+' px.</p>'
     if review.get('rejected_hypotheses'):
         content+='<p>Spatially inconsistent matches rejected.</p>'
     if review['status']=='insufficient_data':

@@ -671,6 +671,10 @@ hash checks. Raw data and the preserved legacy checkout were outside deletion sc
   choose the strongest positive PypeIt peak with detection S/N >=5 inside the
   existing +/-15-pixel central window; ties or missing detections remain explicit
   failures. This geometry rule alone does not confirm target identity.
+  The nightly spectrum card flags an automatic trace more than five spatial
+  pixels from the expected centre when another validated positive peak lies
+  within five pixels. The warning uses each exposure's trimmed coordinates.
+  Inspect the acquisition and both traces before adopting a different source.
 - An `operator_background` review permits an exposure-specific bounded recipe
   without promoting its nominal source identity to visually confirmed status.
   Local fits allow up to 100 rejection iterations while retaining the same

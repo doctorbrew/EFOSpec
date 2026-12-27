@@ -1,5 +1,46 @@
 # Host emission checks
 
+## Off-trace emission review
+
+The default nightly host search checks both sides of the fitted trace on
+Gr11 and Gr13, even when the centred search already has a candidate.
+No extra flag is needed. Gr16 remains visual review only. The ten strips have
+radius 3 pixels and signed centres at ±6, ±12, ±18, ±24 and ±30 pixels in
+the direction of increasing trimmed spatial coordinate. Each follows the
+wavelength-dependent trace and reuses the saved rectification, complete-pixel
+mask and common sky variance. The downloadable review JSON includes peaks,
+atmospheric overlap, strip coverage and tentative fits under `offset_review`.
+The nightly table flags tentative off-trace emission when there is no primary
+estimate. **Deeper host-line review** lists every qualifying strip and plots
+one example, prioritising the most groups and then the highest minimum
+spatial S/N. The dotted line marks that strip and the dashed line the trace.
+Earlier reports without these records remain readable.
+
+- Each strip retains up to ten peaks with local template S/N ≥4 and prominence
+  ≥3. Up to twelve distinct seeds require peaks in two different groups in
+  the same strip. Atmospheric overlaps cannot seed or support a pair.
+- The existing group detection gates apply, with reduced χ² ≤3, local
+  component S/N ≥5 for Hα and [O III] 5007 when used, and spatial S/N ≥3.
+  Peak positions must span at most five pixels. Every pair of redshifts must
+  agree to within 0.35 search FWHM at the longer anchor wavelength.
+- The displayed topocentric z is the median of the qualifying group fits.
+  Adjacent strips may sample the same gas. Selection across peaks, strips
+  and identities makes local S/N unsuitable as a global detection significance.
+  No host, transient identity or adopted redshift changes. Missing pairs do
+  not rule out emission, especially in the atmospheric bands.
+
+### Display a reviewed slit measurement
+
+The report reads an optional `QC/slit-review-selection.json` inside the
+selected nightly revision. Each raw exposure points to its checked off-trace
+evidence, source-specific figures and a tentative topocentric estimate.
+An explicitly selected saved extraction replaces the parent in the log,
+collage, downloads and subsequent host searches for that exposure only.
+The original reduction and timestamped reports remain available. A changed
+parent or bound file requires renewed review. A fresh measurement on the
+selected extraction supersedes the earlier tentative estimate in the log.
+These selections do not confirm a host or set the Spectypus fit redshift.
+
 ## Automatic narrow-line spatial origin check
 
 The nightly host stage now runs `efospec.host_origin` on each saved science

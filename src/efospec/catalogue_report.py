@@ -113,6 +113,10 @@ def catalogue_qc(page, run, retained=()):
         from .redshift_report import redshift_cells
         for record in measurements.values():
             spectral=record['spectral'];groups=spectral['solutions'][0]['number_of_groups'] if spectral.get('solutions') else 0
+            if record.get('slit_review'):
+                status.append(['2D spectrum · Off-trace review', 'Tentative',
+                               _text(record['slit_review']['lines']), redshift_cells(record)[1]])
+                continue
             status.append(['2D spectrum · Host lines',_text(spectral['status'].replace('_',' ')),
                            f'{groups} matching groups',redshift_cells(record)[1]])
         content += _table(['Source','Query status','Sources in Search Cone (30″)','Best-match redshift'],status)

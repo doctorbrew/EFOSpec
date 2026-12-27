@@ -137,6 +137,9 @@ build time. The stable entry point is `runs/$night/efospec/index.html` on new
 publications and historical nights. Use **Jump to target** and check the selected
 trace on the 2D image, both sky bands, sky residuals, arc and response coverage.
 The brightest nearby peak can be a neighbour or host. Compare with the acquisition.
+Gr11 and Gr13 host searches automatically check ten strips beside the trace.
+Inspect tentative matches in [Deeper host-line review](docs/guides/host-emission-checks.md)
+before using a redshift.
 
 - **`QC/diagnostics/`** holds provisional spectra and review counts. Keep FITS,
   ASCII and quality files together. For calibrated flux inspect `VALID` **and**

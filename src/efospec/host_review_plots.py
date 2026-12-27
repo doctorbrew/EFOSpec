@@ -25,8 +25,18 @@ def plot_review(record, review, a, directory):
     ax.set(xlim=(w.min(),w.max()),xlabel=r'Observed vacuum wavelength ($\mathrm{\AA}$)',ylabel='Spatial pixel (raw -99)',title='Continuum-subtracted 2D / percentile display limits')
     stem=save_qc(fig,directory,'host-review',record['object']);plt.close(fig)
     paths=[stem.with_suffix(s) for s in ('.pdf','.jpg')]+[Path(directory)/'host-review.png']
+    panels = []
     if review['hypotheses']:
-        hypothesis=review['hypotheses'][0];groups=hypothesis['groups']
+        panels.append(('weak-line-hypothesis', 0, review['hypotheses'][0]))
+    systems = [(s['offset_pixels'], h) for s in review.get('offset_review', {}).get('strips', [])
+               for h in s['hypotheses']]
+    if systems:
+        # Choose one illustration only. All hypotheses stay in the review record.
+        offset, system = max(systems, key=lambda pair: (len(pair[1]['groups']),
+                                                        min(pair[1]['spatial_snr'])))
+        panels.append(('offset-line-hypothesis', offset, system))
+    for kind, offset, hypothesis in panels:
+        groups=hypothesis['groups']
         fig,axes=plt.subplots(2,len(groups),squeeze=False,figsize=(6*len(groups),10),layout='constrained')
         for j,g in enumerate(groups):
             ax=axes[0,j];wave=np.array(g['wave']);flux=np.array(g['counts']);sigma=np.array(g['sigma'])
@@ -38,8 +48,11 @@ def plot_review(record, review, a, directory):
             limit=max(float(np.percentile(vals,98)),1e-12) if len(vals) else 1.
             ax.pcolormesh(w[on],x[keep],cut.T,cmap=style.HIROSHIGE_R,vmin=-limit,vmax=limit,shading='nearest',rasterized=True)
             ax.plot(w[on],a['trace'][on]+x[0],color='xkcd:dodger blue',ls='--',lw=1)
+            if offset:
+                ax.plot(w[on], a['trace'][on]+x[0]+offset, color='xkcd:red', ls=':', lw=1.5)
             ax.set(xlim=(wave.min(),wave.max()),xlabel=r'Vacuum wavelength ($\mathrm{\AA}$)',ylabel='Spatial pixel (raw -99)' if j==0 else '',title='2D excess / display limits')
-        fig.suptitle(record['object']+f" / tentative z = {hypothesis['z_hypothesis']:.4f}; review only",fontsize=24)
-        stem=save_qc(fig,directory,'weak-line-hypothesis',record['object']);plt.close(fig)
-        paths += [stem.with_suffix(s) for s in ('.pdf','.jpg')]+[Path(directory)/'weak-line-hypothesis.png']
+        label = f' / strip {offset:+d} px (dotted)' if offset else ''
+        fig.suptitle(record['object']+label+f" / tentative z = {hypothesis['z_hypothesis']:.4f} / review only",fontsize=24)
+        stem=save_qc(fig,directory,kind,record['object']);plt.close(fig)
+        paths += [stem.with_suffix(s) for s in ('.pdf','.jpg')]+[Path(directory)/(kind+'.png')]
     return {str(p):sha256(p) for p in paths}
