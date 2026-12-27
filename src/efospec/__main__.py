@@ -26,7 +26,14 @@ def main(argv=None):
     coverage = commands.add_parser('coverage-review', help='Compare bounded spectral coverage in a separate provisional revision')
     from .coverage_review import add_arguments as coverage_arguments
     coverage_arguments(coverage)
-    lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context through local ARGUS')
+    co = commands.add_parser('coadd', help='Preview a same-night provisional coadd of reviewed science exposures')
+    co.add_argument('night')
+    co.add_argument('--target', required=True)
+    co.add_argument('--exposure', action='append', required=True, help='Exact raw FITS basename, repeat for each member')
+    co.add_argument('--shift', action='append', type=float, help='Additive air Angstrom shift, in exposure order')
+    co.add_argument('--reviewed', metavar='DIGEST', default=False, help='Confirm source identity, alignment and flux scale and save a new trial')
+    co.add_argument('--project-root', default='.')
+    lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context from public sources')
     from .lightcurves import add_arguments as lightcurve_arguments
     lightcurve_arguments(lc)
     check = commands.add_parser('check-spectrum', help='Run a saved diagnostic recipe without changing spectra')
@@ -260,6 +267,11 @@ def main(argv=None):
         if args.command == 'coverage-review':
             from .coverage_review import execute
             return execute(args)
+        if args.command == 'coadd':
+            from .coadd import coadd
+            print(json.dumps(coadd(args.project_root, args.night, args.target, args.exposure,
+                                   args.shift, args.reviewed), indent=2))
+            return 0
         if args.command == 'lightcurves':
             from .lightcurves import execute
             return execute(args)
@@ -298,7 +310,7 @@ def main(argv=None):
                                        reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                        calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
                                        rerun_all=args.rerun_all,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage,
-                                       skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
+                                       skip_lightcurves=args.skip_lightcurves,atlas_bin_nightly=args.atlas_bin_nightly))
         if args.command == 'background-gui':
             from .background_gui import launch
             return launch(args.packet)

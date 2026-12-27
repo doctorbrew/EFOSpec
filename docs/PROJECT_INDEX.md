@@ -20,6 +20,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Task | Start here |
 | --- | --- |
 | Install and reduce an observing date | [README](../README.md) |
+| Combine reviewed sub-exposures | [Coaddition](guides/commands.md#reviewed-coaddition) |
 | Check atmospheric absorption | [Optional telluric trial](science/telluric-correction.md#trial-on-a-new-night) |
 | Read the illustrated instructions | [Online manual](https://doctorbrew.github.io/EFOSpec/manual_pessto.html#efospec) · [Offline manual](../manual_pessto.html) |
 | Inspect an unfinished night | [Recovery and retry](guides/epoch-workflow.md#recover-an-interrupted-night) |
@@ -33,7 +34,7 @@ copying them into each guide; retain dated evidence separately from instructions
 | Share a clean spectrum ZIP from the nightly log or a prepared folder | [Collaborator sharing](guides/spectrum-downloads.md) |
 | Copy the Slack handover and selected SNID/NGSF plots | [Nightly sharing](guides/epoch-workflow.md#copy-a-slack-handover-and-match-images) |
 | Edit source/aperture/background in the desktop app | [Desktop guide](guides/desktop.md) |
-| Automatic nightly light curves and explicit ARGUS retrieval | [Light curves](guides/lightcurves.md) |
+| Public light curves, ATLAS and TNS inputs, synthetic g/r | [Light curves](guides/lightcurves.md) |
 | Review host association and adopted redshift | [Typing metadata](guides/typing-metadata.md) |
 | Check narrow-line spatial origin, 2D host emission and paired apertures | [Host emission checks](guides/host-emission-checks.md) |
 | Investigate nearby galaxy light with optional matched spatial apertures | [Nearby-light diagnostic](guides/nearby-light.md) |

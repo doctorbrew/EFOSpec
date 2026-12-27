@@ -102,11 +102,16 @@ earlier downloads. See [archive options](docs/guides/commands.md#download-raw-da
 ## Reduce and check the exit code
 
 ```sh
-efospec night "$night" --skip-lightcurves
+efospec night "$night"
 ```
 
-This runs inventory, reduction and reporting. Omit the flag for optional
-[ARGUS photometry](docs/guides/lightcurves.md). The flag skips only ARGUS.
+This runs inventory, reduction and reporting with [public photometry](docs/guides/lightcurves.md).
+No photometry key is required. Fink supplies public ZTF alerts and Rubin
+detections and forced fluxes. Full TNS photometry and ZTF forced histories
+need matching public exports. For [ATLAS c/o forced photometry](docs/guides/lightcurves.md#atlas-forced-photometry),
+place a difference-image export such as `data/2026-12-03/photometry/2026alet.atlas.txt`
+before the run. Use `.atlas.direct.txt` for direct images. Add `--atlas-bin-nightly`
+for nightly means or `--skip-lightcurves` to skip photometry imports and queries.
 Acquisition matching uses Astrometry.net with local indexes and online catalogues.
 Some standard references also need network access.
 
@@ -155,6 +160,13 @@ before using a redshift.
 - Flux products use topocentric air Å. Native count spectra use vacuum Å.
   Statistical uncertainties omit response uncertainty, slit losses and covariance
   between resampled bins. See [scientific limits](docs/science/pipeline-stages.md).
+
+Use **Spectra** to compare exposures and synthetic g/r with nearby ZTF points.
+**Telluric checks** shows band coverage and available oxygen residuals.
+**Host lines**, **Acquisition**, **Extraction**, **QC** and **Light curves**
+show available evidence. **Downloads** opens the offline ZIP selector.
+For repeat exposures, preview a [reviewed coadd](docs/guides/commands.md#reviewed-coaddition)
+after checking alignment, flux scale and source identity.
 
 For native desktop review of the trace, apertures, sky and saved revisions, run
 

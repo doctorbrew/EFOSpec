@@ -89,11 +89,12 @@ def test_full_run_fetches_lightcurves_before_report_but_rebuild_and_skip_do_not(
     def lightcurves(state, output):
         assert (output/'reduction/run.json').is_file()
         assert not (output/'reduction/report.json').exists()
+        assert state['atlas_bin_nightly'] is True
         calls.append(state['night'])
         return {'status':'unavailable', 'error':'fixture broker offline'}
     monkeypatch.setattr(nightly, '_lightcurves', lightcurves)
     before = sha256(raw)
-    state = nightly.run_epoch('2026-10-28', project_root=root)
+    state = nightly.run_epoch('2026-10-28', project_root=root, atlas_bin_nightly=True)
     assert calls == ['2026-10-28']
     assert state['lightcurves']['status'] == 'unavailable'
     assert state['status'] == 'complete' and sha256(raw) == before

@@ -96,6 +96,36 @@ PYTHONPATH=src MPLBACKEND=Agg OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
 - Historical manifest paths remain unchanged; raw inputs and external comparison spectra must still be available.
 - Keep one reduction writer per run; raw inputs remain unchanged.
 
+## Reviewed coaddition
+
+For one settled night, replace both example filenames with distinct science raw
+basenames from the log. Use the exact target. The following preview is read-only.
+
+```sh
+efospec coadd 2026-12-07 --target AT2026example \
+  --exposure FIRST.fits --exposure SECOND.fits
+```
+
+1. Check both source identities against the acquisition, sky residuals, line
+   positions, valid coverage and relative flux scales. Inputs must share
+   grism, filter, slit, sampling, readout, extraction and calibration mode.
+2. Default shifts are zero. If independent checks justify an offset, supply
+   one additive air-wavelength shift per exposure in order, for example
+   `--shift 0 --shift=-0.4` in Å. Preview again after any change.
+3. Review the input checksums, standards, shared-bin count and synthetic magnitude ranges. A null band lacks a usable measurement for at least one member. Repeat the
+   identical command with `--reviewed DIGEST` using the returned digest.
+   A changed selection requires a new preview.
+
+A successful trial creates `runs/2026-12-07/coadds/UTC_TIMESTAMP/`. Keep
+`coadd.fits`, `coadd.asci` and `run.json` together. The original products,
+nightly log and delivery selection stay unchanged. Bin-overlap resampling
+propagates diagonal variances to the coarsest input grid. Only unflagged valid
+samples enter the inverse-variance mean. A valid output needs at least two
+contributors. Inspect `SIGMA`, `VALID`, `NCONTRIB` and per-member `WEIGHTS`.
+No automatic registration, rescaling or outlier rejection is performed.
+Shared calibration errors and resampling covariance are absent. All trials
+are provisional and separate from WISeREP delivery.
+
 ## Environment and report options
 
 - Default plotting Python: current interpreter.
@@ -122,7 +152,7 @@ PYTHONPATH=src python -m efospec report runs/2024-11-14/efospec --existing-plots
 | `native/` | PypeIt spec1d counts; saved detector, sky, trace, and selection arrays |
 | `qa/`, `source/`, `run.json` | Per-exposure checks, executed source, input hashes and settings |
 | `style-preview/` | Spectrum, 2D trace, spatial profiles, combined spectrum/trace; PDF/JPG |
-| `index.html`, `report.json` | Fieldnotes report and completeness status |
+| `index.html`, `report.json` | Nightly report and completeness status |
 
 - Flux FITS bands: **optimal, boxcar, sky, sigma** in physical cgs units.
 - `VALID` extension: usable samples; invalid flux is NaN.
