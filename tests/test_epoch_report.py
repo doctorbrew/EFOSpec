@@ -695,6 +695,13 @@ def test_plot_views_group_and_filter_offline_without_losing_links(epoch_page, mo
         assert page.get_by_role('tab', name='Extraction').get_attribute('aria-selected') == 'true'
         assert target.locator('img:visible').count() == 3
         assert not page.locator('#observations').is_visible()
+        page.get_by_role('tab', name='Spectra', exact=True).click()
+        assert target.locator('img:visible').count() == 1
+        page.get_by_role('tab', name='Telluric checks').click()
+        assert target.locator('.atmosphere-review').is_visible()
+        page.get_by_role('tab', name='Downloads').click()
+        assert page.locator('#download-spectra').is_visible()
+        assert not page.locator('#spectra').is_visible()
         page.get_by_role('tab', name='Acquisition').click()
         assert page.locator('.source-name:visible').all_text_contents() == ['Ambiguous']
         assert page.locator('.source-group img:visible').count() == 1

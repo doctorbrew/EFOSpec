@@ -23,7 +23,8 @@
 #observations td:first-child {font-weight:600; white-space:nowrap; color:var(--forest)}
 #spectra > h2 {margin-bottom:10px}
 #spectra > .daily-collage {margin:8px 0 16px}
-#night-content[data-mode]:not([data-mode=overview]) > :not(#spectra),
+#night-content[data-mode]:not([data-mode=overview]):not([data-mode=downloads]) > :not(#spectra),
+#night-content[data-mode=downloads] > :not(#download-spectra),
 #night-content[data-mode]:not([data-mode=overview]) #spectra > :not(.source-gallery),
 #night-content[data-mode]:not([data-mode=overview]) .view-label {display:none}
 #night-content[data-mode]:not([data-mode=overview]) #spectra {margin-top:0; padding:0; border:none}
@@ -89,3 +90,11 @@
 #night-content[data-mode=qc] .plots > :first-child {display:none}
 #night-content[data-mode=qc] .exposure[data-view=extraction] > .caption {display:none}
 @media(max-width:800px) {#night-content[data-mode=qc] .plots {grid-template-columns:1fr}}
+
+#night-content[data-mode=atmosphere] .synthetic-review,
+#night-content:not([data-mode=atmosphere]) .atmosphere-review,
+#night-content[data-mode=qc] .synthetic-review {display:none}
+#night-content:is([data-mode=spectra],[data-mode=atmosphere]) .plots {grid-template-columns:1fr}
+#night-content:is([data-mode=spectra],[data-mode=atmosphere]) .plots > :not(:first-child) {display:none}
+.synthetic-review,.atmosphere-review,.public-centroid {margin:10px 0; font-size:15px}
+.atmosphere-review ul {display:flex; flex-wrap:wrap; gap:6px 26px; padding-left:20px}

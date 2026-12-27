@@ -62,7 +62,7 @@
         if (lightCurves.has(source)) light.remove();
         else {
           lightCurves.add(source);
-          light.open = Boolean(light.querySelector('img'));
+          light.open = Boolean(light.querySelector('img, .tns-discovery'));
           add(source, light.open ? 'lightcurve' : 'qc', light);
         }
       }
@@ -119,9 +119,13 @@
 
   // QC reuses the saved trace and spatial profile in each extraction triplet.
   const matches = (kind, mode) => mode === 'overview' || kind === mode ||
-    (mode === 'qc' && kind === 'extraction');
+    (['qc','spectra','atmosphere'].includes(mode) && kind === 'extraction');
   const available = tabs.filter(tab => {
-    tab.hidden = !blocks.some(b => [...b.views.keys()].some(kind => matches(kind, tab.dataset.mode)));
+    if (tab.dataset.mode === 'downloads') {
+      tab.hidden = !document.querySelector('#download-spectra #spectrum-download');
+    } else if (tab.dataset.mode === 'atmosphere') {
+      tab.hidden = !gallery.querySelector('.atmosphere-review');
+    } else tab.hidden = !blocks.some(b => [...b.views.keys()].some(kind => matches(kind, tab.dataset.mode)));
     return !tab.hidden;
   });
   function select(tab, scroll = false) {
@@ -132,9 +136,17 @@
     }
     panel.setAttribute('aria-labelledby', tab.id);
     panel.dataset.mode = mode;
+    jump.hidden = mode === 'downloads';
+    for (const card of gallery.querySelectorAll('[data-view="extraction"]')) {
+      card.hidden = mode === 'atmosphere' && !card.querySelector('.atmosphere-review');
+    }
+    for (const details of gallery.querySelectorAll('.synthetic-review')) {
+      details.open = mode === 'spectra';
+    }
     jump.replaceChildren(new Option('Jump to target', ''));
     for (const {name, block, views} of blocks) {
-      for (const [kind, row] of views) row.hidden = !matches(kind, mode);
+      for (const [kind, row] of views) row.hidden = !matches(kind, mode) ||
+        (mode === 'atmosphere' && !row.querySelector('.atmosphere-review'));
       block.hidden = ![...views.values()].some(row => !row.hidden);
       if (!block.hidden) jump.add(new Option(name, block.id));
     }

@@ -10,6 +10,8 @@ def filter_color(survey, band):
     key = aliases.get(band, band)
     if band.endswith('-P1') and band[:-3] in ('g', 'r', 'i', 'z', 'y'):
         key = band[:-3]
+    if survey.lower() == 'atlas':
+        key = 'ATLAS-' + band
     if survey.lower() == 'ztf':
         key = 'ZTF-' + band
     # Broad filters have no canonical single-band hue; keep stable distinct hues.
@@ -31,6 +33,9 @@ def _palette(rows):
     keys = {group: filter_color(*group) for group in groups}
     order = {band: i for i, band in enumerate('ugrizy')}
     ordered = sorted(groups, key=lambda g: (order.get(g[1].split('-')[0], 6), g))
+    # Keep cyan on the blue end and orange on the red end in mixed plots.
+    if {('atlas', 'c'), ('atlas', 'o')} <= groups:
+        ordered = [('atlas', 'c'), ('atlas', 'o')] + ordered
     hues = list(dict.fromkeys(keys[group] for group in ordered))
     if len(hues) == 1:
         return keys
@@ -78,17 +83,31 @@ def draw(data, folder):
     import matplotlib.pyplot as plt
     from matplotlib.ticker import MaxNLocator
     from matplotlib.lines import Line2D
-    panels = [('points', 'Difference flux ($\\mu$Jy)'), ('tns', 'TNS-reported AB magnitude')]
-    panels = [(key,label) for key,label in panels if data[key]]
+    atlas = data.get('atlas', {})
+    series = atlas.get('bins', atlas.get('points', []))
+    first = min(data['spectrum_mjd_utc'])
+    window = (first - 90, first + 30)
+    panels = []
+    for key, label, rows in [
+        ('points', 'Difference flux ($\\mu$Jy)', data['points'] + [p for p in series if p['mode'] == 'difference']),
+        ('direct', 'ATLAS direct flux ($\\mu$Jy)', [p for p in series if p['mode'] == 'direct']),
+        ('tns', 'TNS-reported AB magnitude', data['tns']),
+    ]:
+        if not rows:
+            continue
+        if any(p.get('survey') == 'atlas' for p in rows):
+            nearby = [p for p in rows if window[0] <= p['mjd_utc'] <= window[1]]
+            if nearby and len(nearby) < len(rows):
+                panels.append((key, label, nearby, True))
+        panels.append((key, label, rows, False))
     fig, axes = plt.subplots(len(panels), 1, figsize=(13, 6*len(panels)), squeeze=False)
-    palette = _palette(data['points'] + data['tns'])
+    palette = _palette(data['points'] + data['tns'] + series)
     discovery = data.get('tns_discovery')
     t0 = discovery['mjd_utc'] if discovery else min(data['spectrum_mjd_utc'])
     origin = 'TNS discovery' if discovery else 'NTT spectrum'
     try:
-        for ax, (key, ylabel) in zip(axes[:,0], panels):
+        for ax, (key, ylabel, rows, zoom) in zip(axes[:,0], panels):
             if key=='tns':ax.invert_yaxis()
-            rows=data[key]
             groups = sorted({(p.get('survey','TNS'),p['band']) for p in rows},
                             key=lambda group: (group[0], 'ugrizy'.find(group[1]), group[1]))
             colors=[palette[group] for group in groups]
@@ -96,8 +115,17 @@ def draw(data, folder):
             for (survey,band),color in zip(groups,colors):
                 selected=[p for p in rows if (p.get('survey','TNS'),p['band'])==(survey,band)]
                 label = band if key == 'tns' else survey.upper()+' '+band
+                if survey == 'atlas' and atlas.get('bins'):
+                    label += ' nightly'
                 marker = _marker(survey, band)
                 handles.append(Line2D([], [], marker=marker, ls='none', color=color, label=label))
+                if survey == 'atlas':
+                    x = [p['mjd_utc'] - t0 for p in selected]
+                    y = [p['flux_ujy'] for p in selected]
+                    ax.errorbar(x, y, yerr=[p['error_ujy'] for p in selected], fmt='none',
+                                ecolor=color, elinewidth=.7, capsize=3, capthick=.5, alpha=.4, zorder=1)
+                    ax.plot(x, y, marker=marker, ls='none', ms=9, mfc='white', mec=color, mew=1.6, zorder=4)
+                    continue
                 for p in selected:
                     x=p['mjd_utc']-t0
                     is_limit = p.get('kind')=='limit' if key=='points' else p['magnitude'] is None
@@ -117,14 +145,14 @@ def draw(data, folder):
                         ax.plot([x], [y], marker=marker, ls='none', ms=11 if forced else 8,
                                 mfc='none' if forced else color, mec=color if forced else 'xkcd:dark',
                                 mew=2 if forced else .1, zorder=4 if forced else 5)
-            if key=='points':ax.axhline(0,color='.65',lw=.8)
+            if key!='tns':ax.axhline(0,color='.65',lw=.8)
             for mjd in data['spectrum_mjd_utc']:
                 ax.axvline(mjd-t0,color='.4',ls='--',lw=1,label='NTT spectrum')
             ax.annotate('NTT spectrum', xy=(min(data['spectrum_mjd_utc'])-t0, .97),
                         xycoords=('data', 'axes fraction'), xytext=(-5, 0),
                         textcoords='offset points', rotation=90, va='top', ha='right',
                         fontsize=13, color='.4')
-            if discovery:
+            if discovery and (not zoom or window[0] <= t0 <= window[1]):
                 x = discovery['mjd_utc'] - t0
                 ax.axvline(x, color='.2', ls=':', lw=1.8, label='TNS discovery')
                 ax.annotate('TNS discovery / '+discovery['discovery_date'][:10]+' UTC',
@@ -135,11 +163,16 @@ def draw(data, folder):
             ax.set_xlabel(f'Days since {origin} (MJD UTC {t0:.5f})')
             ax.set_ylabel(ylabel)
             ax.autoscale_view()
-            lo,hi=ax.get_xlim();ax.set_xlim(min(lo,-1),max(hi,1))
+            if zoom:
+                ax.set_xlim(window[0] - t0, window[1] - t0)
+                ax.set_title('Around the first NTT spectrum', fontsize=17)
+            else:
+                lo, hi = ax.get_xlim()
+                ax.set_xlim(min(lo, -1), max(hi, 1))
             ticks=MaxNLocator(6).tick_values(*ax.get_xlim());step=ticks[1]-ticks[0]
             style.set_plotparams(ax,xticks=(step,step/4),yticks=None,grid=False,fs=18)
-            if key == 'points':
-                if any((p['limit_ujy'] if p['kind']=='limit' else p['flux_ujy']) > 0 for p in rows):
+            if key != 'tns':
+                if key == 'points' and any((p['limit_ujy'] if p['kind']=='limit' else p['flux_ujy']) > 0 for p in rows):
                     _magnitude_axis(ax)
                 kinds = {p['kind'] for p in rows}
                 symbols = {_marker(*group) for group in groups}
@@ -155,9 +188,9 @@ def draw(data, folder):
                 ax.yaxis.tick_right()
                 ax.yaxis.set_label_position('right')
             style.styled_legend(ax, handles=handles, loc='upper center', bbox_to_anchor=(.5,-.23),
-                                ncol=min(6, len(handles)), labelcolor=colors, columnspacing=.7,
+                                ncol=min(4 if series else 6, len(handles)), labelcolor=colors, columnspacing=.7,
                                 handlelength=1.2, handletextpad=.3)
-        fig.subplots_adjust(hspace=.75, bottom=.18)
+        fig.subplots_adjust(hspace=.85 if series else .75, bottom=.18)
         fig.suptitle(data['target']+' / Light curve',fontsize=20,y=.98)
         style.savefig_light(fig,folder/'FitLightcurve',dpi_pdf=300,dpi_jpg=300)
     finally:plt.close(fig)
