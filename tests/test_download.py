@@ -40,6 +40,19 @@ def response(payload, status=200):
     return result
 
 
+def file_responses(payloads):
+    """Match each parallel request to its archive file regardless of worker order."""
+    by_url = {file_url(identifier): payload for identifier, payload in payloads.items()}
+
+    def get(url, *, stream):
+        payload = by_url.pop(url)  # Reject duplicate or unexpected downloads.
+        if isinstance(payload, DownloadError):
+            raise payload
+        return response(payload)
+
+    return get
+
+
 def table_bytes(rows):
     stream = io.BytesIO()
     Table(rows=rows).write(stream, format='votable')
@@ -278,7 +291,7 @@ class DownloaderTests(unittest.TestCase):
         self.client.associations.return_value = [
             {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
             {'semantics': '#calibration', 'access_url': file_url(CAL)}]
-        self.client.get.side_effect = [response(raw()), response(raw(CAL, '2026-10-25T09:00:00'))]
+        self.client.get.side_effect = file_responses({ID: raw(), CAL: raw(CAL, '2026-10-25T09:00:00')})
         first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
         old = json.loads(Path(first['manifest']).read_text())['files'][1]
         self.client.get.reset_mock()
@@ -326,7 +339,7 @@ class DownloaderTests(unittest.TestCase):
         self.client.associations.return_value = [
             {'semantics': '#this', 'description': 'complete="true" mode="Raw2Raw"'},
             {'semantics': '#calibration', 'access_url': file_url(late)}]
-        self.client.get.side_effect = [response(raw()), response(raw(late))]
+        self.client.get.side_effect = file_responses({ID: raw(), late: raw(late)})
         first = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
         original = Path(first['output_dir'])/'calibrations'/(late+'.fits')
         before = original.stat().st_mtime_ns
@@ -407,7 +420,8 @@ class DownloaderTests(unittest.TestCase):
             {'semantics': '#this', 'description': 'complete="true" certified="false" mode="Raw2Raw"'},
             {'semantics': '#calibration', 'access_url': file_url(CAL), 'eso_category': 'BIAS'},
             {'semantics': '#calibration', 'access_url': file_url(CAL), 'eso_category': 'BIAS'}]
-        self.client.get.side_effect = [DownloadError('ESO access denied'), response(raw(CAL, '2026-10-25T09:00:00'))]
+        self.client.get.side_effect = file_responses({
+            ID: DownloadError('ESO access denied'), CAL: raw(CAL, '2026-10-25T09:00:00')})
         result = download_night('2026-10-29', output_root=self.root, with_calibrations=True, client=self.client)
         self.assertEqual((result['status'], result['selected'], result['complete'], result['failed']),
                          ('incomplete', 2, 1, 1))
