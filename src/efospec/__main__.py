@@ -26,7 +26,14 @@ def main(argv=None):
     coverage = commands.add_parser('coverage-review', help='Compare bounded spectral coverage in a separate provisional revision')
     from .coverage_review import add_arguments as coverage_arguments
     coverage_arguments(coverage)
-    lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context through local ARGUS')
+    co = commands.add_parser('coadd', help='Preview a same-night provisional coadd of reviewed science exposures')
+    co.add_argument('night')
+    co.add_argument('--target', required=True)
+    co.add_argument('--exposure', action='append', required=True, help='Exact raw FITS basename, repeat for each member')
+    co.add_argument('--shift', action='append', type=float, help='Additive air Angstrom shift, in exposure order')
+    co.add_argument('--reviewed', metavar='DIGEST', default=False, help='Confirm source identity, alignment and flux scale and save a new trial')
+    co.add_argument('--project-root', default='.')
+    lc = commands.add_parser('lightcurves', help='Fetch revisioned photometric context from public sources')
     from .lightcurves import add_arguments as lightcurve_arguments
     lightcurve_arguments(lc)
     check = commands.add_parser('check-spectrum', help='Run a saved diagnostic recipe without changing spectra')
@@ -197,6 +204,8 @@ def main(argv=None):
     download.add_argument('--with-calibrations', action='store_true', help='Also retrieve associated raw calibrations, including other dates')
     download.add_argument('--dry-run', action='store_true', help='Compare fresh ESO selection with verified local files; save diff without downloading FITS')
     download.add_argument('--public-only', action='store_true', help='Ignore ESO credentials and attempt anonymous downloads')
+    download.add_argument('--workers', type=int, choices=range(1, 7), default=3, help='Concurrent file transfers (default 3)')
+    download.add_argument('--retries', type=int, choices=range(6), default=2, help='Retries per transient file failure (default 2)')
     download.add_argument('--json', action='store_true', help='Print the machine-readable result as JSON')
     from .download import positive_timeout
     download.add_argument('--connect-timeout', type=positive_timeout, default=45, metavar='SECONDS',
@@ -260,6 +269,11 @@ def main(argv=None):
         if args.command == 'coverage-review':
             from .coverage_review import execute
             return execute(args)
+        if args.command == 'coadd':
+            from .coadd import coadd
+            print(json.dumps(coadd(args.project_root, args.night, args.target, args.exposure,
+                                   args.shift, args.reviewed), indent=2))
+            return 0
         if args.command == 'lightcurves':
             from .lightcurves import execute
             return execute(args)
@@ -298,7 +312,7 @@ def main(argv=None):
                                        reviewed_sources=args.reviewed_sources,flux_calibration=args.flux_calibration,
                                        calibration_groups=args.calibration_group,iraf_comparison=args.iraf_comparison,
                                        rerun_all=args.rerun_all,wavelength_coverage=args.wavelength_coverage,gr11_coverage=args.gr11_coverage,
-                                       skip_lightcurves=args.skip_lightcurves,argus_repo=args.argus_repo,argus_python=args.argus_python))
+                                       skip_lightcurves=args.skip_lightcurves))
         if args.command == 'background-gui':
             from .background_gui import launch
             return launch(args.packet)
@@ -447,6 +461,7 @@ def main(argv=None):
                                         spectra_only=args.spectra_only, with_calibrations=args.with_calibrations,
                                         dry_run=args.dry_run, public_only=args.public_only,
                                         connect_timeout=args.connect_timeout, read_timeout=args.read_timeout,
+                                        workers=args.workers, retries=args.retries,
                                         progress=(lambda message: print(message, file=sys.stderr, flush=True)) if args.json else None,
                                         events=display.event if display else None)
             finally:

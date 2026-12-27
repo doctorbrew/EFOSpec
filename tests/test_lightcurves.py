@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from efospec.lightcurves import normalize, write_json, panel
-from efospec.argus_worker import separation
+from efospec.public_photometry import separation
 
 
 def payload(rows=None, name='2026alet'):
@@ -113,8 +113,8 @@ def test_pipeline_command_fetches_lightcurves_and_preserves_status(tmp_path, mon
     monkeypatch.setattr(lightcurves, 'fetch', fetch)
     code = main(['lightcurves', '2026-12-03', '--target', 'AT2026alet',
                  '--ra', '12.5', '--dec', '-31.2', '--coordinate-source', 'TNS',
-                 '--argus-repo', '/local/ARGUS', '--project-root', str(tmp_path),
-                 '--radius', '1.5', '--argus-python', '/local/python'])
+                 '--project-root', str(tmp_path),
+                 '--radius', '1.5'])
     assert code == expected
-    assert calls == [(('2026-12-03', 'AT2026alet', 12.5, -31.2, 'TNS', '/local/ARGUS'),
-                      {'project_root': str(tmp_path), 'radius': 1.5, 'argus_python': '/local/python'})]
+    assert calls == [(('2026-12-03', 'AT2026alet', 12.5, -31.2, 'TNS'),
+                      {'project_root': str(tmp_path), 'radius': 1.5})]

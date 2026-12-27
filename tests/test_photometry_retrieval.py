@@ -1,12 +1,11 @@
 """Offline transport regressions: identity, immutable revisions and failure records."""
-import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
 import sys
 
 import pytest
-from efospec import argus_worker, lightcurves, tns_discovery
+from efospec import lightcurves, tns_discovery
 from test_lightcurves import payload
 from test_tns_discovery import response
 
@@ -21,16 +20,12 @@ def night(tmp_path):
     inventory.write_text(json.dumps({'frames': [
         {'role': 'science', 'metadata': {'OBJECT': 'AT2026alet', 'MJD-OBS': 61378.}},
         {'role': 'standard_candidate', 'metadata': {'OBJECT': 'standard'}}]}))
-    repo = tmp_path/'ARGUS'
-    adapter = repo/'backend/adapters/babamul_adapter.py'
-    adapter.parent.mkdir(parents=True)
-    adapter.write_text('# fixture adapter')
-    return SimpleNamespace(project=tmp_path, root=root, revision=revision, inventory=inventory, repo=repo)
+    return SimpleNamespace(project=tmp_path, root=root, revision=revision, inventory=inventory)
 
 
 def fetch_lc(night):
-    return lightcurves.fetch('2026-12-03', 'AT2026alet', 12., -30., 'TNS', night.repo,
-                            project_root=night.project, argus_python='/fixture/python')
+    return lightcurves.fetch('2026-12-03', 'AT2026alet', 12., -30., 'TNS',
+                            project_root=night.project)
 
 
 def test_lightcurve_revisions_keep_raw_evidence_and_failed_latest_attempt(night, monkeypatch):
@@ -46,7 +41,7 @@ def test_lightcurve_revisions_keep_raw_evidence_and_failed_latest_attempt(night,
     record = json.loads(before)
     assert record['status'] == 'available' and record['spectrum_mjd_utc'] == [61378.]
     assert record['coordinate_source'] == 'TNS' and record['points'][0]['flux_ujy'] > 0
-    assert calls[0][0][0] == '/fixture/python' and calls[0][1]['timeout'] == 240
+    assert calls[0][0][0] == sys.executable and calls[0][1]['timeout'] == 240
     assert 'flux_ujy' in first.with_name('photometry.csv').read_text()
     page = SimpleNamespace(root=night.root, night='2026-12-03',
         download=lambda p, label: label, figure=lambda p, label: label)
@@ -91,18 +86,16 @@ def test_attach_preserves_prior_portable_report_and_other_sources(night, monkeyp
     assert 'saved context' in updated
 
 
-@pytest.mark.parametrize('change', ['coordinates', 'pointer', 'target', 'adapter'])
+@pytest.mark.parametrize('change', ['coordinates', 'pointer', 'target' ])
 def test_lightcurve_fetch_rejects_invalid_inputs_before_running_worker(night, monkeypatch, change):
     monkeypatch.setattr(lightcurves.subprocess, 'run', lambda *a, **k: pytest.fail('worker must not start'))
     if change == 'pointer':
         (night.root/'nightly/current.json').write_text(json.dumps({'night':'2026-12-02','revision':'r1'}))
     elif change == 'target':
         night.inventory.write_text(json.dumps({'frames': []}))
-    elif change == 'adapter':
-        (night.repo/'backend/adapters/babamul_adapter.py').unlink()
     with pytest.raises(ValueError):
         if change == 'coordinates':
-            lightcurves.fetch('2026-12-03','AT2026alet',400.,0.,'TNS',night.repo,project_root=night.project)
+            lightcurves.fetch('2026-12-03','AT2026alet',400.,0.,'TNS',project_root=night.project)
         else:
             fetch_lc(night)
 
@@ -148,39 +141,3 @@ def test_tns_missing_credentials_creates_no_revision(night, monkeypatch):
     with pytest.raises(ValueError,match='are required'):
         tns_discovery.fetch_discovery('2026-12-03',night.project)
     assert not (night.root/'classifications').exists()
-
-
-@pytest.mark.parametrize('case,expected', [('single','retrieved'),('empty','no_match'),
-    ('ambiguous','ambiguous'),('truncated','truncated_search'),('error','unavailable')])
-def test_argus_requires_unique_cone_match_and_sanitizes_errors(tmp_path, monkeypatch, case, expected):
-    monkeypatch.setattr(sys, 'path', list(sys.path))
-    monkeypatch.setitem(sys.modules,'dotenv',SimpleNamespace(load_dotenv=lambda *a,**k: None))
-    monkeypatch.setitem(sys.modules,'schema',SimpleNamespace(FilterParams=SimpleNamespace))
-    seen = []
-    class Client:
-        def __init__(self, **kwargs): pass
-        async def __aenter__(self): return self
-        async def __aexit__(self,*args): pass
-        async def get(self,url,**kwargs):
-            seen.append(url)
-            return SimpleNamespace(raise_for_status=lambda:None,json=lambda:{'objectId':'one/slash'})
-    monkeypatch.setitem(sys.modules,'httpx',SimpleNamespace(AsyncClient=Client))
-    async def search(client,survey,filters):
-        assert 0 <= filters.ra_min < 360 and 0 <= filters.ra_max < 360
-        if case=='error': raise RuntimeError('secret token')
-        if case=='truncated': return [{}]*500
-        rows = [{'objectId':'far','candidate':{'ra':1.,'dec':0.}}, {'objectId':'missing'}]
-        if case in ('single','ambiguous'):
-            rows.append({'objectId':'one/slash','candidate':{'ra':.00001,'dec':0.}})
-        if case=='ambiguous':
-            rows.append({'objectId':'two','candidate':{'ra':359.99999,'dec':0.}})
-        return rows
-    monkeypatch.setitem(sys.modules,'adapters.babamul_adapter',SimpleNamespace(
-        _fetch_survey=search,BABAMUL_BASE='https://fixture.invalid',_auth_headers=lambda:{}))
-    result = asyncio.run(argus_worker.retrieve(tmp_path,0.,0.,2.))
-    assert {r['status'] for r in result['surveys'].values()} == {expected}
-    assert 'secret token' not in json.dumps(result)
-    if case=='single':
-        assert len(seen)==2 and all('/one%2Fslash' in url for url in seen)
-    else:
-        assert not seen

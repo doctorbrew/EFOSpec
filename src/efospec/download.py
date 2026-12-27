@@ -1,5 +1,7 @@
 """Date-selected ESO raw downloads; credentials exist only in request headers."""
 from datetime import date, timedelta
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+import threading
 import gzip
 import io
 import json
@@ -30,6 +32,10 @@ FILES = 'https://dataportal.eso.org/dataPortal/file/'
 
 class DownloadError(ValueError):
     """Safe-to-display error; never includes server bodies or credentials."""
+
+
+class TemporaryFailure(DownloadError):
+    """Retryable transport failure, never an identity or permissions error."""
 
 
 def positive_timeout(value):
@@ -109,14 +115,14 @@ class ESOClient:
             if _is_timeout(exc):
                 # TLS handshake timeouts can also arrive as ReadTimeout.
                 elapsed = time.monotonic() - started
-                raise DownloadError(
+                raise TemporaryFailure(
                     f'{service} request timed out after {elapsed:.0f}s. '
                     f'Current limits: --connect-timeout {self.connect_timeout:g}, '
                     f'--read-timeout {self.read_timeout:g} (seconds). '
                     'Try increasing these limits; rerun to resume completed files.') from None
             if isinstance(exc, requests.exceptions.SSLError):
                 raise DownloadError(f'{service} TLS connection failed; check certificates and network access.') from None
-            raise DownloadError(f'{service} connection failed; check network/DNS access and rerun to resume completed files.') from None
+            raise TemporaryFailure(f'{service} connection failed; check network/DNS access and rerun to resume completed files.') from None
         if url == DATALINK and response.status_code == 303:
             # DataLink's documented raw-association redirect stays on archive.eso.org.
             location = urlsplit(response.headers.get('Location', ''))
@@ -134,6 +140,10 @@ class ESOClient:
             response.close()
             if code in (401, 403):
                 raise DownloadError('ESO access denied: check credentials and Data Access delegation.')
+            if code in (408, 429, 500, 502, 503, 504):
+                error = TemporaryFailure(f'ESO returned HTTP {code}.')
+                error.retry_after = response.headers.get('Retry-After')
+                raise error
             raise DownloadError(f'ESO returned HTTP {code}; no file was accepted.')
         return response
 
@@ -241,9 +251,9 @@ def fetch_file(client, entry, root, previous=None, night=None):
                     output.write(block)
         except requests.RequestException as exc:
             if _is_timeout(exc):
-                raise DownloadError('ESO Data Portal download stalled waiting for data. '
+                raise TemporaryFailure('ESO Data Portal download stalled waiting for data. '
                                     'Try increasing --read-timeout; rerun to resume completed files.') from None
-            raise DownloadError('Download interrupted; rerun to resume completed files.') from None
+            raise TemporaryFailure('Download interrupted; rerun to resume completed files.') from None
         with transport.open('rb') as source:
             magic = source.read(8)
         with unpacked.open('xb') as output:
@@ -267,7 +277,7 @@ def fetch_file(client, entry, root, previous=None, night=None):
         digest = sha256(unpacked)
         os.link(unpacked, target)  # Atomic creation; never overwrite an existing file.
         return dict(info, status='complete', action='downloaded', path=str(target.relative_to(root)),
-                    sha256=digest, transport_sha256=sha256(transport))
+                    sha256=digest, transport_sha256=sha256(transport), transferred_bytes=transport.stat().st_size)
 
 
 def save_manifest(path, value):
@@ -281,9 +291,66 @@ def save_manifest(path, value):
         Path(name).unlink(missing_ok=True)
 
 
+def _transfers(ids, entries, previous, root, night, client, workers, retries):
+    """Bound in-flight requests. Only the caller mutates and checkpoints the manifest."""
+    local = threading.local()
+    sessions = []
+    stop = threading.Event()
+
+    def transfer(identifier):
+        if not hasattr(local, 'client'):
+            local.client = client
+            if workers > 1 and isinstance(client, ESOClient):
+                from copy import copy
+                local.client = copy(client)
+                session = requests.Session()
+                session.trust_env = False
+                sessions.append(session)
+                local.client.session = session
+        entry = entries[identifier]
+        for attempt in range(retries + 1):
+            try:
+                result = fetch_file(local.client, entry, root, previous.get(identifier),
+                                    night if entry['relation'] == 'night' else None)
+                return dict(result, attempts=attempt + 1)
+            except TemporaryFailure as exc:
+                delay = getattr(exc, 'retry_after', None)
+                # Do not retry early on long or date-based Retry-After headers.
+                if attempt == retries or (delay and (not delay.isdigit() or int(delay) > 60)):
+                    return dict(status='failed', error=str(exc), attempts=attempt + 1)
+                if stop.wait(max(2**attempt, int(delay or 0))):
+                    return
+            except (DownloadError, OSError) as exc:
+                message = str(exc) if isinstance(exc, DownloadError) else 'Local file operation failed; check space and permissions.'
+                return dict(status='failed', error=message, attempts=attempt + 1)
+
+    queue = iter(ids)
+    pending = {}
+    pool = ThreadPoolExecutor(max_workers=workers)
+    try:
+        while True:
+            while len(pending) < workers:
+                identifier = next(queue, None)
+                if identifier is None:
+                    break
+                pending[pool.submit(transfer, identifier)] = identifier
+            if not pending:
+                break
+            done, _ = wait(pending, return_when=FIRST_COMPLETED)
+            for future in done:
+                yield pending.pop(future), future.result()
+    finally:
+        stop.set()
+        pool.shutdown(wait=True, cancel_futures=True)
+        for session in sessions:
+            session.close()
+
+
 def download_night(night, *, output_root='data', programme=None, spectra_only=False,
                    with_calibrations=False, dry_run=False, public_only=False, client=None, progress=None,
-                   connect_timeout=45, read_timeout=90, events=None):
+                   connect_timeout=45, read_timeout=90, events=None, workers=3, retries=2):
+    if workers not in range(1, 7) or retries not in range(6):
+        raise DownloadError('Use 1–6 workers and 0–5 retries.')
     start, end = night_bounds(night)
     owned = client is None
     client = client or ESOClient(public_only=public_only, connect_timeout=connect_timeout,
@@ -396,26 +463,30 @@ def download_night(night, *, output_root='data', programme=None, spectra_only=Fa
         save_manifest(manifest_path, report)
         if events:
             events('planned', diff=diff)
+        total_bytes = 0
         if not dry_run:
-            for index, identifier in enumerate(diff['to_download'], 1):
-                entry = entries[identifier]
-                try:
-                    entry.update(fetch_file(client, entry, root, previous.get(entry['dp_id']),
-                                            night if entry['relation'] == 'night' else None))
-                except (DownloadError, OSError) as exc:
-                    entry.update(status='failed', error=str(exc) if isinstance(exc, DownloadError)
-                                 else 'Local file operation failed; check space and permissions.')
-                save_manifest(manifest_path, report)
-                if events:
-                    events('transferred', index=index, total=len(diff['to_download']), entry=entry)
-                if progress and (index % 10 == 0 or index == len(diff['to_download']) or entry['status'] == 'failed'):
-                    detail = f" — {entry['error']}" if entry['status'] == 'failed' else ''
-                    progress(f"{index}/{len(diff['to_download'])}: {entry['dp_id']} — "
-                             f"{entry.get('action', entry['status'])}{detail}")
+            started = time.monotonic()
+            transfers = _transfers(diff['to_download'], entries, previous, root, night, client,
+                                   workers, retries)
+            from contextlib import closing
+            with closing(transfers):
+                for index, (identifier, update) in enumerate(transfers, 1):
+                    entry = entries[identifier]
+                    entry.update(update)
+                    total_bytes += update.get('transferred_bytes', 0)
+                    elapsed = max(time.monotonic() - started, .001)
+                    save_manifest(manifest_path, report)
+                    if events:
+                        events('transferred', index=index, total=len(diff['to_download']), entry=entry,
+                               transferred_bytes=total_bytes, elapsed=elapsed)
+                    if progress and (index % 10 == 0 or index == len(diff['to_download']) or entry['status'] == 'failed'):
+                        detail = f" — {entry['error']}" if entry['status'] == 'failed' else ''
+                        progress(f"{index}/{len(diff['to_download'])}: {entry['dp_id']} — "
+                                 f"{entry.get('action', entry['status'])}{detail}")
         report['status'] = ('empty' if not selected else 'incomplete' if errors or any(
             e['status'] == 'failed' for e in report['files']) else 'planned' if dry_run else 'complete')
         save_manifest(manifest_path, report)
-        result = {'status': report['status'], 'output_dir': str(root), 'manifest': str(manifest_path),
+        result = {'transferred_bytes': total_bytes, 'status': report['status'], 'output_dir': str(root), 'manifest': str(manifest_path),
                   'selected': selected, 'complete': sum(e['status'] == 'complete' for e in report['files']),
                   'failed': sum(e['status'] == 'failed' for e in report['files']), 'association_errors': len(errors),
                   **{key: len(diff[key]) for key in ('new', 'missing', 'to_download', 'blocked', 'retained')},

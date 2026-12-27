@@ -32,19 +32,19 @@ class DownloadDisplay:
             self.line()
             self.active = False
 
-    def bar(self, index, total):
+    def bar(self, index, total, stats=""):
         suffix = f' · {self.failed} failed' if self.failed else ''
         if self.interactive:
             width = 24
             filled = width * index // total
-            text = f'  [{"=" * filled}{" " * (width-filled)}] {index * 100 // total:3d}%{suffix}  {index}/{total}'
+            text = f'  [{"=" * filled}{" " * (width-filled)}] {index * 100 // total:3d}%{suffix}  {index}/{total}{stats}'
             self.stream.write('\r'+text)
             self.stream.flush()
             self.active = True
             if index == total:
                 self.close()
         elif index == 0 or index % 10 == 0 or index == total:
-            self.line(f'  Files processed: {index}/{total}{suffix}')
+            self.line(f'  Files processed: {index}/{total}{suffix}{stats}')
 
     def event(self, kind, **data):
         if kind == 'queried':
@@ -73,7 +73,13 @@ class DownloadDisplay:
                 self.close()
                 self.failed += 1
                 self.line(f'  Failed: {entry["dp_id"]} — {entry["error"]}')
-            self.bar(data['index'], data['total'])
+            elapsed = data.get('elapsed')
+            stats = ''
+            if elapsed:
+                mb = data['transferred_bytes'] / 1e6
+                eta = elapsed * (data['total'] - data['index']) / data['index']
+                stats = f' · {mb:.1f} MB · {mb/elapsed:.2f} MB/s · ETA ~{eta:.0f}s'
+            self.bar(data['index'], data['total'], stats)
 
     def summary(self, result):
         self.close()

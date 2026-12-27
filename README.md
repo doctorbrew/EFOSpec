@@ -95,6 +95,11 @@ efospec download "$night" --with-calibrations --dry-run
 efospec download "$night" --with-calibrations
 ```
 
+Downloads use three simultaneous transfers and retry temporary failures twice.
+Use `--workers 1` for a single transfer or `--retries 0` to disable retries.
+The percentage counts files processed, including failed attempts. MB and
+speed refer to completed transfers. The time remaining is an estimate.
+
 Resolve missing or incomplete downloads before reducing. Repeating the command
 verifies saved files and downloads missing ones. Narrowing a search can retain
 earlier downloads. See [archive options](docs/guides/commands.md#download-raw-data).
@@ -102,11 +107,13 @@ earlier downloads. See [archive options](docs/guides/commands.md#download-raw-da
 ## Reduce and check the exit code
 
 ```sh
-efospec night "$night" --skip-lightcurves
+efospec night "$night"
 ```
 
-This runs inventory, reduction and reporting. Omit the flag for optional
-[ARGUS photometry](docs/guides/lightcurves.md). The flag skips only ARGUS.
+This runs inventory, reduction and reporting with [public photometry](docs/guides/lightcurves.md).
+No photometry key is required. Fink supplies public ZTF alerts and Rubin
+detections and forced fluxes. Full TNS photometry and ZTF forced histories
+need matching public exports. Add `--skip-lightcurves` to skip photometry queries.
 Acquisition matching uses Astrometry.net with local indexes and online catalogues.
 Some standard references also need network access.
 
@@ -152,6 +159,13 @@ The brightest nearby peak can be a neighbour or host. Compare with the acquisiti
 - Flux products use topocentric air Å. Native count spectra use vacuum Å.
   Statistical uncertainties omit response uncertainty, slit losses and covariance
   between resampled bins. See [scientific limits](docs/science/pipeline-stages.md).
+
+Use **Spectra** to compare exposures and synthetic g/r with nearby ZTF points.
+**Telluric checks** shows band coverage and available oxygen residuals.
+**Host lines**, **Acquisition**, **Extraction**, **QC** and **Light curves**
+show available evidence. **Downloads** opens the offline ZIP selector.
+For repeat exposures, preview a [reviewed coadd](docs/guides/commands.md#reviewed-coaddition)
+after checking alignment, flux scale and source identity.
 
 For native desktop review of the trace, apertures, sky and saved revisions, run
 

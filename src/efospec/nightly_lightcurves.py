@@ -1,7 +1,6 @@
 """One night's selected science targets, with optional photometry failures isolated."""
 from datetime import datetime, timezone
 import json
-import os
 from pathlib import Path
 import sys
 
@@ -13,7 +12,7 @@ def target_position(frames, target):
     """Require matching named OB coordinates across exposures, never pointing RA/DEC."""
     from astropy.io import fits
     from .acquisition_target import target_coordinates
-    from .argus_worker import separation
+    from .public_photometry import separation
     positions = []
     for frame in frames:
         raw = Path(frame['path'])
@@ -63,9 +62,14 @@ def run_lightcurves(output):
                 and not frame.get('selection_exclusion')
                 and (not state.get('targets') or target in state['targets'])):
             selected.setdefault(target, []).append(frame)
-    repo = Path(state.get('argus_repo') or os.environ.get('EFOSPEC_ARGUS_REPO')
-                or Path.home()/'Work/PyCharm/ARGUS').expanduser().resolve()
-    python = state.get('argus_python') or os.environ.get('EFOSPEC_ARGUS_PYTHON')
+    from .tns_public import catalogue
+    from .lightcurves import canonical
+    project = dated_root(output).parent.parent
+    try:
+        discoveries = catalogue(project, state['night'], {canonical(t) for t in selected})
+    except Exception as exc:
+        print('TNS guest catalogue unavailable: '+type(exc).__name__, flush=True)
+        discoveries = {}
     result = dict(night=state['night'], status='running', targets={})
     record = output/'lightcurves.json'
     _save(record, result)
@@ -79,16 +83,12 @@ def run_lightcurves(output):
                                'Light curve unavailable: '+str(exc))
         else:
             try:
-                if not (repo/'backend/adapters/babamul_adapter.py').is_file():
-                    path = unavailable(output, state, target, exposures,
-                        'ARGUS checkout unavailable. Set --argus-repo or EFOSPEC_ARGUS_REPO.')
-                else:
-                    path = fetch(state['night'], target, ra, dec, source, repo,
-                                 project_root=dated_root(output).parent.parent, argus_python=python)
+                path = fetch(state['night'], target, ra, dec, source,
+                             project_root=project, discovery=discoveries.get(canonical(target)))
             except Exception as exc:
                 # Never echo credential-bearing transport exception messages.
                 path = unavailable(output, state, target, exposures,
-                                   'ARGUS light curve unavailable: '+type(exc).__name__)
+                                   'Public light curve unavailable: '+type(exc).__name__)
         saved = json.loads(path.read_text())
         plotted = (path.parent/'FitLightcurve.jpg').is_file()
         result['targets'][target] = dict(status=saved['status'] if plotted else 'unavailable',

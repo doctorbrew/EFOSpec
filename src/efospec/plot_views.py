@@ -10,8 +10,9 @@ def plot_attrs(target, kind):
 
 def view_bar():
     views = [('overview', 'Reduction Overview'), ('extraction', 'Extraction'),
-             ('host', '2D host search'), ('acquisition', 'Acquisition'),
-             ('qc', 'QC'), ('lightcurve', 'Light curves')]
+             ('spectra', 'Spectra'), ('acquisition', 'Acquisition'),
+             ('atmosphere', 'Telluric checks'), ('host', 'Host lines · 2D host search'),
+             ('qc', 'QC'), ('lightcurve', 'Light curves'), ('downloads', 'Downloads')]
     buttons = ''.join(
         f'<button type="button" role="tab" id="view-{key}" data-mode="{key}" '
         f'aria-controls="night-content">{label}</button>' for key, label in views)

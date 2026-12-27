@@ -13,6 +13,7 @@ from .paths import efospec_root
 from .inventory import sha256
 from .naming import source_order
 from .report import CSS
+from .spectral_review import diagnostics, centroid
 from .plot_views import plot_attrs, view_bar, asset
 from .review_handoff import failure_reason, recovery_advice, review_url, review_command
 
@@ -250,6 +251,7 @@ class EpochPage:
             sections.append(f'<article class="exposure" {plot_attrs(result.get("object", "Unknown"), "extraction")} id="{_text(id_prefix)}-{i}"><h3>{_text(title)}</h3>'
                 f'<p class="caption">{downloads}</p>'
                 +self.wavelength_summary(result, product)+notice+log+telluric_notice+
+                diagnostics(self, result.get('object', ''), product)+
                 ''.join(self.failure_notice(run_dir,e) for e in run.get('errors',[]) if e.get('path')==result.get('raw'))+
                 f'<div class="plots">{"".join(cards)}</div>'+self.lightcurve(result.get("object", ""))+'</article>')
         for i, result in numbered('review_counts'):
@@ -520,8 +522,8 @@ class EpochPage:
             if acquisitions:
                 sections.append((source_order(review),
                     f'<article class="exposure" {plot_attrs(title, "acquisition")}><h3>{_text(title)} / Acquisition</h3>'
-                    f'<p class="caption">{_text(raw)} · {geometry}</p>'
-                    f'<div class="qc-plots">{"".join(acquisitions)}</div></article>'))
+                    f'<p class="caption">{_text(raw)} · {geometry}</p>'+
+                    centroid(self, title)+f'<div class="qc-plots">{"".join(acquisitions)}</div></article>'))
             # Discover saved polynomial experiments; never invent a global C3 recipe.
             rows, background_cards, experiments = [], [], {}
             for path in sorted(set(original.glob('*/background.json')) | set(folder.glob('*/background.json'))):

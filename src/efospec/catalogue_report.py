@@ -150,6 +150,8 @@ def catalogue_qc(page, run, retained=()):
         if exposure is not None:
             acquisition_title += f' / {float(exposure):g} s'
         content += '<div class="qc-plots">'+page.figure(image,acquisition_title,full_width=True)+'</div>'
+        from .spectral_review import centroid
+        content += centroid(page, field['object'])
         content += acquisition_metadata(page,field['object'])
         rows=[]
         labels=field.get('display_geometry',{}).get('galaxy_labels') or galaxy_labels(field['sources'])

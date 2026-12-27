@@ -1,4 +1,4 @@
-"""Revisioned, read-only photometric context retrieved through local ARGUS."""
+"""Revisioned, read-only photometric context retrieved from anonymous public services."""
 import csv
 from datetime import datetime, timezone
 import json
@@ -6,6 +6,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 from .inventory import sha256
 from .paths import efospec_root
@@ -31,6 +32,8 @@ def normalize(raw, target):
     points, tns, warnings = [], [], []
     seen, seen_tns = set(), set()
     associations = []
+    submissions = [raw.get("tns", {})]
+    warnings.extend(raw.get("warnings", []))
     for survey, record in raw.get('surveys', {}).items():
         if record.get('status') != 'retrieved':
             warnings.append(f'{survey.upper()}: {record.get("status", "unavailable")} (not a coverage statement).')
@@ -39,14 +42,21 @@ def normalize(raw, target):
         if str(obj.get('objectId')) != record['object_id']:
             raise ValueError('Broker object identity changed')
         names = [x.get('name', '') for x in obj.get('cross_matches', {}).get('TNS', [])]
+        evidence = record.get('association', {})
+        if evidence:
+            names = [evidence.get('tns', '')]
         matched = canonical(target) in {canonical(x) for x in names}
+        positional = evidence.get('method') == 'unique positional candidate'
+        if positional:
+            warnings.append(f'{survey.upper()}: unique positional candidate near the TNS coordinates. Verify identity before use.')
         associations.append({'survey': survey, 'object_id': record['object_id'],
-            'tns_names': names, 'tns_confirmed': matched,
+            'tns_names': names, 'tns_confirmed': matched and not positional,
+            'method':evidence.get('method','broker TNS match'),
             'separation_arcsec': record['matches_arcsec'][record['object_id']]})
         if not matched:
             warnings.append(f'{survey.upper()}: positional candidate lacks matching TNS identity; photometry withheld.')
             continue
-        rows = [('detection', obj.get('candidate', {}))]
+        rows = [('detection', obj['candidate'])] if obj.get('candidate') else []
         rows += [('detection', x) for x in obj.get('prv_candidates', [])]
         rows += [('forced', x) for x in obj.get('fp_hists', [])]
         rows += [('limit', x) for x in obj.get('prv_nondetections', [])]
@@ -93,7 +103,8 @@ def normalize(raw, target):
                 mjd_utc=mjd, flux_ujy=flux, error_ujy=err, limit_ujy=limit,
                 quality=str(row.get('procstatus', 'not supplied'))))
         if rejected: warnings.append(f'{survey.upper()}: {rejected} unsupported/incomplete records retained in raw JSON, omitted from plot.')
-        phot = obj.get('tns_photometry') or {}
+        submissions.append(obj.get('tns_photometry') or {})
+    for phot in submissions:
         if canonical(phot.get('name','')) != canonical(target): continue
         for row in phot.get('photometry', []):
             key = json.dumps(row, sort_keys=True)
@@ -124,7 +135,7 @@ def discovery_context(root, night, target):
     return dict(record, mjd_utc=float(Time(stamp).utc.mjd))
 
 
-def fetch(night, target, ra, dec, coordinate_source, argus_repo, *, project_root='.', radius=2., argus_python=None):
+def fetch(night, target, ra, dec, coordinate_source, *, project_root='.', radius=2., discovery=None):
     root = efospec_root(project_root, night)
     if not (0 <= ra < 360 and -90 <= dec <= 90 and 0 < radius <= 10):
         raise ValueError('Invalid coordinates or match radius (maximum 10 arcsec)')
@@ -136,30 +147,30 @@ def fetch(night, target, ra, dec, coordinate_source, argus_repo, *, project_root
               if f.get('role') == 'science' and f.get('metadata',{}).get('OBJECT') == target]
     if not frames: raise ValueError('Target not present among this night’s science observations')
     stamps = [float(f['metadata']['MJD-OBS']) for f in frames]
-    repo = Path(argus_repo).resolve()
-    adapter = repo/'backend/adapters/babamul_adapter.py'
-    if not adapter.is_file(): raise ValueError('ARGUS Babamul adapter not found')
+    exports = Path(project_root).resolve()/'data'/night/'photometry'
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
     folder = revision/'lightcurves'/stamp; folder.mkdir(parents=True, exist_ok=False)
-    worker = Path(__file__).with_name('argus_worker.py')
-    python = str(argus_python or repo/'.venv/bin/python')
+    worker = Path(__file__).with_name('public_photometry.py')
     try:
-        proc = subprocess.run([python, str(worker), str(repo), str(ra), str(dec), str(radius)],
+        proc = subprocess.run([sys.executable, str(worker), target, str(ra), str(dec), str(radius), str(exports)],
             capture_output=True, text=True, timeout=240)
         raw = json.loads(proc.stdout)
         if proc.returncode: raw = {'surveys': {}, 'error_type': raw.get('error_type','WorkerFailure')}
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         raw = {'surveys': {}, 'error_type': type(exc).__name__}
+    if discovery and discovery.get('name') == canonical(target):
+        raw['tns_catalogue'] = discovery
     write_json(folder/'raw.json', raw)
     try:
         data = normalize(raw, target)
     except (ValueError, KeyError, TypeError, OverflowError) as exc:
         data = dict(points=[], tns=[], associations=[], warnings=['Unsupported broker response: '+type(exc).__name__])
-    if raw.get('error_type'): data['warnings'].append('ARGUS retrieval unavailable: '+raw['error_type'])
+    if raw.get('error_type'): data['warnings'].append('Public retrieval unavailable: '+raw['error_type'])
     data.update(night=night, target=target, generated_utc=stamp, spectrum_mjd_utc=stamps,
         coordinate_source=coordinate_source, ra_deg=ra, dec_deg=dec, radius_arcsec=radius,
         inventory_sha256=sha256(inventory), inventory_path=str(inventory),
-        argus_adapter_sha256=sha256(adapter), argus_repo=str(repo),
+        provider=raw.get('provider', 'Public photometry'), tns_catalogue=raw.get('tns_catalogue'),
+        median_icrs=raw.get('surveys', {}).get('ztf', {}).get('median_icrs'),
         worker_sha256=sha256(worker), normalizer_sha256=sha256(Path(__file__)),
         status='available' if data['points'] or data['tns'] else 'unavailable')
     with (folder/'photometry.csv').open('w',newline='') as stream:
@@ -195,34 +206,48 @@ def save_snapshot(root, folder, data):
     return folder/'lightcurve.json'
 
 
+def snapshot(page, target):
+    index_path = page.root/'lightcurves/current.json'
+    if not index_path.exists():
+        return None
+    index=json.loads(index_path.read_text())
+    if index['night'] != page.night: raise ValueError('wrong night')
+    entry=index['targets'].get(target)
+    if not entry: return None
+    path=(page.root/entry['path']).resolve();path.relative_to(page.root)
+    if sha256(path)!=entry['sha256']: raise ValueError('manifest checksum mismatch')
+    data=json.loads(path.read_text());folder=path.parent
+    if data['target']!=target or data['night']!=page.night: raise ValueError('identity mismatch')
+    inv=Path(data['inventory_path']).resolve();inv.relative_to(page.root)
+    if sha256(inv)!=data['inventory_sha256']: raise ValueError('observing log changed')
+    for name,digest in data['files'].items():
+        file=(folder/name).resolve();file.relative_to(folder)
+        if sha256(file)!=digest: raise ValueError('photometry asset checksum mismatch')
+    return data, folder
+
+
 def panel(page, target):
-    """Embed saved data only; never perform network requests while rendering."""
     from html import escape
-    index_path=page.root/'lightcurves/current.json'
-    if not index_path.exists(): return ''
     try:
-        index=json.loads(index_path.read_text())
-        if index['night'] != page.night: raise ValueError('wrong night')
-        entry=index['targets'].get(target)
-        if not entry: return ''
-        path=(page.root/entry['path']).resolve();path.relative_to(page.root)
-        if sha256(path)!=entry['sha256']: raise ValueError('manifest checksum mismatch')
-        data=json.loads(path.read_text());folder=path.parent
-        if data['target']!=target or data['night']!=page.night: raise ValueError('identity mismatch')
-        inv=Path(data['inventory_path']).resolve();inv.relative_to(page.root)
-        if sha256(inv)!=data['inventory_sha256']: raise ValueError('observing log changed')
-        for name,digest in data['files'].items():
-            file=(folder/name).resolve();file.relative_to(folder)
-            if sha256(file)!=digest: raise ValueError('photometry asset checksum mismatch')
+        saved = snapshot(page, target)
+        if not saved:
+            return ''
+        data, folder = saved
         links=' · '.join(page.download(folder/name,label) for name,label in
             [('raw.json','Broker response'),('photometry.csv','ZTF/Rubin flux CSV'),
              ('tns-photometry.json','TNS photometry'),('lightcurve.json','Photometry details'),
              ('FitLightcurve.pdf','PDF')] if (folder/name).is_file())
         notes = ''.join('<li>'+escape(w)+'</li>' for w in dict.fromkeys(data['warnings']))
         image=page.figure(folder/'FitLightcurve.jpg',target+' / Light curve') if (folder/'FitLightcurve.jpg').exists() else ''
+        discovery = data.get('tns_catalogue')
+        note = ''
+        if discovery:
+            note = ('<p class="tns-discovery">TNS discovery · '+escape(str(discovery['date']))+' · '
+                    +str(float(discovery['magnitude']))+' mag '+escape(str(discovery['band']))
+                    +' (reported system, excluded from the AB plot)</p>')
         return ('<details class="lightcurve"><summary>Light curve — '+escape(data['status'])+'</summary>'
-            '<p class="caption">ARGUS / BOOM-Babamul · Retrieved '+escape(data['generated_utc'])+'</p>'
-            + ('<ul class="qc-status-bad">'+notes+'</ul>' if notes else '') + image+'<p>'+links+'</p></details>')
+            '<p class="caption">'+escape(data.get('provider', 'Saved photometry'))+' · Retrieved '+escape(data['generated_utc'])+'</p>'
+            + ('<ul class="qc-status-bad">'+notes+'</ul>' if notes else '') + note + image+'<p>'+links+'</p></details>')
     except (OSError,ValueError,KeyError,TypeError):
         return '<p class="qc-status-bad">Light curve unavailable — saved files failed verification.</p>'
 
@@ -231,15 +256,27 @@ def add_arguments(parser):
     parser.add_argument('night');parser.add_argument('--target', required=True)
     parser.add_argument('--ra',type=float,required=True);parser.add_argument('--dec',type=float,required=True)
     parser.add_argument('--coordinate-source',required=True)
-    parser.add_argument('--argus-repo',required=True);parser.add_argument('--argus-python')
     parser.add_argument('--radius',type=float,default=2.)
     parser.add_argument('--project-root',default='.')
     parser.add_argument('--attach-to-report',action='store_true',help='Append saved context while preserving existing nightly HTML')
 
 
 def execute(args):
-    path=fetch(args.night,args.target,args.ra,args.dec,args.coordinate_source,args.argus_repo,
-        project_root=args.project_root,radius=args.radius,argus_python=args.argus_python)
+    from .night_layout import resolve_night
+    from .night_records import selected_night
+    layout = resolve_night(Path(args.project_root), args.night)
+    if layout.mode == 'flat':
+        if args.attach_to_report:
+            raise ValueError('For a published night, refresh the report with efospec night DATE --stage report')
+        from .night_publish import night_writer
+        with night_writer(layout) as work:
+            selected_night(layout)
+            path = fetch(args.night, args.target, args.ra, args.dec, args.coordinate_source,
+                         project_root=work, radius=args.radius)
+        print(path)
+        return 0 if json.loads(path.read_text())['status']=='available' else 1
+    path=fetch(args.night,args.target,args.ra,args.dec,args.coordinate_source,
+        project_root=args.project_root,radius=args.radius)
     print(path)
     if args.attach_to_report:
         print(json.dumps(attach(args.night,args.target,args.project_root)))

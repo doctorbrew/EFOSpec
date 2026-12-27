@@ -31,11 +31,7 @@ def context(tmp_path, monkeypatch):
     inventory = output/'observing-log.json'
     lightcurves.write_json(inventory, {'frames':frames})
     lightcurves.write_json(root/'nightly/current.json', dict(night='2026-12-03', revision='r1'))
-    repo = tmp_path/'ARGUS'
-    adapter = repo/'backend/adapters/babamul_adapter.py'
-    adapter.parent.mkdir(parents=True)
-    adapter.write_text('# fixture')
-    state = dict(night='2026-12-03', inventory_sha256=sha256(inventory), argus_repo=str(repo))
+    state = dict(night='2026-12-03', inventory_sha256=sha256(inventory))
     lightcurves.write_json(output/'night.json', state)
     calls = []
     def transport(args, **kwargs):
@@ -101,12 +97,13 @@ def test_bad_coordinates_cannot_fall_back_to_pointing_or_old_success(context, ba
     page = SimpleNamespace(root=context.root, night='2026-12-03',
                            download=lambda p, label: label, figure=lambda p, label: label)
     html = lightcurves.panel(page, 'AT2026alet')
-    assert 'Light curve — unavailable' in html and 'ARGUS' in html
+    assert 'Light curve — unavailable' in html and 'unavailable' in html
 
 
-def test_missing_argus_is_saved_and_does_not_stop_remaining_targets(context):
-    context.state['argus_repo'] = str(context.root/'missing-argus')
-    lightcurves.write_json(context.output/'night.json', context.state)
+def test_public_service_failure_does_not_stop_remaining_targets(context, monkeypatch):
+    def fail(*args, **kwargs):
+        raise OSError('No network')
+    monkeypatch.setattr(lightcurves.subprocess, 'run', fail)
     result = nightly_lightcurves.run_lightcurves(context.output)
     assert result['status'] == 'partial' and len(result['targets']) == 2
     assert not context.calls
