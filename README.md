@@ -95,6 +95,11 @@ efospec download "$night" --with-calibrations --dry-run
 efospec download "$night" --with-calibrations
 ```
 
+Downloads use three simultaneous transfers and retry temporary failures twice.
+Use `--workers 1` for a single transfer or `--retries 0` to disable retries.
+The percentage counts each file once, including final failures. MB and
+speed refer to completed transfers. The time remaining is an estimate.
+
 Resolve missing or incomplete downloads before reducing. Repeating the command
 verifies saved files and downloads missing ones. Narrowing a search can retain
 earlier downloads. See [archive options](docs/guides/commands.md#download-raw-data).

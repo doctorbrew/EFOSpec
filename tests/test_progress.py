@@ -236,3 +236,36 @@ def test_nested_project_keeps_transcript_out_of_previous_night(tmp_path):
     assert supervised([sys.executable,'-c','pass'], ['gui',str(folder)]) == 0
     assert len(list((project/'runs/development/logs').glob('*.log'))) == 1
     assert not list(previous.iterdir())
+
+
+def test_download_supervisor_forwards_terminal_interrupt_once(tmp_path):
+    import signal
+    worker = """
+import signal, time
+def shutdown(*args):
+    print('interrupt received', flush=True)
+    time.sleep(.2)
+    print('cleanup complete', flush=True)
+    raise SystemExit(0)
+signal.signal(signal.SIGINT, shutdown)
+print('ready', flush=True)
+while True:
+    time.sleep(.1)
+"""
+    supervisor = ("import sys; from efospec.progress import supervised; "
+                  f"raise SystemExit(supervised([sys.executable,'-c',{worker!r}],"
+                  "['download','2026-10-29'], project_root=sys.argv[1]))")
+    process = subprocess.Popen([sys.executable, '-c', supervisor, str(tmp_path)],
+                               start_new_session=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, text=True)
+    try:
+        assert process.stdout.readline().strip() == 'ready'
+        os.killpg(process.pid, signal.SIGINT)
+        stdout, stderr = process.communicate(timeout=10)
+        assert process.returncode == 0, stderr
+        assert stdout.splitlines().count('interrupt received') == 1
+        assert 'cleanup complete' in stdout.splitlines()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.communicate()

@@ -127,7 +127,8 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
     args=list(arguments)
     # Match argparse's accepted abbreviations too, keeping JSON stdout clean.
     json_download = any(arg in {'--json', '--jso', '--js', '--j'} for arg in args)
-    human_download = bool(args and args[0] == 'download' and not json_download)
+    download = bool(args and args[0] == 'download')
+    human_download = download and not json_download
     verbose = any(arg.startswith('--') and '--verbose'.startswith(arg) for arg in args)
     help_requested = any(arg == '-h' or (arg.startswith('--') and '--help'.startswith(arg)) for arg in args)
     compact_epoch = epoch and not verbose and not help_requested
@@ -199,7 +200,10 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
                     n=os.write(descriptor,view);view=view[n:]
         message(f'Transcript {path}; command {json.dumps(command)}')
         start=time.monotonic()
-        process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env)
+        # Forward Ctrl-C exactly once. A second signal can interrupt the download
+        # coordinator while it is joining workers and releasing the night lock.
+        process=subprocess.Popen(command,stdout=subprocess.PIPE,stderr=subprocess.PIPE,env=env,
+                                 start_new_session=download)
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout,selectors.EVENT_READ,1)
@@ -221,7 +225,8 @@ def supervised(command, arguments, *, project_root=None, epoch=False):
             # Drain their final output and preserve their exit status.
             process.send_signal(signal.SIGINT)
             try:
-                remaining=process.communicate(timeout=10)
+                # In-flight network reads may need their configured timeout to unwind.
+                remaining=process.communicate(timeout=None if download else 10)
             except subprocess.TimeoutExpired:
                 process.kill();remaining=process.communicate()
             for descriptor,data in zip((1,2),remaining):
