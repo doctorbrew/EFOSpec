@@ -95,7 +95,7 @@ efospec download "$night" --with-calibrations --dry-run
 efospec download "$night" --with-calibrations
 ```
 
-Downloads use three simultaneous transfers and retry temporary failures twice.
+Downloads use up to six simultaneous transfers and retry temporary failures twice.
 Use `--workers 1` for a single transfer or `--retries 0` to disable retries.
 The percentage counts each file once, including final failures. MB and
 speed refer to completed transfers. The time remaining is an estimate.

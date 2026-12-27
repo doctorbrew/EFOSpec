@@ -30,6 +30,7 @@ TAP = 'https://archive.eso.org/tap_obs/sync'
 DATALINK = 'https://archive.eso.org/datalink/links'
 CALSELECTOR = 'https://archive.eso.org/calselector/v1/associations'
 FILES = 'https://dataportal.eso.org/dataPortal/file/'
+DEFAULT_DOWNLOAD_WORKERS = 6
 
 
 class DownloadError(ValueError):
@@ -406,7 +407,8 @@ def _transfers(ids, entries, previous, root, night, client, workers, retries):
 
 def download_night(night, *, output_root='data', programme=None, spectra_only=False,
                    with_calibrations=False, dry_run=False, public_only=False, client=None, progress=None,
-                   connect_timeout=45, read_timeout=90, events=None, workers=3, retries=2):
+                   connect_timeout=45, read_timeout=90, events=None,
+                   workers=DEFAULT_DOWNLOAD_WORKERS, retries=2):
     if (type(workers) is not int or workers not in range(1, 7)
             or type(retries) is not int or retries not in range(6)):
         raise DownloadError('Use 1–6 workers and 0–5 retries.')

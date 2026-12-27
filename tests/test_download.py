@@ -518,7 +518,9 @@ class DownloaderTests(unittest.TestCase):
     def test_json_cli_preserves_machine_readable_summary(self):
         code, output = self.run_human_cli('--json')
         self.assertEqual(code, 0)
-        self.assertEqual(json.loads(output)['downloaded'], 1)
+        result = json.loads(output)
+        self.assertEqual(result['downloaded'], 1)
+        self.assertEqual(json.loads(Path(result['manifest']).read_text())['workers'], 6)
 
 
 class ESOClientForTest:

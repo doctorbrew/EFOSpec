@@ -27,8 +27,8 @@ export ESO_PASSWORD='your-eso-password'
 python -m efospec download 2026-10-29
 # Preview a programme-specific selection, including its raw calibration associations:
 python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibrations --dry-run
-# Remove --dry-run to download. Optionally adjust concurrent transfers and retries.
-python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibrations --workers 3 --retries 2
+# Download with the defaults of six concurrent transfers and two retries.
+python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibrations --workers 6 --retries 2
 ```
 
 - Open a new terminal after changing `.zshrc`; the downloader reads exported variables only.
@@ -36,7 +36,7 @@ python -m efospec download 2026-10-29 --programme 117.29T8.002 --with-calibratio
 - Optional `ESO_TOKEN` takes precedence; it also enables searches for protected metadata.
 - Username/password authentication applies to file downloads; metadata queries remain anonymous.
 - Proprietary files require **Data Access** rights for their programme.
-- `--workers 1` through `--workers 6` sets simultaneous file downloads (default 3).
+- `--workers 1` through `--workers 6` sets simultaneous file downloads (default 6).
   Each worker has its own ESO session. One coordinator saves the manifest
   after each completed file. Archive searches and calibration lookups stay serial.
 - `--retries 0` through `--retries 5` sets additional file attempts (default 2).

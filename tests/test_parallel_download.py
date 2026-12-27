@@ -26,7 +26,7 @@ def test_default_workers_use_private_sessions_and_checkpoint_out_of_order(tmp_pa
     client = ESOClient(environ={'ESO_TOKEN': 'test-token'}, read_timeout=37)
     monkeypatch.setattr(client, 'query', lambda *args: [row(i) for i in IDS])
     sessions = []
-    barrier = Barrier(3, timeout=5)
+    barrier = Barrier(6, timeout=5)
     released = Event()
     coordinator = get_ident()
     finished = []
@@ -40,10 +40,9 @@ def test_default_workers_use_private_sessions_and_checkpoint_out_of_order(tmp_pa
             assert options['headers'] == {'Authorization': 'Bearer test-token'}
             assert options['timeout'] == (45, 37) and not options['allow_redirects']
             identifier = url.split('/')[-1]
-            if identifier in IDS[:3]:
-                barrier.wait()
-                if identifier == ID:
-                    assert released.wait(5)
+            barrier.wait()
+            if identifier == ID:
+                assert released.wait(5)
             return response(raw(identifier))
 
         session.get.side_effect = get
@@ -66,7 +65,7 @@ def test_default_workers_use_private_sessions_and_checkpoint_out_of_order(tmp_pa
     finally:
         client.close()
     assert finished[0] != ID and sorted(finished) == IDS
-    assert len(sessions) == 3
+    assert len(sessions) == 6
     for session in sessions:
         session.close.assert_called_once()
     assert result['downloaded'] == len(IDS)
